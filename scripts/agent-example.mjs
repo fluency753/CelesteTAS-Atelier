@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto'
 
 const { origin, protocol, hostname } = new URL(
-  process.env.ATELIER_ORIGIN || 'https://celestetasatelier.vercel.app',
+  process.env.ATELIER_ORIGIN || 'https://celestetas-atelier.vercel.app',
 )
 if (protocol !== 'https:' && hostname !== '127.0.0.1') throw Error('HTTPS required')
 async function get(url) {

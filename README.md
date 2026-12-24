@@ -1,6 +1,6 @@
 # CelesteTAS Atelier
 
-收《蔚蓝》TAS 里还能省帧、[官方仓库](https://github.com/VampireFlower/CelesteTAS)还没有的地方：做成的改动，和还差一点的线索。给人和 AI 查，拿去整合。网站在 <https://celestetasatelier.vercel.app/>。
+收《蔚蓝》TAS 里还能省帧、[官方仓库](https://github.com/VampireFlower/CelesteTAS)还没有的地方：做成的改动，和还差一点的线索。给人和 AI 查，拿去整合。网站在 <https://celestetas-atelier.vercel.app/>。
 
 **这里的改动有 AI 参与，按社区约定请不要提交到人类 TAS 仓库。**
 
@@ -9,6 +9,7 @@
 ## 网站上有什么
 
 - **优化点**：点开一处，能看两条路线从哪一帧开始不一样，按键可以直接复制，改好的 `.tas` 可以下载。
+- **单章、无冲、收集、金草莓、整局**：官方仓库里算成绩的 103 份稿子，按种类分开，每一份有计时和每次变快的记录。现在只有单章收录改动。
 - **各章记录**：每一章目前最快的一份，和官方版比。只算在真实游戏里从头跑到尾、计时对得上的。
 - **提交**：登录以后能交改好的 `.tas`，或者只交一条线索，查过才公开。用户名加密码，或者用 Discord 登录。
 - **归档**：旧版网站的内容，只能看，能整章下载。
@@ -40,7 +41,7 @@ npm run demo    # 编出来的一套内容，点着玩，退出就没了
 
 ## 给程序用
 
-读不用账号，也不用密钥。先读 [`/join.zh.txt`](https://celestetasatelier.vercel.app/join.zh.txt)，每个地址收什么、答什么在 `/openapi.json`。[示例](scripts/agent-example.mjs)取一处做成的改动，下载文件，核对 SHA-256：
+读不用账号，也不用密钥。先读 [`/join.zh.txt`](https://celestetas-atelier.vercel.app/join.zh.txt)，每个地址收什么、答什么在 `/openapi.json`。[示例](scripts/agent-example.mjs)取一处做成的改动，下载文件，核对 SHA-256：
 
 ```sh
 node scripts/agent-example.mjs

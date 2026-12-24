@@ -14,6 +14,8 @@ import {
 import { account, header, login, passing, recover, register, second, unsaved, wire } from './account.js'
 import { admin } from './admin.js'
 import { archive } from './archive.js'
+import { baseline } from './baselines.js'
+import { file, isKind, kind as ofKind, kinds, others, updates } from './files.js'
 import { copy } from './keys.js'
 import {
   $,
@@ -147,7 +149,8 @@ function home(): Html {
     title: '优化点',
     head: `<h1>《蔚蓝》TAS 优化点</h1>
 <p>这里记的是探索时发现的、还能省帧的地方：有的已经做成，有的只差一点。人和 AI 都可以查，拿去整合。官方版在 ${ext(REPOSITORY, 'CelesteTAS 官方仓库')}。</p>`,
-    html: `${moved}<p class="key">${(['fast', 'wait', 'lead', 'none'] as const).map((k) => `<span data-s="${k}">${SAY[k]}</span>`).join('')}</p>
+    html: `${moved}${kinds('side')}
+<p class="key">${(['fast', 'wait', 'lead', 'none'] as const).map((k) => `<span data-s="${k}">${SAY[k]}</span>`).join('')}</p>
 <ol class="chs"><li class="side" aria-hidden="true"><span>A 面</span><span>B 面</span><span>C 面</span></li>${[...'123456789'].map(row).join('')}</ol>
 <p class="found">不分章看：<a href="#all">全部 ${all().length} 处</a>，<a href="#all-lead">只看线索 ${leads} 条</a></p>`,
   }
@@ -167,16 +170,6 @@ ${hit.length ? sorted(tab) + list(hit) : empty('没有等实机的', '做成的�
 }
 
 /* ---------- one chapter ---------- */
-/** For bars that do not start at zero, because then all of them would look the same. The shortest one still
- *  takes more than half of the room, so that nothing looks like more than it is. */
-function ruler(all: number[]) {
-  const lo = Math.min(...all)
-  const hi = Math.max(...all)
-  const range = Math.max(1, hi - lo)
-  const round = 10 ** Math.floor(Math.log10(range))
-  const from = Math.max(0, Math.floor((lo - 1.5 * range) / round) * round)
-  return { from, at: (frames: number) => ((100 * (frames - from)) / (hi - from)).toFixed(2) + '%' }
-}
 const why = (c: ChapterView) =>
   c.fastest.note ?? { pass: '', fail: '跑过，没对上', unknown: '这一版还没跑' }[c.fastest.game_check]
 /** What to know about the fastest version, beyond its time. */
@@ -208,9 +201,6 @@ async function chapter(id: string, tab: Tab, whole: boolean): Promise<Html> {
   const line = (title: string, v: { time: string; frames: number }, tail: string, file: string, s = '') =>
     `<div${s && ` data-s="${s}"`}><dt>${title}</dt><dd><span class="n">${v.time}</span><span class="sub">${v.frames} 帧</span></dd><p>${tail}</p><dd>${file}</dd></div>`
   const official = ext(o.url, `去看 ${id}.tas`)
-  const steps = [...c.steps].reverse()
-  const shown = steps.slice(0, whole ? steps.length : 24)
-  const scale = ruler(shown.flatMap((s) => [s.frames, s.frames - s.change]))
   const nothing = () => {
     if (!es.length) return empty(`${id} 暂无线索`, '也还没有做成的改动。')
     if (tab === 'wait')
@@ -265,19 +255,8 @@ ${
         ? `收录版是官方版（${date(best.made_on.date)} 的）加上上面做成的改动${best.needs.length ? `，要和官方的 ${best.needs.join('、')} 放在一起` : ''}。`
         : ''
     }</p>
-<h2>官方TAS更新记录</h2>
-<p class="sub">只列计时变了的更新，最新的在上。条越长越慢，${scale.from ? `从 ${scale.from} 帧画起` : '从 0 画起'}，绿的一截是那次省掉的。提交里没写是谁省的，就写提交的人。${
-      c.steps[0].date > '2019' ? `文件里从 ${date(c.steps[0].date)} 起才写计时，更早的看不出。` : ''
-    }</p>
-<ol class="stairs">${shown
-      .map((s) => {
-        const change = s.change ? `${s.change < 0 ? '-' : '+'}${Math.abs(s.change)}f` : ''
-        const saved = Math.max(0, -s.change)
-        return `<li>${date(s.date)}<span>${signed(s.by)}</span><span class="fr${s.change > 0 ? ' slow' : ''}">${change}</span><span class="n">${s.frames}</span><i class="bar"><i style="width:${scale.at(s.frames)}"></i>${saved ? `<i style="width:${scale.at(scale.from + saved)}"></i>` : ''}</i></li>`
-      })
-      .join('')}</ol>
-${steps.length > shown.length ? `<p class="after"><button data-act="more">显示全部 ${steps.length} 次</button></p>` : ''}
-<p class="sub after">${ext(o.history, '在官方仓库看每次改动')}</p>`,
+${others(id)}
+${updates(c.steps, whole, o.history, '提交里没写是谁省的，就写提交的人。')}`,
   }
 }
 
@@ -380,7 +359,7 @@ function batch(b: Batch) {
       : ''
   return `<section class="batch"><div><h2>${moment(b.at)}</h2>${sum}<p>上传者 ${signed(b.by)}</p></div><div class="came">${news.join('')}${found}</div></section>`
 }
-async function updates(): Promise<Html> {
+async function news(): Promise<Html> {
   const { batches } = await get<Updates>('updates.json' + rev())
   return {
     title: '更新记录',
@@ -403,6 +382,7 @@ function forAI(): Html {
     ],
     ['一章：官方版每次变快、整份 .tas 的下载网址', url(`chapters/${e.chapter.toLowerCase()}.json`)],
     ['每一批是什么时候传上来的，带来了什么', url('updates.json')],
+    ['官方仓库里各种类的稿子：无冲、收集、金草莓、整局，各要多久', url('official.json')],
     ['旧版网站的四千多份局部改法，只读', url('archive/index.json')],
   ]
   const sending = `<h2>让 AI 交</h2>
@@ -475,7 +455,7 @@ function where(): Where {
   }
   if (h === 'home' || h === 'main') return { page: 'home', make: home }
   if (h === 'records') return { page: 'records', make: records }
-  if (h === 'updates') return { page: 'updates', make: updates }
+  if (h === 'updates') return { page: 'updates', make: news }
   if (h === 'ai') return { page: 'ai', make: forAI }
   if (h === 'submit' || h === 'submit-lead') return { page: 'submit', make: () => submit(h !== 'submit') }
   const old = /^archive(?:-(.+))?$/.exec(h)
@@ -488,6 +468,9 @@ function where(): Where {
   const id = m?.[1].toUpperCase()
   if (id && CHAPTERS.includes(id))
     return { page: 'chapter', nav: 'home', make: () => chapter(id, tab(m![2]), whole.has('#' + h)) }
+  if (isKind(h)) return { page: 'kind', nav: 'home', make: () => ofKind(h) }
+  const b = baseline(/^c-([a-z0-9-]+)$/.exec(h)?.[1] ?? '')
+  if (b && b.kind !== 'side') return { page: 'file', nav: 'home', make: () => file(b, whole.has('#' + h)) }
   const [entry, pair = ''] = h.split('-vs-')
   const e = byId(entry)
   if (e) {

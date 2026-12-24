@@ -163,6 +163,58 @@ try {
   }
   console.log('Old addresses and the archive: OK')
 
+  for (const width of [1280, 390]) {
+    const p = await open('', width)
+    await go(p, '/')
+    // The first page has the chapters and nothing of the others but the way to them.
+    eq(await p.locator('.chs .ch').count(), 25)
+    eq(await p.locator('main .tabs a').allInnerTexts(), ['单章', '无冲', '收集', '金草莓', '整局'])
+    eq(await p.locator('main .tabs a[aria-current]').innerText(), '单章')
+    await p.getByRole('link', { name: '金草莓' }).click()
+    await p.getByRole('heading', { name: '金草莓', exact: true }).waitFor()
+    eq(p.url(), origin + '/#golden')
+    // Short names in the list, and what they mean only when somebody points at them.
+    const golden = p.locator('.files th a')
+    eq(await golden.allInnerTexts(), ['3AG'])
+    eq(await golden.getAttribute('title'), '3A 金草莓')
+    assert.doesNotMatch(await p.locator('.files').innerText(), /3A 金草莓/)
+    await fits(p, 'the golden ones')
+    await golden.click()
+    await p.locator('main[data-page=file]').waitFor()
+    eq([p.url(), await h1(p)], [origin + '/#c-3ag', '3AG'])
+    assert.match(await p.locator('.hero').innerText(), /3A 金草莓[^]*0:03\.400/)
+    assert.match(await p.locator('.note').innerText(), /直接用 3A 的按键/)
+    eq(await p.locator('.others a').allInnerTexts(), ['3A', '3SH', '3HC', '3SHC', '3SHCG'])
+    await fits(p, 'one of them')
+    await p.locator('.crumb a').click()
+    await p.getByRole('heading', { name: '金草莓', exact: true }).waitFor()
+
+    await p.getByRole('link', { name: '整局' }).click()
+    await p.getByRole('heading', { name: '整局', exact: true }).waitFor()
+    eq(await p.locator('.files th a').allInnerTexts(), ['Any%', 'Prologue'])
+    await p.getByRole('link', { name: 'Any%' }).click()
+    await p.locator('.pieces').waitFor()
+    eq(
+      (await p.locator('.pieces li').allInnerTexts()).map((s) => s.replace(/\s+/g, ' ').split(' ')[0]),
+      ['Prologue', '3HC', '3A', '5A', '3AG'],
+    )
+    assert.match(await p.locator('.pieces li').nth(1).innerText(), /到 h-01 为止/)
+    assert.match(await p.locator('.pieces li').nth(2).innerText(), /从 r-03 起/)
+    await fits(p, 'a whole run')
+    await p.locator('.pieces a').filter({ hasText: '5A' }).click()
+    await p.locator('main[data-page=chapter]').waitFor()
+    assert.match(await p.locator('.others').innerText(), /^这一章还有\s+5S/)
+    await p.locator('.others a').first().click()
+    await p.locator('main[data-page=file]').waitFor()
+    assert.match(await p.locator('.note').innerText(), /官方文件里没写计时/)
+    await go(p, '/#c-1SH1')
+    assert.match(await h1(p), /没有这一页/)
+    await go(p, '/#c-1sh1')
+    assert.match(await p.locator('.note').innerText(), /要跑 3 趟才拿得全，这是第 2 趟/)
+    await p.context().close()
+  }
+  console.log('The other kinds of files: OK')
+
   {
     const p = await open('', 390)
     await go(p, '/#tokens')
