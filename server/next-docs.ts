@@ -17,6 +17,7 @@ GET ${o}/api/next/index.json
 GET ${o}/api/next/<id>.json
     One place: "changes" are the lines to replace, "download" is the whole .tas, "with" is what it needs.
 GET ${o}/api/next/chapters/3b.json    one chapter: timings and every official improvement
+GET ${o}/api/next/official.json       every official file with its timing: also collectibles, golden, full runs
 GET ${o}/api/next/updates.json        what was uploaded when
 GET ${o}/api/next/archive/index.json  thousands of unfinished local edits of the old site, read only
 
@@ -54,6 +55,7 @@ GET ${o}/api/next/index.json
 GET ${o}/api/next/<编号>.json
     一处的全部内容：changes 是换哪几行，download 是整份 .tas，with 是要和谁一起用。
 GET ${o}/api/next/chapters/3b.json    一章：计时，官方每一次变快
+GET ${o}/api/next/official.json       官方每一份稿子的计时，也有收集、金草莓、整局这些种类
 GET ${o}/api/next/updates.json        什么时候传了什么
 GET ${o}/api/next/archive/index.json  旧版网站的几千份局部改法，都没做成，只读
 
@@ -175,6 +177,7 @@ const ref = (name: string) => ({ $ref: '#/components/schemas/' + name })
 const WHAT: Record<string, string> = {
   id: 'Of an entry in index.json, or of something you sent.',
   chapter: '1a to 8c, or 9.',
+  file: 'An id of official.json in lower case, like 3hc or any.',
   version: 'A commit of the official repository (40 characters), or 12 characters of a SHA-256 here.',
   sha: 'Taken from the address another answer gave.',
   n: 'Taken from the address another answer gave.',
@@ -212,6 +215,16 @@ export function openapi(origin: string) {
   add('get', '/{id}.json', 'One place: the lines to change, the file, what it needs, what was tried.')
   add('get', '/chapters/{chapter}.json', 'One chapter: timings and every improvement of the official file.')
   add('get', '/updates.json', 'What was uploaded, batch by batch, the newest first.')
+  add(
+    'get',
+    '/official.json',
+    'Every file of the official repository that counts. "about" explains the fields.',
+  )
+  add(
+    'get',
+    '/official/{file}.json',
+    'One of them: every change of its time, and what a full run is made of.',
+  )
   add('get', '/rooms.json', 'The rooms of every chapter, with a fingerprint of their keys.')
   add('get', '/history/{chapter}.json', 'Every version of the official file of a chapter, as fingerprints.')
   add('get', '/text/{chapter}/{version}.json', 'A chapter file as lines, with the files it reads.')

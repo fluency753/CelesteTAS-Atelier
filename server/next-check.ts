@@ -19,7 +19,7 @@ import { HIDDEN, LIMITS, comments, forbidden, unrolled } from '../next/desk.js'
 import { Problem, hash } from './core.js'
 import type { Base, Brief, Chapter, Detail } from './next-data.js'
 import { diff, played, shape, startsOf, type Block, type Files } from './next-diff.js'
-import { moment, officialText, readNames, roomsNow, type Fetch, type Official } from './next-official.js'
+import { moment, officialText, readsOf, roomsNow, type Fetch, type Official } from './next-official.js'
 
 /** What the site knows that a file is held against. */
 export type Known = {
@@ -169,7 +169,7 @@ export async function fromFile(text: string, hint: string, known: Known): Promis
         ...time,
         sha,
         name: `${chapter}_${s.rooms.map(inFile).join('_')}`.slice(0, 60) + `_${frames}f.tas`,
-        needs: readNames(lines),
+        needs: readsOf(lines),
         replayed: null,
       },
     },

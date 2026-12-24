@@ -283,6 +283,8 @@ test('the description has every address a program can use, and no other', async 
     '/updates.json',
     '/chapters/3b.json',
     '/history/3b.json',
+    '/official.json',
+    '/official/any.json',
     '/archive/index.json',
     '/2b-r-01.json',
   ])

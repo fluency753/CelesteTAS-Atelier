@@ -3,8 +3,9 @@
 import type { ChapterView, Head, Index, Standing, Status } from './api.js'
 import { here as local, zone } from './time.js'
 
+export { CHAPTERS } from './chapters.js'
+
 export const REPOSITORY = 'https://github.com/VampireFlower/CelesteTAS'
-export const CHAPTERS = '1A 1B 1C 2A 2B 2C 3A 3B 3C 4A 4B 4C 5A 5B 5C 6A 6B 6C 7A 7B 7C 8A 8B 8C 9'.split(' ')
 export const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!
 const ENTITIES: Record<string, string> = {
   '&': '&amp;',

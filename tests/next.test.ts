@@ -3,14 +3,25 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { ChapterPage, HistoryPage, Index, Page, Piece, RoomMap, TextPage, Updates } from '../next/api.js'
+import type {
+  ChapterPage,
+  FileList,
+  FilePage,
+  HistoryPage,
+  Index,
+  Page,
+  Piece,
+  RoomMap,
+  TextPage,
+  Updates,
+} from '../next/api.js'
 import { flat, frames, split } from '../next/core.js'
 import { fromText } from '../next/keys.js'
 import { unpack } from '../next/route.js'
 import { Refused, build, type Extra } from '../scripts/next-build.js'
 import { counter } from '../scripts/next-copy.js'
 import { fill, keep } from '../scripts/next-online.js'
-import { describe, load, plan, total, write } from '../scripts/next-sync.js'
+import { describe, load, missing, plan, total, write } from '../scripts/next-sync.js'
 import { seed, users } from '../scripts/fixtures.js'
 import { local, migrate } from '../scripts/local.js'
 import { hash } from '../server/core.js'
@@ -122,11 +133,7 @@ test('the new site: sync, pages and the official repository', async (t) => {
     )
     const known = { entries: [...have.entries.values()], tracks: have.tracks }
     const rows = await build(dir, { ...extra, ...more }, official, known, repo.textAt)
-    const p = plan(
-      rows,
-      have,
-      CHAPTERS.filter((id) => !have.official.has(id)),
-    )
+    const p = plan(rows, have, missing(have, seeds))
     return {
       p,
       n: total(p, remove),
@@ -460,9 +467,10 @@ test('the new site: sync, pages and the official repository', async (t) => {
     // Somebody else saves two frames in r-02 of 2B, by other means, and one in r-01 of 1A.
     const theirs = change(two, [[b, ['1,L', ...shorter(b, 3)]]], 2)
     repo.commit('-2f 2B.tas (0:01.000) from Cy', { '2B.tas': theirs }, at(5), 'Tracker')
-    repo.limited = true // the API is used up: the page feed says the same
     await late(61)
+    repo.asked.length = 0
     const index = await get<Index>('index.json')
+    eq(repo.asked.length, 3, 'what is the newest commit, what came since, and the file it changed')
     const mark = (id: string) => index.entries.find((e) => e.id === id)!.official
     const own = mark('2b-r-02')
     assert.ok(own.state === 'already_has_it')
@@ -489,7 +497,6 @@ test('the new site: sync, pages and the official repository', async (t) => {
     // r-03 did not change, but its lines moved down by one.
     const moved = (await get<Page>('2b-r-03.json')).changes![0]
     eq([moved.fits_official_now, split(theirs)[moved.from - 1].trim()], [true, c])
-    repo.limited = false
   })
   await t.test('the official version catches up', async () => {
     const now = repo.at(repo.head, '2B.tas')!
@@ -552,6 +559,91 @@ test('the new site: sync, pages and the official repository', async (t) => {
     const answer = (await res.json()) as { changed: boolean; checked: string }
     eq(answer.changed, false)
     assert.ok(Date.now() - Date.parse(answer.checked) < 60e3)
+  })
+
+  await t.test('the files of the other kinds, and what a whole run is put together from', async () => {
+    const { files } = await get<FileList>('official.json')
+    const short = (id: string) => files.find((f) => f.id === id)!
+    eq(
+      files.filter((f) => f.kind !== 'side').map((f) => [f.id, f.kind, f.name, f.chapter, f.trip, f.frames]),
+      [
+        ['1SH1', 'collect', '1SH1', '1A', '2/3', null],
+        ['3HC', 'collect', '3HC', '3A', undefined, 300],
+        ['5S', 'collect', '5S', '5A', undefined, null],
+        ['3AG', 'golden', '3AG', '3A', undefined, 200],
+        ['any', 'full', 'Any%', undefined, undefined, 900],
+        ['prologue', 'other', 'Prologue', undefined, undefined, short('prologue').frames],
+      ],
+    )
+    eq(files.length, CHAPTERS.length + 6)
+    eq([short('1SH1').time, short('1SH1').timing, short('1SH1').date], [null, null, null])
+    eq([short('3HC').name_zh, short('3HC').by, short('3HC').date], ['3A 心＋磁带', 'Founder', at(1)])
+    assert.match(short('any').url, /\/blob\/HEAD\/0%20-%20Any%25\.tas$/)
+    assert.match(short('3AG').history, /\/commits\/HEAD\/202\/3AG\.tas$/)
+    eq(short('2B').frames, (await get<Index>('index.json?quick=1')).chapters['2B'].official.frames)
+
+    const run = await get<FilePage>('official/any.json')
+    eq(run.parts, [
+      { id: 'prologue' },
+      { id: '3HC', to: 'h-01' },
+      { id: '3A', from: 'r-03' },
+      { id: '5A' }, // to the map and back: still one piece
+      { id: '3AG' },
+    ])
+    const golden = await get<FilePage>('official/3ag.json')
+    eq([golden.reads, golden.parts, golden.steps.length], [['3A'], undefined, 1])
+    for (const no of ['official/4hc.json', 'official/1sh1x.json', 'official/ANY.json'])
+      eq((await call(no)).status, 404, no)
+  })
+  await t.test('they follow what they read, and a whole run says who made it faster', async () => {
+    const bot = 'celestetas-improvements-tracker[bot]'
+    const text = (path: string) => repo.at(repo.head, path)!
+    const less = (path: string, n: number) => ({ [path]: change(text(path), [], n) })
+    /** Somebody saves some frames in the last room of 3A, and a program writes the times down anew. */
+    const save = (n: number, who: string, day: string, whole: number) => {
+      const line = split(text('3A.tas')).at(-4)!.trim()
+      const title = `-${n}f 3A.tas (0:01.000) from ${who}, who found it after a very long evening`
+      repo.commit(
+        title,
+        { '3A.tas': change(text('3A.tas'), [[line, shorter(line, n)]], n) },
+        day + 'T10:00:00Z',
+      )
+      const times = { ...less('202/3AG.tas', n), ...less('0 - Any%.tas', whole) }
+      repo.commit('Updated 2 fullgame files', times, day + 'T11:30:00Z', bot)
+    }
+    const look = async () => {
+      await late(61)
+      repo.asked.length = 0
+      eq(await checkOfficial(db, repo.fetch), true)
+      return repo.asked.slice(2).map((url) => decodeURIComponent(url.split('/').slice(6).join('/')))
+    }
+    // Everything the golden run reads got two frames faster, and so did the whole run: once for each.
+    save(2, 'Zoë_2', '2030-02-01', 4)
+    eq(
+      (await look()).sort(),
+      ['0 - Any%.tas', '202/3AG.tas', '202/3AG.tas', '3A.tas', '3A.tas', '3HC.tas'],
+      'what changed at both commits, and once what did not',
+    )
+    const who = 'Zoë_2, who found it after a very long evening'
+    const golden = await get<FilePage>('official/3ag.json')
+    eq([golden.frames, golden.change, golden.by, golden.date], [198, -2, who, '2030-02-01T11:30:00Z'])
+    const run = await get<FilePage>('official/any.json')
+    eq([run.frames, run.change, run.by, run.through], [896, -4, who, ['3A', '3AG']])
+    // The run has the room only once, and next to nothing explains the last one.
+    save(1, 'Yan', '2030-02-02', 1)
+    save(1, 'Xu', '2030-02-03', 7)
+    await look()
+    const { steps } = await get<FilePage>('official/any.json')
+    eq(
+      steps.map((s) => [s.frames, s.change, s.by.split(',')[0], s.through]),
+      [
+        [900, 0, 'Founder', undefined],
+        [896, -4, 'Zoë_2', ['3A', '3AG']],
+        [895, -1, 'Yan', ['3A', '3AG']],
+        [888, -7, '', undefined],
+      ],
+    )
+    eq((await get<Index>('index.json?quick=1')).chapters['3A'].official.by.split(',')[0], 'Xu')
   })
 
   /* ---------- the list moves on ---------- */

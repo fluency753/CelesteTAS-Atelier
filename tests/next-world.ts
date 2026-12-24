@@ -3,6 +3,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { clock, flat, frames, rooms, split, type Reads } from '../next/core.js'
+import { BASELINES } from '../next/baselines.js'
 import { pad } from '../next/keys.js'
 import { hash } from '../server/core.js'
 import {
@@ -10,6 +11,7 @@ import {
   advance,
   credit,
   gather,
+  isAlone,
   type Commit,
   type Fetch,
   type Official,
@@ -22,14 +24,25 @@ export const tas = (parts: [room: string, lines: string[]][], time: number, kind
   `\n${kind}: ${clock(time)}(${time})\n`
 
 type Change = { title: string; author: string; date: string; files: Record<string, string> }
+/** A commit the way git writes it into a mail: long lines are folded, and other letters than ours spelled out. */
+function mail(c: Change & { sha: string }, number: string) {
+  const spelled = (s: string) =>
+    /^[ -~]*$/.test(s)
+      ? s
+      : `=?UTF-8?q?${encodeURIComponent(s).replace(/_/g, '%5F').replace(/%20/g, '_').replace(/%/g, '=')}?=`
+  const title = `[PATCH${number}] ${spelled(c.title)}`.replace(/(.{60,}?) /g, '$1\n ')
+  const diffs = Object.keys(c.files).map(
+    (p) => `diff --git a/${p} b/${p}\nindex 1..2 100644\n--- a/${p}\n+++ b/${p}\n@@ -1 +1 @@\n-a\n+b\n`,
+  )
+  const date = new Date(c.date).toUTCString().replace('GMT', '+0000')
+  return `From ${c.sha} Mon Sep 17 00:00:00 2001\nFrom: ${spelled(c.author)}\n <someone@example.com>\nDate: ${date}\nSubject: ${title}\n\nMore about it.\n---\n x | 2 +-\n\n${diffs.join('')}-- \n2.40\n\n`
+}
 export class Repo {
   commits: (Change & { sha: string; all: Record<string, string> })[] = []
   /** Every address asked for, newest last. */
   asked: string[] = []
   down = false
-  /** The API allows 60 questions an hour. After that only the page feed answers. */
-  limited = false
-  /** Commits neither the API nor the page feed mentions, and a file that cannot be read. */
+  /** Commits that are not in the list of what changed, and a file that cannot be read. */
   hidden: string[] = []
   broken = ''
   commit(title: string, files: Record<string, string>, date: string, author = 'Someone') {
@@ -44,12 +57,7 @@ export class Repo {
   at = (sha: string, path: string) => this.commits.find((c) => c.sha === sha)?.all[path] ?? null
   textAt = async (sha: string, path: string) => (await gather(path, async (p) => this.at(sha, p)))!
   /** The commits that touched a file, newest first. */
-  log = (path: string, until = this.head) => {
-    const end = this.commits.findIndex((c) => c.sha === until)
-    return this.commits
-      .filter((c, i) => i <= end && path in c.files && !this.hidden.includes(c.sha))
-      .reverse()
-  }
+  log = (path: string) => this.commits.filter((c) => path in c.files).reverse()
   fetch: Fetch = async (url) => {
     this.asked.push(url)
     if (this.down) throw Error('fetch failed')
@@ -61,32 +69,23 @@ export class Repo {
       if (this.broken && path.includes(this.broken)) return new Response('', { status: 500 })
       return answer(this.at(sha, path.map(decodeURIComponent).join('/')))
     }
-    if (u.hostname === 'api.github.com') {
-      if (this.limited) return new Response('{}', { status: 403 })
-      const list = this.log(u.searchParams.get('path')!, u.searchParams.get('sha')!)
-      return Response.json(
-        list.map((c) => ({
-          sha: c.sha,
-          commit: { message: c.title, author: { name: c.author }, committer: { date: c.date } },
-        })),
-      )
-    }
-    const [, sha, path] = /\/commits\/(\w+)\/(.+)\.atom$/.exec(u.pathname)!
-    const entry = (c: Repo['commits'][number]) =>
-      `<entry><id>tag:github.com,2008:Grit::Commit/${c.sha}</id><title>\n  ${c.title.replace('&', '&amp;')}\n</title><updated>${c.date}</updated><author><name>${c.author}</name></author></entry>`
-    return answer(this.log(decodeURIComponent(path), sha).map(entry).join(''))
+    const [, ...ends] = /\/compare\/(\w+)\.\.\.(\w+)\.patch$/.exec(u.pathname)!
+    const [from, to] = ends.map((sha) => this.commits.findIndex((c) => c.sha === sha))
+    if (from < 0) return answer(null)
+    const list = this.commits.slice(from + 1, to + 1).filter((c) => !this.hidden.includes(c.sha))
+    return answer(list.map((c, i) => mail(c, list.length > 1 ? ` ${i + 1}/${list.length}` : '')).join(''))
   }
   /** The same record the site would have built by following this repository from the start. */
   async record() {
     const chapters: Record<string, Official> = {}
-    for (const id of CHAPTERS) {
-      const path = id + '.tas'
+    for (const b of BASELINES.filter(({ path }) => path in this.commits.at(-1)!.all)) {
+      const { id, path } = b
       let o: Official | null = null
       for (const c of this.commits) {
         const reads: string[] = o?.now.reads ?? []
         if (!(path in c.files) && !reads.some((r) => r in c.files)) continue
         const version: Commit = { commit: c.sha, path, date: c.date, who: credit(c.title, c.author) }
-        o = advance(o, version, await this.textAt(c.sha, path))
+        o = advance(o, version, (await gather(path, async (p) => this.at(c.sha, p), isAlone(b)))!)
       }
       chapters[id] = o!
     }
@@ -107,6 +106,17 @@ export const at = (day: number) => `2030-01-0${day}T12:00:00Z`
 export const ROOMS: Record<string, [string, string[]][]> = Object.fromEntries(
   CHAPTERS.map((id) => [id, ['r-01', 'r-02', 'r-03'].map((r, i) => [r, filler(id + r, 10 + i * 10)])]),
 )
+const time = (n: number) => `FileTime: ${clock(n)}(${n})\n`
+/** One of each other kind: they read 3A, the golden one from a folder of its own, and the whole run is put
+ *  together from all of them. One does not say how long it takes. */
+export const OTHERS: Record<string, string> = {
+  '0 - Prologue.tas': timed([['p-01', filler('p', 10)]]),
+  '1SH1.tas': '#lvl_1\n  10,R\n',
+  '3HC.tas': `Read,3A,lvl_r-01,lvl_r-03\n\n#lvl_h-01\n  40,R\n   1,R,J\n${time(300)}`,
+  '202/3AG.tas': `#Start\n  60\n\nRead,../3A,lvl_r-02\n${time(200)}`,
+  '0 - Any%.tas': `${time(900)}Read,Load\nRead,0 - Prologue,Start\nRead,Load,0,City\nRead,3HC,Start,lvl_h-01
+Read,3A,lvl_r-03\nRead,5A,Start,Overworld\n  30\nRead,5A,lvl_z-01\nRead,202/3AG,Start,Return\n`,
+}
 /** 2B has three changes, 5A one inside a file it reads, and 6A one that the official version made too. */
 export function world() {
   const repo = new Repo()
@@ -122,6 +132,7 @@ export function world() {
   const long = frames(flat(split(all), { '5S.tas': split(shared) })).length
   files['5S.tas'] = shared
   files['5A.tas'] = `${all}FileTime: ${clock(long)}(${long})\n`
+  Object.assign(files, OTHERS)
   repo.commit('First version', files, at(1), 'Founder')
   const shorter = ROOMS['1A'].map(([r, l]): [string, string[]] => [
     r,

@@ -1,4 +1,5 @@
 // What /api/next answers, and how the pages ask for it. The server uses the same types.
+import type { Category } from './baselines.js'
 import type { Fingerprint, History, Kind, Reads, Timing } from './core.js'
 
 export type Status = 'verified' | 'unverified' | 'lead'
@@ -153,9 +154,54 @@ export type Index = {
 export type ChapterPage = ChapterView & {
   id: string
   updates: { date: Time; who: string; commit: string; d: number; rooms: string[] }[]
-  steps: { date: Time; by: string; frames: number; change: number; commit: string }[]
+  steps: FileStep[]
   /** null: the official version of today has no route yet. */
   rooms_without_route: string[] | null
+}
+/** One time the timing of an official file changed. `through`: for a whole run, the files that did it. */
+export type FileStep = {
+  date: Time
+  by: string
+  frames: number
+  change: number
+  commit: string
+  through?: string[]
+}
+/** A file of the official repository, as lists show it. */
+export type FileHead = {
+  /** Its page is #c- and this in lower case. */
+  id: string
+  kind: Category
+  /** What it is called there, and in Chinese. */
+  name: string
+  name_zh: string
+  chapter?: string
+  /** Where it takes several trips to have everything: which one this is, "1/3". Alone its time says little. */
+  trip?: string
+  /** null: the file does not say. */
+  time: string | null
+  frames: number | null
+  timing: Kind | null
+  /** When the time last changed, who did it, by how many frames (negative is faster), and for a whole run in
+   *  which of its files. */
+  date: Time | null
+  by: string
+  change: number | null
+  through?: string[]
+  /** The newest commit that changed anything in it. */
+  updated: Time
+  commit: string
+  url: string
+  history: string
+  json: string
+}
+export type FileList = { about: string; rev: number; files: FileHead[] }
+export type FilePage = FileHead & {
+  steps: FileStep[]
+  /** For a whole run: what it plays, in its order. `from` and `to`: only this stretch of the file. */
+  parts?: { id: string; from?: string; to?: string }[]
+  /** Other files here that it takes rooms from. */
+  reads: string[]
 }
 export type HistoryPage = {
   id: string

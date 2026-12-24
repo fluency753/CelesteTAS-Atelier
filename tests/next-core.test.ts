@@ -21,7 +21,8 @@ import { here, zone } from '../next/time.js'
 import { sameAs } from '../scripts/next-build.js'
 import { apply, diff, whole } from '../server/next-diff.js'
 import { cut, type Track } from '../scripts/next-routes.js'
-import { CHAPTERS, moment } from '../server/next-official.js'
+import { BASELINES, baseline } from '../next/baselines.js'
+import { CHAPTERS, credit, gather, moment } from '../server/next-official.js'
 import { change, world } from './next-world.js'
 
 const eq: (a: unknown, b: unknown, why?: string) => void = assert.deepEqual
@@ -133,6 +134,63 @@ test('rooms of a file', () => {
       ['p', 6, 'part.tas', 4],
     ],
   )
+})
+test('a file in a folder reads the ones next to it and those one folder up', async () => {
+  const files: Record<string, string> = {
+    '202/1BG.tas': '#lvl_a\n1,R\nRead,../1B,x\nRead,more',
+    '1B.tas': '#lvl_a\n9,L\n#x\n2,R\nRead,part',
+    'part.tas': '3,U\nRead,1B,y', // goes round in a circle
+    '202/more.tas': '4,D',
+  }
+  const text = (await gather('202/1BG.tas', async (path) => files[path] ?? null))!
+  eq(Object.keys(text.reads).sort(), ['1B.tas', '202/more.tas', 'part.tas'])
+  eq(
+    flat(text.lines, text.reads, '202/1BG.tas').map(([line, file, n]) => [line, file, n]),
+    [
+      ['#lvl_a', '202/1BG.tas', 1],
+      ['1,R', '202/1BG.tas', 2],
+      ['#x', '1B.tas', 3],
+      ['2,R', '1B.tas', 4],
+      ['3,U', 'part.tas', 1],
+      ['Read,1B,y', 'part.tas', 2],
+      ['4,D', '202/more.tas', 1],
+    ],
+  )
+  const alone = (await gather('202/1BG.tas', async (path) => files[path] ?? null, true))!
+  eq(alone, { lines: files['202/1BG.tas'].split('\n'), reads: {} })
+})
+test('the list of files: every address and every path once, and chapters keep theirs', () => {
+  eq(BASELINES.length, 103)
+  for (const of of [(b: { id: string }) => b.id.toLowerCase(), (b: { path: string }) => b.path])
+    eq(new Set(BASELINES.map(of as (b: object) => string)).size, 103)
+  for (const { id } of BASELINES) assert.match(id.toLowerCase(), /^[a-z0-9]+(-[a-z]+)*$/)
+  eq(
+    BASELINES.filter((b) => b.kind === 'side').map((b) => [b.id, b.path, b.of]),
+    CHAPTERS.map((id) => [id, id + '.tas', id]),
+  )
+  const some = ['3sHc', '1dg', '4cg', '9g', '1sh0g', '4sh1'].map(baseline)
+  eq(
+    some.map((b) => [b!.id, b!.path, b!.of, b!.trip]),
+    [
+      ['3SHC', '3SHC.tas', '3A', undefined],
+      ['1DG', '202/1DG.tas', '1A', undefined],
+      ['4CG', '202/4CG.tas', '4C', undefined],
+      ['9G', '202/9G.tas', '9', undefined],
+      ['1SH0G', '202/1SH0G.tas', '1A', '1/3'],
+      ['4SH1', '4SH1.tas', '4A', '2/2'],
+    ],
+  )
+  eq([baseline('any')?.path, baseline('any')?.of], ['0 - Any%.tas', undefined])
+})
+test('who did it: the name in the title, unless that is where it was taken from', () => {
+  const said = (title: string, author = 'Bo') => credit(title, author)
+  eq(said('-3f 7S.tas (8:46.677) from Marlin Q.'), 'Marlin Q.')
+  eq(said('-2f 2A from Ann, Cy & me'), 'Ann, Cy & Bo')
+  eq(said('-9f 5S from tong, improvements for 1.4 from me'), 'tong, improvements for 1.4 from Bo')
+  for (const title of ['-3f 7S from any%', 'Removed heart from 3A', 'from comment time to FileTime', 'x'])
+    eq(said(title), 'Bo', title)
+  eq(said('Updated 7 fullgame files', 'some-tracker[bot]'), '')
+  eq(said('-1f 1B.tas from Di', 'some-tracker[bot]'), 'Di')
 })
 test('a file handed in is compared with the version it was made from', async () => {
   const repo = world()

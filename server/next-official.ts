@@ -1,10 +1,12 @@
-// The official repository (VampireFlower/CelesteTAS): what each chapter looks like there today and
-// how it got there. Kept in the database: commits, dates, names, frame counts and room fingerprints.
-// Not kept: the files themselves. They are fetched from GitHub by commit when somebody needs them.
+// The official repository (VampireFlower/CelesteTAS): what each of its files looks like today and how it got
+// there. Kept in the database: commits, dates, names, frame counts and room fingerprints. Not kept: the
+// files themselves. They are fetched from GitHub by commit when somebody needs them.
 import type { Pool } from 'pg'
 import {
+  DEEP,
   fingerprints,
   flat,
+  pathOf,
   readOf,
   roomOf,
   rooms,
@@ -17,10 +19,12 @@ import {
   type Reads,
   type Update,
 } from '../next/core.js'
+import { baseline, type Baseline } from '../next/baselines.js'
+import { CHAPTERS } from '../next/chapters.js'
 import { Problem, check, hash } from './core.js'
 
+export { CHAPTERS }
 export const REPOSITORY = 'VampireFlower/CelesteTAS'
-export const CHAPTERS = '1A 1B 1C 2A 2B 2C 3A 3B 3C 4A 4B 4C 5A 5B 5C 6A 6B 6C 7A 7B 7C 8A 8B 8C 9'.split(' ')
 const HOUR = 3600e3
 const TIMEOUT = 8000
 
@@ -40,6 +44,8 @@ export type Now = {
   sig: string
   /** Room, fingerprint, and where it sits: file, first line after the label, number of lines. */
   rooms: [id: string, hash: string, file: string, line: number, length: number][]
+  /** For a whole run: the files it plays one after the other, and from where to where. */
+  parts?: [path: string, from: string, to: string][]
 }
 export type Official = { now: Now; steps: Step[]; history: History }
 export type Commit = { commit: string; path: string; date: string; who: string }
@@ -47,24 +53,28 @@ export type Text = { lines: string[]; reads: Reads }
 
 /** Credit goes to the name in the title. The bot that updates files in bulk is nobody. */
 export function credit(title: string, author: string) {
-  return / from (.+)$/.exec(title)?.[1] ?? (/tracker/.test(author) ? '' : author)
+  const from = / from (.+)$/.exec(title)?.[1]
+  // "from any%", "from 3A" and "from comment time to FileTime" say where it was taken from, not who did it.
+  const other = /%|^\d[A-D]?\b|\b(?:to|days|faster|latest|improvements)\b/.test(from?.split(',')[0] ?? '')
+  const name = other ? '' : (from ?? '')
+  return name.replace(/\bme\b/, author) || (/tracker/.test(author) ? '' : author)
 }
-/** The files a text asks for with `Read`. */
-export const readNames = (lines: string[]) =>
-  [...new Set(lines.map((l) => readOf(l)?.[0]).filter((n) => n !== undefined))].map((n) => n + '.tas')
-/** A file with everything it reads. `get` returns null for a file that is not there. */
-export async function gather(path: string, get: (path: string) => Promise<string | null>) {
+/** The files that a file asks for with `Read`. Without a path it lies next to the chapters. */
+export const readsOf = (lines: string[], path = '') => [
+  ...new Set(lines.flatMap((l) => readOf(l)?.[0] ?? []).map((name) => pathOf(name, path))),
+]
+/** A file with everything it reads. `get` returns null for a file that is not there. `alone`: only its own
+ *  lines. A whole run reads half of the repository, and those files have records of their own. */
+export async function gather(path: string, get: (path: string) => Promise<string | null>, alone = false) {
   const main = await get(path)
   if (main === null) return null
-  const folder = path.slice(0, path.lastIndexOf('/') + 1)
   const reads: Reads = {}
-  let next = readNames(split(main))
-  for (let depth = 0; next.length && depth < 4; depth++) {
-    const found = await Promise.all(next.map(async (name) => [name, await get(folder + name)] as const))
-    for (const [name, text] of found) if (text !== null) reads[name] = split(text)
-    next = [...new Set(found.flatMap(([, text]) => (text ? readNames(split(text)) : [])))].filter(
-      (name) => !(name in reads),
-    )
+  let next = alone ? [] : readsOf(split(main), path)
+  for (let depth = 0; next.length && depth < DEEP; depth++) {
+    const found = await Promise.all(next.map(async (file) => [file, await get(file)] as const))
+    for (const [file, text] of found) if (text !== null) reads[file] = split(text)
+    const more = found.flatMap(([file, text]) => (text ? readsOf(split(text), file) : []))
+    next = [...new Set(more)].filter((file) => !(file in reads))
   }
   return { lines: split(main), reads } satisfies Text
 }
@@ -78,7 +88,10 @@ export const textKey = (t: Text) =>
     .map((lines) => hash(lines.join('\n')).slice(0, 12))
     .join('-')
 
-/** The record of a chapter with one more version. */
+/** Whether only its own lines are looked at. */
+export const isAlone = (b: Baseline) => b.kind === 'full'
+
+/** The record of a file with one more version. */
 export function advance(before: Official | null, version: Commit, text: Text): Official {
   const lines = flat(text.lines, text.reads, version.path)
   const found = rooms(lines)
@@ -114,6 +127,11 @@ export function advance(before: Official | null, version: Commit, text: Text): O
       version.commit,
     ])
   const marks = fingerprints(found)
+  const parts = text.lines.flatMap((l): [string, string, string][] => {
+    const [name, from = '', to = ''] = readOf(l) ?? []
+    const path = name && pathOf(name, version.path)
+    return path && !(path in text.reads) ? [[path, from, to]] : []
+  })
   return {
     now: {
       commit: version.commit,
@@ -127,12 +145,13 @@ export function advance(before: Official | null, version: Commit, text: Text): O
       time: shown?.time ?? '',
       sig: signature(marks),
       rooms: found.map((r) => [r.id, r.h, r.file, r.line, r.raw.length]),
+      ...(parts.length > 0 && { parts }),
     },
     steps,
     history,
   }
 }
-/** A chapter that reads another file gets its timing from a later commit, by the bot: name the people in between. */
+/** A file that reads another one gets its timing from a later commit, by the bot: name the people in between. */
 function namesSince(history: History, commit?: string) {
   const from = commit ? history.v.findIndex((v) => v[3] === commit) + 1 : history.v.length
   // Reformatting a file saves nothing: only versions that press something else count.
@@ -164,7 +183,7 @@ export const versionOf = (o: Pick<Official, 'history'>, text: string) =>
 
 /* ---------- GitHub ---------- */
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>
-const encode = (path: string) => path.split('/').map(encodeURIComponent).join('/')
+export const encode = (path: string) => path.split('/').map(encodeURIComponent).join('/')
 async function get(fetcher: Fetch, url: string, init: RequestInit = {}) {
   const res = await fetcher(url, {
     ...init,
@@ -200,63 +219,64 @@ export function moment(date: string) {
   // Twice, in case the clocks were changed in between.
   return short(wall + behind(wall + behind(wall)))
 }
-/** Commits that touched a file, newest first: from the API, or from the page feed when that is used up. */
-async function commitsOf(fetcher: Fetch, path: string, at: string): Promise<Commit[]> {
-  try {
-    const url = `https://api.github.com/repos/${REPOSITORY}/commits?per_page=100&sha=${at}&path=${encodeURIComponent(path)}`
-    const res = await get(fetcher, url, { headers: { Accept: 'application/vnd.github+json' } })
-    const list = (await res!.json()) as {
-      sha: string
-      commit: { message: string; author: { name: string }; committer: { date: string } }
-    }[]
-    return list.map(({ sha, commit: { message, author, committer } }) => ({
-      commit: sha,
-      path,
-      date: eastern(committer.date),
-      who: credit(message.split('\n')[0], author.name),
-    }))
-  } catch {
-    const res = await get(fetcher, `https://github.com/${REPOSITORY}/commits/${at}/${encode(path)}.atom`)
-    const text = (s = '') =>
-      s
-        .replace(/&lt;/g, '<')
-        .replace(/&gt;/g, '>')
-        .replace(/&quot;/g, '"')
-        .replace(/&#39;/g, "'")
-        .replace(/&amp;/g, '&')
-        .trim()
-    return [...((await res?.text()) ?? '').matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map(([, e]) => ({
-      commit: /Commit\/([0-9a-f]{40})/.exec(e)?.[1] ?? '',
-      path,
-      date: eastern(/<updated>(.+?)<\/updated>/.exec(e)?.[1] ?? ''),
-      who: credit(text(/<title>([\s\S]*?)<\/title>/.exec(e)?.[1]), text(/<name>(.*?)<\/name>/.exec(e)?.[1])),
-    }))
-  }
+/** In the head of a mail anything but plain letters is written like =?UTF-8?q?Cl=C3=A9ment?=. */
+const plain = (s: string) =>
+  s
+    .replace(/\?= =\?utf-8\?q\?/gi, '')
+    .replace(/=\?utf-8\?q\?(.*?)\?=/gi, (_, q: string) =>
+      decodeURIComponent(q.replace(/_/g, ' ').replace(/%/g, '%25').replace(/=/g, '%')),
+    )
+type Change = Omit<Commit, 'path'> & { files: string[] }
+/** Every commit after one up to another, the oldest first, with the files it touched. All of it is one answer,
+ *  and unlike the API it does not run out after some questions an hour. Merges are not in it: what they bring
+ *  has commits of its own. null: GitHub cannot say, or not all of it. */
+async function between(fetcher: Fetch, from: string, to: string): Promise<Change[] | null> {
+  const res = await get(fetcher, `https://github.com/${REPOSITORY}/compare/${from}...${to}.patch`)
+  if (!res) return null
+  // Written as mails, one for each commit.
+  const mails = (await res.text()).split(/^(?=From [0-9a-f]{40} )/m).filter((m) => m.startsWith('From '))
+  let left = 1
+  const list = mails.map((mail) => {
+    const head = mail.slice(0, mail.indexOf('\n\n')).replace(/\n[ \t]+/g, ' ')
+    const field = (name: string) => plain(new RegExp(`^${name}: (.*)$`, 'm').exec(head)?.[1] ?? '')
+    const author = field('From').replace(/ *<[^<>]*>$/, '')
+    const [number, n = 1, of = 1] = /^\[PATCH(?: (\d+)\/(\d+))?\] /.exec(field('Subject')) ?? ['']
+    left = +of - +n
+    const touched = mail.matchAll(/^(?:diff --git a\/(.+) b\/\1|rename (?:from|to) (.+))$/gm)
+    return {
+      commit: mail.slice(5, 45),
+      date: eastern(new Date(field('Date')).toISOString()),
+      who: credit(field('Subject').slice(number.length), author.replace(/^"(.*)"$/, '$1')),
+      files: [...new Set([...touched].map((m) => m[1] ?? m[2]))],
+    }
+  })
+  return left ? null : list
 }
 
-/** What changed in one chapter up to a commit, or null when nothing did. */
-export async function catchUp(fetcher: Fetch, chapter: string, before: Official, at: string) {
-  const path = chapter + '.tas'
-  const now = await gather(path, (p) => officialFile(fetcher, at, p))
-  if (!now) throw Error(`${path} is gone from the official repository`)
-  if (textKey(now) === before.now.text) return null
-  const files = [...new Set([path, ...Object.keys(now.reads), ...before.now.reads])]
+/** The record of a file with what these commits did to it, or null when that is nothing. */
+async function catchUp(
+  b: Baseline,
+  before: Official,
+  commits: Change[],
+  at: string,
+  read: (commit: string, path: string) => Promise<string | null>,
+) {
+  const textAt = (commit: string) => gather(b.path, (p) => read(commit, p), isAlone(b))
   const known = new Set(before.history.v.map((v) => v[3]))
-  const fresh = new Map<string, Commit>()
-  for (const list of await Promise.all(files.map((f) => commitsOf(fetcher, f, at))))
-    for (const c of list) {
-      if (known.has(c.commit)) break
-      if (c.commit) fresh.set(c.commit, { ...c, path })
-    }
   let record = before
-  for (const c of [...fresh.values()].sort((a, b) => Date.parse(a.date) - Date.parse(b.date))) {
-    const text = await gather(path, (p) => officialFile(fetcher, c.commit, p))
-    if (text) record = advance(record, c, text)
+  for (const { files, ...c } of commits) {
+    if (known.has(c.commit) || ![b.path, ...record.now.reads].some((f) => files.includes(f))) continue
+    const text = await textAt(c.commit)
+    if (text) record = advance(record, { ...c, path: b.path }, text)
   }
+  const now = await textAt(at)
+  if (!now) throw Error(`${b.path} is gone from the official repository`)
   // Whatever the list of commits says, what the site calls the official version is the file of today.
-  if (record.now.text !== textKey(now))
-    record = advance(record, { commit: at, path, date: eastern(new Date().toISOString()), who: '' }, now)
-  return record
+  if (record.now.text !== textKey(now)) {
+    const today = eastern(new Date().toISOString())
+    record = advance(record, { commit: at, path: b.path, date: today, who: '' }, now)
+  }
+  return record === before ? null : record
 }
 
 /* ---------- once an hour, when somebody opens the site ---------- */
@@ -277,14 +297,34 @@ export async function checkOfficial(pool: Pool, fetcher: Fetch = fetch) {
     const changed: [string, Official][] = []
     let failed: unknown
     if (at !== turn.head) {
-      const rows = (await pool.query('select chapter,now,steps,history from atelier_next.official')).rows
+      const commits = turn.head ? await between(fetcher, turn.head, at) : null
+      const touched = commits && new Set(commits.flatMap((c) => c.files))
+      const texts = new Map<string, Promise<string | null>>()
+      const read = (commit: string, path: string) => {
+        // What none of these commits touched is the same in all of them.
+        const key = `${touched?.has(path) === false ? at : commit}/${path}`
+        const found = texts.get(key) ?? officialFile(fetcher, key.slice(0, 40), path)
+        texts.set(key, found)
+        return found
+      }
+      const all = await pool.query<{ id: string; reads: string[] }>(
+        "select chapter as id,now->'reads' as reads from atelier_next.official",
+      )
+      const due = all.rows.filter(({ id, reads }) => {
+        const b = baseline(id)
+        return b && (!touched || [b.path, ...reads].some((f) => touched.has(f)))
+      })
+      const { rows } = await pool.query<Official & { chapter: string }>(
+        'select chapter,now,steps,history from atelier_next.official where chapter=any($1)',
+        [due.map((r) => r.id)],
+      )
       await Promise.all(
-        (rows as (Official & { chapter: string })[]).map(async ({ chapter, ...before }) => {
+        rows.map(async ({ chapter, ...before }) => {
           try {
-            const after = await catchUp(fetcher, chapter, before, at)
+            const after = await catchUp(baseline(chapter)!, before, commits ?? [], at, read)
             if (after) changed.push([chapter, after])
           } catch (e) {
-            failed = e // One chapter that cannot be read does not hold up the others.
+            failed = e // One file that cannot be read does not hold up the others.
           }
         }),
       )
@@ -317,7 +357,7 @@ export async function saveOfficial(
   chapter: string,
   o: Official,
 ) {
-  check(CHAPTERS.includes(chapter), 'UNKNOWN_CHAPTER')
+  check(baseline(chapter)?.id === chapter, 'UNKNOWN_CHAPTER')
   await db.query(
     `insert into atelier_next.official(chapter,now,steps,history) values ($1,$2,$3,$4)
      on conflict(chapter) do update set now=excluded.now,steps=excluded.steps,history=excluded.history`,

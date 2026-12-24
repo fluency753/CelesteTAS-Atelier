@@ -20,7 +20,7 @@ import {
 } from '../next/desk.js'
 import { build, type Extra } from '../scripts/next-build.js'
 import type { Chapter } from '../server/next-data.js'
-import { load, plan, write } from '../scripts/next-sync.js'
+import { load, missing, plan, write } from '../scripts/next-sync.js'
 import { seed, users } from '../scripts/fixtures.js'
 import { local } from '../scripts/local.js'
 import { hash, uid } from '../server/core.js'
@@ -112,7 +112,7 @@ await env.db.tx(true, seed)
   const seeds = await repo.record()
   const have = await load(db)
   const rows = await build(dir, extra, seeds.chapters, { entries: [], tracks: new Map() }, repo.textAt)
-  await write(db, plan(rows, have, CHAPTERS), rows, have, seeds)
+  await write(db, plan(rows, have, missing(have, seeds)), rows, have, seeds)
 }
 const app = makeApp(env.db, ORIGIN, users, repo.fetch)
 /** The same site on another computer: it shares nothing with the first but the database. */
@@ -350,7 +350,14 @@ async function seen(answer: Response | Promise<Response>): Promise<Seen> {
   const body = (await res.text()).replace(/,"request_id":"[^"]*"/, '')
   return { status: res.status, head: head.join('\n'), body }
 }
-const LISTS = ['index.json', 'index.json?quick=1', 'updates.json', 'rooms.json']
+const LISTS = [
+  'index.json',
+  'index.json?quick=1',
+  'updates.json',
+  'rooms.json',
+  'official.json',
+  'official/3ag.json',
+]
 const pagesOf = (...chapters: string[]) =>
   chapters.map((c) => c.toLowerCase()).flatMap((c) => [`chapters/${c}.json`, `history/${c}.json`])
 type Shown = Map<string, Seen>

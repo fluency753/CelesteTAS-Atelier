@@ -13,11 +13,10 @@ import { Refused, build } from '../scripts/next-build.js'
 import { asAccount, move } from '../scripts/next-move.js'
 import { archive } from '../scripts/next-archive.js'
 import { addTables, byUrl, keep } from '../scripts/next-online.js'
-import { load, plan, write } from '../scripts/next-sync.js'
+import { load, missing, plan, write } from '../scripts/next-sync.js'
 import { CA } from '../server/ca.js'
 import { hash } from '../server/core.js'
 import { makeApp } from '../server/http.js'
-import { CHAPTERS } from '../server/next-official.js'
 import { DB, pool, reach } from '../server/store.js'
 import { EXTRA, change, folder, world } from './next-world.js'
 import { authority } from './tls.js'
@@ -61,7 +60,7 @@ test('the site moves to an empty database at another host', async (t) => {
   const known = { entries: [], tracks: have.tracks, sent: have.sent }
   const extra = { ...EXTRA, texts: { '2b-r-01': { how: '早 1 帧起跳' } } }
   const made = await build(dir, extra, seeds.chapters, known, repo.textAt)
-  await write(was.db.pool, plan(made, have, CHAPTERS), made, have, seeds)
+  await write(was.db.pool, plan(made, have, missing(have, seeds)), made, have, seeds)
   await was.db.pool.query("update atelier_desk.state set mode='open'")
   const [{ id: owner }] = (await was.db.pool.query('select id from atelier.accounts order by id limit 1'))
     .rows

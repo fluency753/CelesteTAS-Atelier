@@ -3,7 +3,7 @@
 // official file has moved on. Nothing here touches a page, a database or the network.
 
 export type Line = [text: string, file: string, line: number]
-/** Files a chapter pulls in with `Read`, by name. */
+/** Files a chapter pulls in with `Read`, by their path in the repository. */
 export type Reads = Record<string, string[]>
 export type Room = {
   id: string
@@ -52,6 +52,14 @@ export function readOf(line: string): [file: string, from?: string, to?: string]
   const fine = /^read$/i.test(command) && rest.length > 0 && rest.length < 4 && rest.every(Boolean)
   return fine ? [rest[0], rest[1], rest[2]] : null
 }
+/** The path of a file that another one reads: next to it, and `../1B` one folder up. */
+export function pathOf(name: string, from: string) {
+  const path = from.split('/').slice(0, -1)
+  for (const part of name.split('/'))
+    if (part === '..') path.pop()
+    else path.push(part)
+  return path.join('/') + '.tas'
+}
 export const split = (text: string) =>
   text
     .replace(/^\uFEFF/, '')
@@ -85,13 +93,15 @@ function find(lines: string[], label: string, from = 0) {
   for (let i = from; i < lines.length; i++) if (at(i)?.startsWith(want)) return i
   return /^\d+$/.test(want) ? +want - 1 : null
 }
+/** Files read files that read files. More of that than here is a circle. */
+export const DEEP = 8
 /** The file with every `Read` opened. Each line remembers the file and line it came from. */
 export function flat(lines: string[], reads: Reads = {}, name = '', depth = 0): Line[] {
   const out: Line[] = []
   lines.forEach((text, n) => {
     const m = readOf(text)
-    const file = m && m[0] + '.tas'
-    const sub = file && depth < 4 && reads[file]
+    const file = m && pathOf(m[0], name)
+    const sub = file && depth < DEEP && reads[file]
     if (file && sub) {
       const from = m[1] ? find(sub, m[1]) : 0
       const to = m[2] ? find(sub, m[2], (from || 0) + 1) : sub.length

@@ -3,19 +3,30 @@
 // involved. What depends on who is asking is in next-desk.ts and next-account.ts.
 import type { Context, Hono } from 'hono'
 import { gunzipSync } from 'node:zlib'
-import type { Batch, ChapterPage, HistoryPage, Index, TextPage, Updates } from '../next/api.js'
+import type {
+  Batch,
+  ChapterPage,
+  FileList,
+  FilePage,
+  HistoryPage,
+  Index,
+  TextPage,
+  Updates,
+} from '../next/api.js'
+import { BASELINES, baseline } from '../next/baselines.js'
 import { split, type Reads } from '../next/core.js'
 import type { Mode } from '../next/desk.js'
 import { check } from './core.js'
 import { accountRoutes } from './next-account.js'
 import { archiveRoutes } from './next-archive.js'
 import { deskRoutes } from './next-desk.js'
+import { dates, fileHead, filePage, files, type Files } from './next-files.js'
 import {
   CHAPTERS,
   checkOfficial,
   moment,
   officialText,
-  readNames,
+  readsOf,
   roomsNow,
   updatesSince,
   versionOf,
@@ -48,7 +59,14 @@ const ABOUT =
   '是 atelier 时，date 是传到这里的时间；' +
   'game_check 是实机验证结果：pass 从头跑到尾、计时对得上，fail 跑过没对上，unknown 还没跑或者判不了。' +
   '每条 json 的 compare 里，每个版本的原文在 text/<章>/<text>.json，这间房的逐帧路线在 routes/<route>.json。' +
-  '每一批传了什么在 updates.json，旧版网站的归档在 archive/index.json。时间都是 UTC。'
+  '每一批传了什么在 updates.json，官方仓库里各种类的稿子（无冲、收集、金草莓、整局）在 official.json，' +
+  '旧版网站的归档在 archive/index.json。时间都是 UTC。'
+const ABOUT_FILES =
+  `官方仓库里算成绩的 ${BASELINES.length} 份稿子，每一份现在的计时、上一次变是什么时候、谁做的。稿子本身在 url，这里不转存。` +
+  'kind：side 单章，dashless 无冲，collect 收集，golden 金草莓，full 整局，other 序章和尾声。' +
+  'time 是 null 的，官方文件里没写计时。timing 不同的两份不能互相比。trip 是分几趟才拿得全的，这一份是第几趟。' +
+  '整局的计时由程序重写，提交里没有人名：through 和 by 是照它用到的各章稿子推出来的，加起来对得上才写。' +
+  '每一份的 json 里有计时的每一次变化，整局的 parts 是它依次用了哪几份、从哪一间到哪一间。'
 const ABOUT_DESK =
   '有 sender 的条目是访客交的，审核员看过才放进来：sender 是交的人的账号名，how 和 by 是他自己写的。' +
   '还没过实机的是 unverified。没并进收录版的不算进 chapters 里的 fastest。'
@@ -85,17 +103,17 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
   }
 
   /* ---------- what every answer needs, kept in memory until something changes ---------- */
-  let kept: { key: string; rows: Promise<Rows>; history: Map<string, Promise<Official>> } | undefined
+  type Kept = { key: string; rows: Promise<Rows>; history: Map<string, Promise<Official>>; files?: Promise<Files> } // prettier-ignore
+  let kept: Kept | undefined
   async function load(mode: Mode): Promise<Rows> {
-    const [entries, chapters, official, commits, uploads, sent] = await Promise.all([
+    const [entries, chapters, official, commit, uploads, sent] = await Promise.all([
       rows<{ brief: Brief }>('select brief from atelier_next.entries'),
       rows<{ d: Chapter }>('select d from atelier_next.chapters'),
       rows<{ chapter: string; now: Omit<Today, 'last'>; last: Today['last'] }>(
-        'select chapter,now,steps->-1 as last from atelier_next.official',
+        'select chapter,now,steps->-1 as last from atelier_next.official where chapter=any($1)',
+        [CHAPTERS],
       ),
-      rows<{ sha: string; date: string }>(
-        "select v->>3 as sha,v->>0 as date from atelier_next.official,jsonb_array_elements(history->'v') v",
-      ),
+      dates(pool, CHAPTERS),
       rows<{ what: string; time: Date }>(
         `select what,max(time) as time from atelier_next.syncs,
            jsonb_array_elements_text((d->'entries'->'add')||(d->'files')) what
@@ -108,7 +126,6 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
           ),
     ])
     const order = (e: Brief) => CHAPTERS.indexOf(e.chapter) * 1e6 + e.order
-    const made = new Map(commits.map((r) => [r.sha, r.date]))
     const came = new Map([
       ...uploads.map((r) => [r.what, r.time] as const),
       ...sent.map((r) => [r.id, r.listed] as const),
@@ -118,7 +135,7 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
       chapters: new Map(chapters.map((r) => [r.d.id, r.d])),
       today: new Map(official.map((r) => [r.chapter, { ...r.now, last: r.last }])),
       at: {
-        commit: (sha) => moment(made.get(sha)!),
+        commit,
         upload: (what) => moment(came.get(what)!.toISOString()),
       },
     }
@@ -157,7 +174,13 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
       const open = entries.filter((_, i) => !done[i])
       return chapterView(origin, chapter, all.today.get(id)!, open, all.at)
     }
-    return { ...all, rev, checked, head, mode, history, view }
+    /** Few look at these, so they are read when somebody does. */
+    const official = () => {
+      mine.files ??= files(pool)
+      mine.files.catch(() => (mine.files = undefined))
+      return mine.files
+    }
+    return { ...all, rev, checked, head, mode, history, view, official }
   }
   const tracksOf = async (chapter: string): Promise<Track[]> =>
     (
@@ -244,6 +267,21 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
       rooms_without_route: drawn?.without ?? null,
     } satisfies ChapterPage)
   })
+  /** The files of the official repository, of every kind. */
+  app.get('/api/next/official.json', async (c) => {
+    const s = await site()
+    const all = [...(await s.official()).values()].map((f) => fileHead(origin, f))
+    keep(c, s)
+    return c.json({ about: ABOUT_FILES, rev: s.rev, files: all } satisfies FileList)
+  })
+  app.get('/api/next/official/:file{[a-z0-9-]+\\.json}', async (c) => {
+    const s = await site()
+    const id = baseline(c.req.param('file').slice(0, -5))?.id
+    const found = id && (await s.official()).get(id)
+    check(found, 'NOT_FOUND', 404)
+    keep(c, s)
+    return c.json(filePage(origin, found) satisfies FilePage)
+  })
   /** For comparing a file: every version it could have been made from, and what is already here. */
   app.get('/api/next/history/:chapter', async (c) => {
     const id = chapterId(c.req.param('chapter'))
@@ -312,7 +350,7 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
     check(file, 'NOT_FOUND', 404)
     const lines = split(file.body.toString())
     let reads: Reads = {}
-    if (readNames(lines).length) {
+    if (readsOf(lines).length) {
       // What it still reads is the official file, as it was in the version this one was made on.
       const [entry] = await rows<{ commit: string }>(
         `select brief->'base'->>'commit' as commit from atelier_next.entries

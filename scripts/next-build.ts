@@ -24,7 +24,7 @@ import { hash } from '../server/core.js'
 import {
   CHAPTERS,
   moment,
-  readNames,
+  readsOf,
   roomsAt,
   textKey,
   versionOf,
@@ -457,7 +457,7 @@ export async function build(
           ...file,
           frames: base.frames - frames,
           time: clock(base.frames - frames),
-          needs: readNames(split(files.get(file.sha)!.body.toString())),
+          needs: readsOf(split(files.get(file.sha)!.body.toString())),
           replayed: replayed || alone ? 'game' : (note.replayed ?? null),
         },
       }
@@ -471,7 +471,7 @@ export async function build(
       by: [...new Set(made.flatMap((m) => m.by))].join('、'),
       sig: signature(fingerprints(ours)),
       rooms: fingerprints(ours),
-      reads: readNames(lines),
+      reads: readsOf(lines),
       base: { commit: base.commit, date: base.date, text: base.text, sig },
       ...(sent.length > 0 && { sent }),
       game: true,
@@ -523,7 +523,7 @@ export async function build(
       download: {
         ...timing,
         ...keep(k.chapter, k.file.replace(/^.*[\\/]/, ''), body),
-        needs: readNames(lines),
+        needs: readsOf(lines),
         replayed: 'game',
       },
     })

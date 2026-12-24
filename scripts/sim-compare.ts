@@ -9,7 +9,7 @@ import { copyFileSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'no
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { split, type Reads } from '../next/core.js'
-import { readNames } from '../server/next-official.js'
+import { readsOf } from '../server/next-official.js'
 import { flatten, frames, inputs, stick } from '../server/sim-input.js'
 
 const [finder, official, ...folders] = process.argv.slice(2).map((p) => resolve(p))
@@ -25,7 +25,7 @@ const parts = readFileSync(join(finder, 'chapters.txt'), 'utf8')
 
 /** The file next to the official ones it reads, the way the game would find them. */
 function reads(lines: string[], seen: Reads = {}): Reads {
-  for (const name of readNames(lines)) {
+  for (const name of readsOf(lines)) {
     if (name in seen) continue
     seen[name] = text(join(official, name))
     reads(seen[name], seen)

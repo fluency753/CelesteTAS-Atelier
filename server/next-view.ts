@@ -13,6 +13,7 @@ import {
 import type { Batch, ChapterView, Head, OurFile, Page, RoomWays, Standing, Way } from '../next/api.js'
 import {
   REPOSITORY,
+  encode,
   moment,
   roomsNow,
   updatesSince,
@@ -41,6 +42,11 @@ const CHECK: Record<GameCheck, ChapterView['fastest']['game_check']> = {
   no: 'fail',
   not: 'unknown',
 }
+/** Where the official repository shows a file, and every change of it. */
+export const there = (path: string) => ({
+  url: `${GITHUB}/blob/HEAD/${encode(path)}`,
+  history: `${GITHUB}/commits/HEAD/${encode(path)}`,
+})
 export const fileUrl = (origin: string, f: { sha: string; name: string }) =>
   `${origin}/api/next/files/${f.sha.slice(0, 12)}/${encodeURIComponent(f.name)}`
 
@@ -73,8 +79,7 @@ export function chapterView(
     by: now.last[1],
     commit: now.commit,
     updated: at.commit(now.commit),
-    url: `${GITHUB}/blob/HEAD/${chapter.id}.tas`,
-    history: `${GITHUB}/commits/HEAD/${chapter.id}.tas`,
+    ...there(now.path),
   }
   const file = ({ own }: Candidate): OurFile => ({
     time: own!.time,

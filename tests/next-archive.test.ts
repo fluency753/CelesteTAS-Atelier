@@ -11,7 +11,7 @@ import { archive } from '../scripts/next-archive.js'
 import { Refused, build } from '../scripts/next-build.js'
 import { NOT_YET } from '../scripts/next-desk.js'
 import { accountSql, keep, putBack } from '../scripts/next-online.js'
-import { load, plan, write } from '../scripts/next-sync.js'
+import { load, missing, plan, write } from '../scripts/next-sync.js'
 import { seed } from '../scripts/fixtures.js'
 import { local } from '../scripts/local.js'
 import { unzip, zip } from '../scripts/zip.js'
@@ -255,7 +255,7 @@ test('the old site as files', async (t) => {
     const have = await load(mine)
     const known = { entries: [], tracks: have.tracks, sent: have.sent }
     const made = await build(dir, EXTRA, seeds.chapters, known, repo.textAt)
-    await write(mine, plan(made, have, CHAPTERS), made, have, seeds, true)
+    await write(mine, plan(made, have, missing(have, seeds)), made, have, seeds, true)
     const said: string[] = []
     const at = await keep(mine, empty(), (s) => said.push(s), 55696)
     assert.ok(said.includes(`  ✓ 旧版归档：线上 ${kept.length}，备份 ${kept.length}，恢复后 ${kept.length}`))

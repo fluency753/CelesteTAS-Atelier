@@ -6,9 +6,8 @@ import { join } from 'node:path'
 import { split } from '../next/core.js'
 import { archive } from '../scripts/next-archive.js'
 import { build, type Extra } from '../scripts/next-build.js'
-import { load, plan, write } from '../scripts/next-sync.js'
+import { load, missing, plan, write } from '../scripts/next-sync.js'
 import { seed } from '../scripts/fixtures.js'
-import { CHAPTERS } from '../server/next-official.js'
 import type { DB } from '../server/store.js'
 import { EXTRA, ROOMS, change, folder, world, type Mine } from './next-world.js'
 
@@ -42,7 +41,7 @@ export async function fill(db: DB) {
   const seeds = await repo.record()
   const have = await load(db.pool)
   const rows = await build(dir, extra, seeds.chapters, { entries: [], tracks: new Map() }, repo.textAt)
-  await write(db.pool, plan(rows, have, CHAPTERS), rows, have, seeds)
+  await write(db.pool, plan(rows, have, missing(have, seeds)), rows, have, seeds)
   await db.pool.query("update atelier_desk.state set mode='open'")
   await db.pool.query('update atelier_next.state set checked=now()')
   await archive(db.pool, true)

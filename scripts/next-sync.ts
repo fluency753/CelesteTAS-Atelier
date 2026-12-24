@@ -1,13 +1,14 @@
 // Compares the rows worked out from the folder with what the database has, and writes the difference.
 import type { Pool } from 'pg'
 import type { Spot } from '../next/api.js'
+import { BASELINES } from '../next/baselines.js'
 import { visitor, type Brief, type Chapter, type Detail, type Entry, type Log } from '../server/next-data.js'
 import { CHAPTERS, saveOfficial, type Official } from '../server/next-official.js'
 import { Refused, type Rows } from './next-build.js'
 import { known } from './next-copy.js'
 import { hasDesk } from './next-desk.js'
 
-/** The history of the official repository a new database starts with. */
+/** The history of the official repository a new database starts with, file by file. */
 export type Seeds = { at: string; head: string; chapters: Record<string, Official> }
 
 /** The same content gives the same string, whatever order the keys come in. */
@@ -98,6 +99,9 @@ export async function load(db: Pool, folder?: string) {
   }
 }
 export type Stored = Awaited<ReturnType<typeof load>>
+/** The files of the official repository that the database has nothing about yet. */
+export const missing = (have: Stored, seeds: Seeds) =>
+  BASELINES.map((b) => b.id).filter((id) => !have.official.has(id) && seeds.chapters[id])
 
 /** New, changed and gone rows of one kind. */
 function compare<T>(want: Map<string, T>, have: Map<string, unknown>, same: (a: T, b: any) => boolean) {
@@ -239,7 +243,7 @@ export function describe(p: Plan, rows: Rows, have: Stored, remove = false) {
   count('.tas 文件', p.files, '份')
   count('路线', p.tracks, '份')
   count('房间图', p.maps, '间')
-  if (p.official.length) out.push(`官方历史：放进 ${p.official.length} 章，以后由网站自己更新`)
+  if (p.official.length) out.push(`官方历史：放进 ${p.official.length} 份稿子的，以后由网站自己更新`)
   return out
 }
 /** How many rows the plan would change. */
@@ -261,7 +265,7 @@ export async function write(db: Pool, p: Plan, rows: Rows, have: Stored, seeds: 
   try {
     await sql.query('begin')
     for (const id of p.official) await saveOfficial(sql, id, seeds.chapters[id])
-    if (p.official.length === CHAPTERS.length)
+    if (p.official.length && !have.official.size)
       await sql.query('update atelier_next.state set head=$1,checked=$2,tried=null', [seeds.head, seeds.at])
     for (const e of want(rows.entries, (e) => e.id, p.entries))
       await sql.query(

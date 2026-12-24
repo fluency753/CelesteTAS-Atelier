@@ -13,7 +13,7 @@ import { local } from '../scripts/local.js'
 import { Refused, build, type Extra } from '../scripts/next-build.js'
 import { NOT_YET, desk, failed, played, spot, turn, waiting } from '../scripts/next-desk.js'
 import { accountSql, keep, putBack } from '../scripts/next-online.js'
-import { load, plan, write } from '../scripts/next-sync.js'
+import { load, missing, plan, write } from '../scripts/next-sync.js'
 import { hash } from '../server/core.js'
 import { makeApp } from '../server/http.js'
 import { CHAPTERS } from '../server/next-official.js'
@@ -123,11 +123,7 @@ test('what visitors sent in: the commands, their account and the backup', async 
     const own = ['4c-r-01', '4c-r-02', '2b-r-01-2']
     const texts = Object.fromEntries(own.map((id) => [id, { how: '早 1 帧起跳' }]))
     const rows = await build(dir, { ...EXTRA, texts, ...extra }, official, known, repo.textAt)
-    const p = plan(
-      rows,
-      have,
-      CHAPTERS.filter((id) => !have.official.has(id)),
-    )
+    const p = plan(rows, have, missing(have, seeds))
     await write(mine, p, rows, have, seeds, true)
     return [p.entries.add, p.entries.gone]
   }

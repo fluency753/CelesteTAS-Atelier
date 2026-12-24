@@ -40,7 +40,7 @@ import { MODES, NOT_YET, desk, failed, played, turn, waiting } from './next-desk
 import { history } from './next-history.js'
 import { account, addTables, byUrl, fill, keep, online, putBack } from './next-online.js'
 import * as sim from './next-sim.js'
-import { describe, load, plan, total, write, type Seeds } from './next-sync.js'
+import { describe, load, missing, plan, total, write, type Seeds } from './next-sync.js'
 import { PORT, local } from './local.js'
 
 const args = process.argv.slice(2)
@@ -147,11 +147,7 @@ async function sync() {
       say('  正在切' + s)
     })
     for (const line of rows.notes) say(line)
-    const p = plan(
-      rows,
-      have,
-      CHAPTERS.filter((id) => !have.official.has(id)),
-    )
+    const p = plan(rows, have, missing(have, seeds))
     const remove = flag('remove')
     for (const line of describe(p, rows, have, remove)) say(line)
     const left = p.entries.gone.length + p.files.gone.length + p.tracks.gone.length + p.maps.gone.length
@@ -182,7 +178,7 @@ try {
   else if (command === 'history') {
     if (!folder) throw new Refused('要写明官方仓库的副本在哪个文件夹')
     const at = new Date().toISOString()
-    const made = await history(resolve(folder))
+    const made = await history(resolve(folder), undefined, say)
     mkdirSync(extraAt, { recursive: true })
     writeFileSync(join(extraAt, 'official.json'), JSON.stringify({ at, ...made }))
     say(`写好了 ${join(extraAt, 'official.json')}，到提交 ${made.head.slice(0, 7)}`)
