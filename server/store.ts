@@ -1,5 +1,6 @@
 import pg, { type PoolClient } from 'pg'
 import { gzipSync, gunzipSync } from 'node:zlib'
+import { CA } from './ca.js'
 import { apply, check, decode, hash, now, parseBase, Problem, uid, type Base, type Patch } from './core.js'
 export const tables = [
   'accounts',
@@ -18,10 +19,21 @@ export const tables = [
 export type Table = (typeof tables)[number]
 export type Row = { id: string; rev: number; time: string; payload?: Buffer; [key: string]: any }
 type Data = Record<Table, Map<string, Row>>
+
+/** An address that asks for encryption (`sslmode`) gets more than it asks for: the certificate of the database
+ *  is checked too. The word itself has to go. The client would take it for all there is to say about
+ *  encryption, and forget whose certificates to trust. */
+export function reach(url: string, trust = CA): { connectionString: string; ssl?: { ca?: string } } {
+  const at = new URL(url)
+  if (!at.searchParams.has('sslmode') || at.searchParams.get('sslmode') === 'disable')
+    return { connectionString: url }
+  for (const key of [...at.searchParams.keys()]) if (key.startsWith('ssl')) at.searchParams.delete(key)
+  return { connectionString: at.href, ssl: trust ? { ca: trust } : {} }
+}
 export function pool(url: string) {
   check(url, 'TEMPORARILY_UNAVAILABLE', 503)
   const result = new pg.Pool({
-    connectionString: url,
+    ...reach(url),
     max: process.env.VERCEL ? 1 : 8,
     idleTimeoutMillis: 10000,
     connectionTimeoutMillis: 8000,

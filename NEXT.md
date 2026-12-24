@@ -17,7 +17,8 @@
 | `server/next-check.ts`、`server/next-diff.ts`       | 交来的文件在服务端从头查一遍；一份文件改了哪几行                                                                                      |
 | `scripts/next.ts`                                   | 同步命令。`next-build.ts` 算出每一行，`next-sync.ts` 和库里比、写进去                                                                 |
 | `scripts/next-online.ts`                            | 线上库的账号和备份                                                                                                                    |
-| `scripts/next-copy.ts`                              | 从线上库只取这里没有的行，备份和同步都用它                                                                                            |
+| `scripts/next-copy.ts`                              | 从线上库只取这里没有的行，备份、同步和搬家都用它                                                                                      |
+| `scripts/move.ts`、`scripts/next-move.ts`           | 搬到另一家的空库：双击打开的窗口，和它做的事                                                                                          |
 | `scripts/next-desk.ts`                              | 别人交来的东西：总开关、给实机测试的文件、过没过                                                                                      |
 | `server/sim.ts`、`server/sim-input.ts`              | 用模拟器跑一份 `.tas`，说它死没死、放没放到结尾、计时对不对；把 `.tas` 换成逐帧按键。只在自己电脑上用                                 |
 | `scripts/next-sim.ts`、`scripts/sim-compare.ts`     | 跑模拟器的命令；换算和 Python 版逐帧比                                                                                                |
@@ -65,6 +66,23 @@ npm run next -- sync <清单文件夹> --online --write    # 真写
 - 从线上库读出来的，Supabase 免费档一个月只给 5 GB，所以读过的不再读。`backup` 先把 `.local/backup/` 里最新的一份放进本地空库，两边各算每一行的指纹，只取这里没有的行；什么都没变只取几 KB。每一份照样是全的，单独就能恢复。最新那份坏了就用再前一份，一份都没有才整个取。`sync --online` 把长的几张表记在 `.local/next/seen/`，只取变了的行，最后一行说一共取了多少。
 - 要回到写之前：`npm run next -- restore .local/backup/<那一份> --online`，加 `--write` 才真换。只换新表，旧表和别人交来的东西不动。
 - 不要这个账号了，在 SQL Editor 跑 `grant atelier_sync to current_user; drop owned by atelier_sync; drop role atelier_sync;`。网站不用它，不受影响。
+
+## 搬到另一家的库
+
+任意一家的 PostgreSQL 都行，要 15 或者更新，要一个空的库。先停站，再做一份带登录凭证的备份：
+
+```sh
+npm run next -- backup --tokens
+```
+
+然后让有密码的人开 `npx tsx scripts/move.ts`（做成双击就能开的文件给他）。他复制连接串，下载证书，剩下的它自己做：
+
+- 建表，建 `atelier_sync` 账号，放进账号、登录凭证、新版的表和别人交来的东西，再逐表核对。旧版的改法、机会、事件这些不搬，表照样建，里面是空的，内容在备份里。
+- 全在一个事务里，断了就等于没做，再开一次就行。库里已经有别的东西就停下，不会盖掉。搬好以后再开一次，只核对。
+- 连接串存在 `.local/next/db.json`，证书存在 `ca.pem`，同步和备份用的账号换成新库的，原来那份挪到 `online-old.json`。过程记在 `move.log`，里面没有密码。前面那三个文件不要打开。
+- 最后剪贴板里是要填进 Vercel 的 `DATABASE_URL` 的值。
+
+证书是那家自己签的话，把 `ca.pem` 的内容写进 `server/ca.ts`，网站才连得上。证书不是秘密。连接串里带着 `sslmode` 就会核对证书，不会因为证书不对就算了。
 
 ## 线上库没了，从备份重来
 

@@ -7,17 +7,19 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join } from 'node:path'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import pg from 'pg'
-import { DB, pool, tables, type Table } from '../server/store.js'
+import { CA } from '../server/ca.js'
+import { DB, pool, reach, tables, type Table } from '../server/store.js'
 import { backup, restore } from './bundle.js'
 import { Refused } from './next-build.js'
 import { counter, follow, inWords, plainly, sums, type Of, type Sum } from './next-copy.js'
 import { hasDesk } from './next-desk.js'
 import { local, migrate } from './local.js'
 
-const ACCOUNT = 'atelier_sync'
+export const ACCOUNT = 'atelier_sync'
 const beside = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
-/** `host` is filled in once one has answered. */
+/** At Supabase, where `host` is filled in once one has answered, or anywhere else (see next-move.ts). */
 type Online = { ref: string; region: string; password: string; host?: string }
+type Elsewhere = { url: string }
 
 /** What PostgreSQL keeps instead of a password. This is what gets pasted, never the password. */
 export function verifier(password: string, salt = randomBytes(16), rounds = 4096) {
@@ -28,6 +30,23 @@ export function verifier(password: string, salt = randomBytes(16), rounds = 4096
   return `SCRAM-SHA-256$${rounds}:${salt.toString('base64')}$${stored}:${server}`
 }
 
+/** The account itself, for somebody who may make accounts. */
+export const roleSql = (password: string, more = '') => `do $$ begin
+  if not exists (select 1 from pg_roles where rolname='${ACCOUNT}') then create role ${ACCOUNT}; end if;
+end $$;
+alter role ${ACCOUNT} with login ${more}connection limit 10 password '${verifier(password)}';`
+/** What it may do, for the owner of the tables. The migrations of what visitors send in say more. */
+export const grantSql = `grant usage on schema atelier, atelier_next to ${ACCOUNT};
+grant select on all tables in schema atelier to ${ACCOUNT};
+grant select, insert, update, delete on all tables in schema atelier_next to ${ACCOUNT};`
+/** Row security is on for the new tables. Where nobody can be let past all of it (bypassrls), a rule on
+ *  every table lets this account past. It still may not do more than it was granted. */
+export const policySql = `do $$ declare t record; begin
+  for t in select schemaname as s,tablename as n from pg_tables where schemaname like 'atelier\\_%' loop
+    execute format('drop policy if exists ${ACCOUNT} on %I.%I', t.s, t.n);
+    execute format('create policy ${ACCOUNT} on %I.%I to ${ACCOUNT} using (true) with check (true)', t.s, t.n);
+  end loop;
+end $$;`
 export const accountSql = (
   password: string,
 ) => `-- For Supabase: SQL Editor, paste, Run. Running it again does no harm.
@@ -36,13 +55,8 @@ ${beside('../migrations/002-next.sql').trim()}
 
 -- 2. An account that reads the old tables and writes only the new ones. The old tables have row security
 --    on and no policy, so without bypassrls it would see them empty.
-do $$ begin
-  if not exists (select 1 from pg_roles where rolname='${ACCOUNT}') then create role ${ACCOUNT}; end if;
-end $$;
-alter role ${ACCOUNT} with login bypassrls connection limit 10 password '${verifier(password)}';
-grant usage on schema atelier, atelier_next to ${ACCOUNT};
-grant select on all tables in schema atelier to ${ACCOUNT};
-grant select, insert, update, delete on all tables in schema atelier_next to ${ACCOUNT};
+${roleSql(password, 'bypassrls ')}
+${grantSql}
 
 -- 3. What visitors send in. This comes after the account, because it also says what that may do here.
 ${beside('../migrations/003-desk.sql').trim()}
@@ -86,7 +100,18 @@ export async function online(folder: string) {
   }
   const at = join(folder, 'online.json')
   if (!existsSync(at)) throw new Refused('这台电脑还没有线上库的账号。先跑 npm run next -- account')
-  const to = JSON.parse(readFileSync(at, 'utf8')) as Online
+  const to = JSON.parse(readFileSync(at, 'utf8')) as Online | Elsewhere
+  if ('url' in to) {
+    const { db } = byUrl(to.url, 2, trusted(folder))
+    const took = counted(db)
+    try {
+      await db.query('select 1')
+    } catch (e) {
+      await db.end()
+      throw new Refused(`连不上线上库：${(e as Error).message}`)
+    }
+    return { db, where: `线上库（${new URL(to.url).hostname}）`, took }
+  }
   const hosts = to.host
     ? [to.host]
     : ['aws-1', 'aws-0'].map((cluster) => `${cluster}-${to.region}.pooler.supabase.com`)
@@ -118,15 +143,19 @@ export async function online(folder: string) {
   throw new Refused(`连不上线上库：${last}。account.sql 贴进 Supabase 跑过了吗？`)
 }
 
-/** A new database by its connection string. On the way to one that is not on this computer all of it is
- *  encrypted: a backup has real accounts in it. */
-export function byUrl(url = '') {
+/** The certificate that came with a database lies beside the way to it. */
+export const trusted = (folder: string) =>
+  existsSync(join(folder, 'ca.pem')) ? readFileSync(join(folder, 'ca.pem'), 'utf8') : undefined
+/** A database by its address. On the way to one that is not on this computer all of it is encrypted, and the
+ *  certificate has to be the right one: a backup has real accounts in it. */
+export function byUrl(url = '', max = 4, trust = [beside('supabase-ca.crt'), CA].join('\n')) {
   if (!URL.canParse(url)) throw new Refused('先把新库的连接串放进环境变量 DATABASE_URL')
-  const { username, host, hostname } = new URL(url)
+  const { username, host, hostname, searchParams } = new URL(url)
+  const near = ['127.0.0.1', 'localhost'].includes(hostname) && !searchParams.has('sslmode')
   const db = new pg.Pool({
-    connectionString: url,
-    ssl: !['127.0.0.1', 'localhost'].includes(hostname) && { ca: beside('supabase-ca.crt') },
-    max: 4,
+    ...reach(url, trust),
+    ...(!near && { ssl: { ca: trust } }),
+    max,
     connectionTimeoutMillis: 10000,
     allowExitOnIdle: true,
   })
@@ -134,7 +163,7 @@ export function byUrl(url = '') {
   return { db, where: `${username}@${host}` }
 }
 
-const NAMES: Partial<Record<Table, string>> = {
+export const NAMES: Partial<Record<Table, string>> = {
   candidates: '改法',
   opportunities: '机会',
   baselines: '底稿',
@@ -150,7 +179,7 @@ const NAMES: Partial<Record<Table, string>> = {
 }
 /** The tables of the new site, each before the ones that point to it, and those with what visitors sent in.
  *  Each part has a folder in the backup, and its schema is called after it. */
-const NEW = {
+export const NEW = {
   next: {
     state: '状态',
     official: '官方历史',
@@ -176,8 +205,13 @@ async function copy(sql: pg.PoolClient, table: string, file: string) {
 const linesIn = (file: string) => gunzipSync(readFileSync(file)).toString().split('\n').filter(Boolean)
 const saved = (dir: string, part: Part, table: string) => linesIn(fileOf(dir, part, table))
 /** Who is signed in. Only in a backup that was made to move the site. */
-const TOKENS = 'tokens.jsonl.gz'
+export const TOKENS = 'tokens.jsonl.gz'
 
+/** The records of the syncs are numbered by a counter, and a new database starts again at 1. The public one
+ *  gave out these numbers itself, so its counter is ahead, and the account may not move it. */
+export const countOn = (sql: pg.PoolClient) =>
+  sql.query(`select setval(c::regclass,(select coalesce(max(id),0)+1 from atelier_next.syncs),false)
+    from pg_get_serial_sequence('atelier_next.syncs','id') c where has_sequence_privilege(c,'update')`)
 /** Makes the tables of one part what they were in that backup. The other part is not touched. */
 export async function putBack(db: pg.Pool, dir: string, part: Part = 'next', isNew = false) {
   const all = Object.keys(NEW[part]).map((table) => ({ table, rows: saved(dir, part, table) }))
@@ -193,11 +227,7 @@ export async function putBack(db: pg.Pool, dir: string, part: Part = 'next', isN
            select * from json_populate_recordset(null::atelier_${part}.${table},$1::json)`,
           [`[${rows.slice(i, i + 500).join(',')}]`],
         )
-    // The records of the syncs are numbered by a counter, and a new database starts again at 1. The public
-    // one gave out these numbers itself, so its counter is ahead, and the account may not move it.
-    if (part === 'next')
-      await sql.query(`select setval(c::regclass,(select coalesce(max(id),0)+1 from atelier_next.syncs),false)
-        from pg_get_serial_sequence('atelier_next.syncs','id') c where has_sequence_privilege(c,'update')`)
+    if (part === 'next') await countOn(sql)
     // The number of a state is never used twice: pages are kept under it.
     if (!isNew && (rev || part === 'desk'))
       await sql.query('update atelier_next.state set rev=greatest(rev,$1::int)+1', [rev])

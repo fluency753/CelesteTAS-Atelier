@@ -59,18 +59,28 @@ async function differ(there: PoolClient, here: PoolClient, of: Of) {
   return { more: [...theirs].filter((h) => !ours.has(h)), gone: [...ours].filter((h) => !theirs.has(h)) }
 }
 
-/** Everything in one transaction on each side: `here` is in one that may change these tables, with a user who
- *  may switch off what one table asks of another. Returns what the tables add up to there. */
-export async function follow(there: PoolClient, here: PoolClient, all: Of[]) {
+/** Makes these tables `here` what they are `there`, everything in one transaction on each side. Of two tables
+ *  the one that the other points to is named first. Among many tables that is not enough when old rows change,
+ *  so where the user is allowed to, what one table asks of another is switched off: `free`. Returns what the
+ *  tables add up to. */
+export async function follow(
+  there: PoolClient,
+  here: PoolClient,
+  all: Of[],
+  { free = true, tell = (_table: string) => {} } = {},
+) {
   await plainly(there)
   await plainly(here)
-  await here.query("set local session_replication_role='replica'")
+  if (free) await here.query("set local session_replication_role='replica'")
   const [want, have] = [await sums(there, all), await sums(here, all)]
-  const same = (a: Map<string, Sum>) => all.filter(({ table }) => a.get(table)!.sum !== want.get(table)!.sum)
-  for (const of of same(have)) {
+  const other = (a: Map<string, Sum>) => all.filter(({ table }) => a.get(table)!.sum !== want.get(table)!.sum)
+  const work: (Of & { more: string[]; gone: string[] })[] = []
+  for (const of of other(have)) work.push({ ...of, ...(await differ(there, here, of)) })
+  for (const of of [...work].reverse())
+    await here.query(`delete from ${of.table} t where ${rowHash(of)}=any($1)`, [of.gone])
+  for (const { more, ...of } of work) {
     const { table } = of
-    const { more, gone } = await differ(there, here, of)
-    await here.query(`delete from ${table} t where ${rowHash(of)}=any($1)`, [gone])
+    tell(table)
     // What the database works out by itself is left out.
     const { rows: columns } = await here.query<{ name: string; bytes: boolean }>(
       `select attname as name,atttypid='bytea'::regtype as bytes from pg_attribute
@@ -81,11 +91,11 @@ export async function follow(there: PoolClient, here: PoolClient, all: Of[]) {
     // Bytes in JSON are twice as long as they are, in base64 a third longer.
     const packed = bytes.map((c) => `'${c}',translate(encode(t.${c},'base64'),E'\\n','')`)
     const plain = bytes.map((c) => `'${c}','\\x'||encode(decode(line->>'${c}','base64'),'hex')`)
-    for (let i = 0; i < more.length; i += 500) {
+    for (let i = 0; i < more.length; i += 200) {
       const { rows } = await there.query(
         `select ((to_jsonb(t)-$2::text[])||jsonb_build_object(${packed}))::text as line
          from ${table} t where ${rowHash(of)}=any($1)`,
-        [more.slice(i, i + 500), bytes],
+        [more.slice(i, i + 200), bytes],
       )
       await here.query(
         `insert into ${table}(${columns.map((c) => c.name)}) overriding system value
@@ -95,8 +105,8 @@ export async function follow(there: PoolClient, here: PoolClient, all: Of[]) {
       )
     }
   }
-  const wrong = same(await sums(here, all)).map((of) => of.table)
-  if (wrong.length) throw new Refused(`取下来的和线上的对不上：${wrong.join('、')}`)
+  const wrong = other(await sums(here, all)).map((of) => of.table)
+  if (wrong.length) throw new Refused(`放过来的和那边的对不上：${wrong.join('、')}`)
   return want
 }
 
