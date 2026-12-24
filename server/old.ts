@@ -1,4 +1,6 @@
-// The interface of the old site: /api/v1, and what tells programs how to use it.
+// The interface of the old site: /api/v1, and what told programs how to use it. The public site has closed
+// it, there every address under /api/v1 answers 410 (see http.ts). The code stays as long as its tables do,
+// with its tests, and on this computer "npm run dev -- old" shows the old site as it was.
 import type { Hono } from 'hono'
 import { getCookie } from 'hono/cookie'
 import { byteLength, check, hash } from './core.js'
@@ -9,13 +11,13 @@ import { FileResult, read } from './read.js'
 import { authenticate, markSignedIn, requestBody, source } from './session.js'
 import { stats, type DB } from './store.js'
 
-export function oldRoutes(app: Hono, db: DB, origin: string, devUsers?: string[]) {
-  const demo = !!devUsers
-  app.get('/join.txt', (c) => c.text(join(origin, false, demo)))
-  app.get('/join.zh.txt', (c) => c.text(join(origin, true, demo)))
+/** Handed to makeApp by whoever wants it. The public entry, api/index.ts, does not even load it. */
+export function oldRoutes(app: Hono, db: DB, origin: string, devUsers: string[]) {
+  app.get('/join.txt', (c) => c.text(join(origin, false, true)))
+  app.get('/join.zh.txt', (c) => c.text(join(origin, true, true)))
   app.get('/openapi.json', (c) => c.json(openapi(origin)))
   app.get('/api/v1/meta', (c) =>
-    c.json({ ...meta(origin, demo), dev_users: devUsers, request_id: c.res.headers.get('X-Request-ID') }),
+    c.json({ ...meta(origin, true), dev_users: devUsers, request_id: c.res.headers.get('X-Request-ID') }),
   )
   app.all('/api/v1/*', async (c) => {
     const req = c.req,

@@ -1,5 +1,5 @@
 // The pages. Each has its own address after the #, filters included. What they show comes from
-// /api/next; the rules are in core.ts.
+// /api/next; the rules are in core.ts. Whatever the old site had an address for ends here, too.
 import {
   get,
   look,
@@ -63,6 +63,20 @@ import { tokens } from './tokens.js'
 
 const HOUR = 3600e3
 const main = $('#main')
+
+/* ---------- addresses of the old site ---------- */
+/** What to say on the first page to somebody who came by one of them. */
+let moved = ''
+{
+  const { pathname, search, hash } = location
+  // /next is where this site was before. The server leads from there to / already.
+  const own = /^\/(?:(?:next|index\.html)(?:\/.*)?)?$/.test(pathname)
+  if (!own || /[?&](?:view|map|room|category|baseline_id|q)=/.test(search)) {
+    const id = /^\/[co]\/([co]_[\w-]+)\/?$/.exec(pathname)?.[1]
+    moved = `<p class="note">旧版已经关闭，旧内容在<a href="#archive${id ? '-' + id : ''}">归档</a>。</p>`
+  }
+  if (pathname + search !== '/') history.replaceState(null, '', '/' + hash)
+}
 
 /* ---------- lists ---------- */
 const TABS = [
@@ -133,7 +147,7 @@ function home(): Html {
     title: '优化点',
     head: `<h1>《蔚蓝》TAS 优化点</h1>
 <p>这里记的是探索时发现的、还能省帧的地方：有的已经做成，有的只差一点。人和 AI 都可以查，拿去整合。官方版在 ${ext(REPOSITORY, 'CelesteTAS 官方仓库')}。</p>`,
-    html: `<p class="key">${(['fast', 'wait', 'lead', 'none'] as const).map((k) => `<span data-s="${k}">${SAY[k]}</span>`).join('')}</p>
+    html: `${moved}<p class="key">${(['fast', 'wait', 'lead', 'none'] as const).map((k) => `<span data-s="${k}">${SAY[k]}</span>`).join('')}</p>
 <ol class="chs"><li class="side" aria-hidden="true"><span>A 面</span><span>B 面</span><span>C 面</span></li>${[...'123456789'].map(row).join('')}</ol>
 <p class="found">不分章看：<a href="#all">全部 ${all().length} 处</a>，<a href="#all-lead">只看线索 ${leads} 条</a></p>`,
   }
@@ -405,6 +419,7 @@ Content-Type: application/json
     title: '给 AI',
     head: `<h1>给 AI</h1><p>页面上看得到的，都有一份同样内容的 JSON。不用登录，直接取。里面的时间都是 UTC。</p>`,
     html: `<table class="tt stack"><thead><tr><th scope="col">要什么</th><th scope="col">网址</th></tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>
+<p class="after">写给它的完整说明在 <a href="/join.zh.txt">join.zh.txt</a>，每个网址收什么、答什么在 <a href="/openapi.json">openapi.json</a>。</p>
 <h2>给 AI 的一句话</h2><p>可以直接把这句发给它：</p>
 <pre class="code" id="prompt">打开 ${api}index.json，找出 ${e.chapter} 里 status 是 verified、official.state 是 unchanged 的条目，再逐个打开它们的 json 网址，按 changes 把 ${e.chapter}.tas 改好。</pre>
 <p class="after"><button data-copytext="#prompt">复制这句</button> <span class="sub" role="status" id="did"></span></p>
@@ -448,7 +463,7 @@ function where(): Where {
   const tab = (s?: string) => (s ?? 'all') as Tab
   if (unsaved) return { page: 'door', nav: '', make: unsaved }
   if (INDEX.desk) {
-    const m = /^login(?:-([a-z_]+))?(?:-to-([A-Za-z0-9-]+))?$/.exec(h)
+    const m = /^login(?:-([a-z_]+))?(?:-to-([\w-]+))?$/.exec(h)
     if (m) return { page: 'door', nav: '', make: () => login(m[1], m[2]) }
     if (h === 'register') return { page: 'door', nav: '', make: register }
     if (h === 'recover') return { page: 'door', nav: '', make: recover }
@@ -506,6 +521,7 @@ async function show(keep = false) {
   address = h
   clear()
   const { page, nav, make } = where()
+  if (page !== 'home') moved = ''
   if (page === 'chapter' && kind !== 'chapter' && kind !== 'entry')
     parent = kind === 'records' ? '#records' : '#home'
   if (page === 'home' || page === 'all' || page === 'chapter') lastList = h

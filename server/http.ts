@@ -6,14 +6,15 @@ import { check, hash, now, Problem, uid } from './core.js'
 import { DB, type Store } from './store.js'
 import { DiscordFailure, discordOAuth } from './discord.js'
 import { passwordAuth } from './password.js'
+import { closed, guide, openapi } from './next-docs.js'
 import { nextRoutes } from './next.js'
-import { oldRoutes } from './old.js'
 import { authenticate, markSignedIn, requestBody, source } from './session.js'
 import type { Fetch } from './next-official.js'
+import type { oldRoutes } from './old.js'
 
-/** Somebody who signs in from a page of the new site goes back there. The page travels with the state: what
- *  stands behind its #, never a whole address, so it can not lead anywhere else. */
-const PLACE = /^(?!login|register|recover)[a-z0-9-]{1,160}$/i
+/** Somebody who signs in from a page goes back there. The page travels with the state: what stands behind
+ *  its #, never a whole address, so it can not lead anywhere else. */
+const PLACE = /^(?!login|register|recover)[\w-]{1,160}$/i
 const placeOf = (state = '') => {
   const at = state.indexOf('.')
   const to = state.slice(at + 1)
@@ -36,8 +37,9 @@ function issueSession(db: Store, ctx: Context, userId: string, method: 'demo' | 
   })
   markSignedIn(ctx)
 }
-/** `github` stands in for the network in tests. */
-export function makeApp(db: DB, origin: string, devUsers?: string[], github?: Fetch) {
+/** `github` stands in for the network in tests. `old` brings the closed interface of the old site back, on
+ *  the computer of a developer. */
+export function makeApp(db: DB, origin: string, devUsers?: string[], github?: Fetch, old?: typeof oldRoutes) {
   const demo = !!devUsers
   check(
     !demo ||
@@ -46,6 +48,7 @@ export function makeApp(db: DB, origin: string, devUsers?: string[], github?: Fe
         /^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin)),
   )
   check(demo || (new URL(origin).protocol === 'https:' && new URL(origin).origin === origin))
+  check(!old || demo)
   const app = new Hono()
   app.use('*', async (ctx, next) => {
     ctx.header('X-Request-ID', uid('req'))
@@ -70,13 +73,20 @@ export function makeApp(db: DB, origin: string, devUsers?: string[], github?: Fe
     if (!auth && demo && err.code === 'TEMPORARILY_UNAVAILABLE') console.error(e)
     const request_id = ctx.res.headers.get('X-Request-ID') || uid('req')
     // Which kind of failure, never its text: that can hold what somebody wrote.
-    if (!demo && !(e instanceof Problem || e instanceof ZodError) && ctx.req.path.startsWith('/api/next/'))
-      console.error('Atelier', { request_id, name: e.name, code: (e as { code?: unknown }).code })
+    const broken = !(e instanceof Problem || e instanceof ZodError)
+    const kind = (e as { code?: unknown }).code
+    if (!demo && broken && ctx.req.path.startsWith('/api/next/'))
+      console.error('Atelier', { request_id, name: e.name, code: kind })
     if (err.status === 429) ctx.header('Retry-After', String(err.details.retry_after))
-    if ([403, 409, 503].includes(err.status) && !ctx.req.path.startsWith('/api/next/'))
-      await db.pool
-        .query('insert into atelier.errors(request_id,code) values ($1,$2)', [request_id, err.code])
-        .catch(() => {})
+    // What an administrator can look up afterwards: failures, not refusals.
+    if (broken || (err.status >= 500 && !['NOT_READY', 'DESK_PAUSED', 'DESK_FULL'].includes(err.code))) {
+      const about = err instanceof DiscordFailure ? [err.stage, err.reason, err.upstreamStatus] : []
+      const code = [err.code, ...about, broken && (kind ?? e.name)].filter(Boolean).join(' ').slice(0, 120)
+      const sql = 'insert into atelier.errors(request_id,code) values ($1,$2)'
+      const noted = db.pool.query(sql, [request_id, code]).catch(() => {})
+      // Where the database is what fails, nobody has to wait for it twice.
+      await Promise.race([noted, new Promise((done) => setTimeout(done, 1500).unref())])
+    }
     if (auth && ctx.req.method === 'GET') {
       const stage = err instanceof DiscordFailure ? err.stage : 'session'
       const reason = err instanceof DiscordFailure ? err.reason : 'unavailable'
@@ -84,15 +94,9 @@ export function makeApp(db: DB, origin: string, devUsers?: string[], github?: Fe
       if (!demo && err.status >= 500)
         console.warn('Atelier OAuth', { request_id, stage, reason, upstream_status: status })
       const to = next ? ctx.req.query('to') : placeOf(ctx.req.query('state'))
-      if (to !== undefined || next) {
+      if (to !== undefined || next || ctx.req.header('accept')?.includes('text/html')) {
         const back = to && PLACE.test(to) ? '-to-' + to : ''
-        return ctx.redirect(`${origin}/next#login-${reason}${back}`, 303)
-      }
-      if (ctx.req.header('accept')?.includes('text/html')) {
-        const params = new URLSearchParams({ stage, reason, request_id })
-        if (status) params.set('status', String(status))
-        ctx.header('Referrer-Policy', 'no-referrer')
-        return ctx.redirect(`${origin}/login-error?${params}`, 303)
+        return ctx.redirect(`${origin}/#login-${reason}${back}`, 303)
       }
     }
     return ctx.json(
@@ -108,7 +112,10 @@ export function makeApp(db: DB, origin: string, devUsers?: string[], github?: Fe
       err.status as 400,
     )
   })
-  oldRoutes(app, db, origin, devUsers)
+  old?.(app, db, origin, devUsers!)
+  app.get('/join.txt', (c) => c.text(guide(origin, 'en')))
+  app.get('/join.zh.txt', (c) => c.text(guide(origin, 'zh')))
+  app.get('/openapi.json', (c) => c.json(openapi(origin)))
   if (demo)
     app.post('/api/auth/local', async (c) => {
       check(c.req.header('origin') === origin)
@@ -154,7 +161,7 @@ export function makeApp(db: DB, origin: string, devUsers?: string[], github?: Fe
   }
   app.get('/api/auth/login', (c) => discord(c))
   const { on } = nextRoutes(app, db, origin, github, devUsers)
-  // The same sign-in, from a page of the new site and back to it.
+  // The same sign-in, from a page and back to it.
   app.get(
     '/api/next/login',
     on(async (c) => discord(c, placeOf('.' + (c.req.query('to') ?? '')))),
@@ -179,8 +186,9 @@ export function makeApp(db: DB, origin: string, devUsers?: string[], github?: Fe
         })
       issueSession(d, c, user.id, 'discord')
     })
-    const to = placeOf(state)
-    return c.redirect(origin + (to === undefined ? '/me' : '/next#' + to))
+    return c.redirect(`${origin}/#${placeOf(state) ?? 'me'}`)
   })
+  // The old site is closed, for reading and for writing. Whoever still asks is told where things went.
+  app.all('/api/v1/*', (c) => c.json(closed(origin, c.res.headers.get('X-Request-ID')!), 410))
   return app
 }

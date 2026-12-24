@@ -47,7 +47,7 @@ ${items.length ? `<ul class="tried keys">${items.map(row).join('')}</ul><p class
             '令牌建好了',
             `给 <b>${esc(token.trim())}</b> 用，${date(expires)} 失效。`,
             '令牌',
-            `私下发给它，别贴到公开的地方。再告诉它：照 ${esc(location.origin)}/next#ai 写的交。`,
+            `私下发给它，别贴到公开的地方。再告诉它：照 ${esc(location.origin)}/join.zh.txt 写的交。`,
           )
         })
       for (const b of document.querySelectorAll<HTMLButtonElement>('.keys button')) {

@@ -1,436 +1,306 @@
-import { chromium, type Page } from 'playwright'
-import { getRequestListener } from '@hono/node-server'
-import { createServer } from 'vite'
+// The built site in a real browser, served the way vercel.json says: where old addresses lead, the archive,
+// the account with its tokens, and the page of the administrators. Run "npm run build" first.
+// BROWSER=firefox or webkit takes another browser, if it is installed for Playwright.
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { chromium, firefox, webkit, type Page } from 'playwright'
 import { local } from '../scripts/local.js'
-import { seed, users } from '../scripts/fixtures.js'
+import { unzip } from '../scripts/zip.js'
+import type { Archive, ArchivePart } from '../next/api.js'
+import { hash, uid } from '../server/core.js'
 import { makeApp } from '../server/http.js'
-import { parseBase } from '../server/core.js'
+import { fill } from './next-site.js'
+import { serve } from './serve.js'
 
+const eq: (a: unknown, b: unknown, why?: string) => void = assert.deepEqual
+const PORT = 5178
+const origin = `http://127.0.0.1:${PORT}`
 const env = await local(55673)
-const origin = 'http://127.0.0.1:5178'
-await env.db.tx(true, seed)
-const listener = getRequestListener(makeApp(env.db, origin, users).fetch, { overrideGlobalObjects: false })
-const server = await createServer({
-  server: { port: 5178, host: '127.0.0.1', strictPort: true, watch: { ignored: ['**/.local/**'] } },
-  plugins: [
-    {
-      name: 'test',
-      configureServer(v) {
-        v.middlewares.use((r, s, n) => (r.url?.startsWith('/api/') ? void listener(r, s) : n()))
-      },
-    },
-  ],
-})
-await server.listen()
-const browser = await chromium.launch(process.platform === 'win32' ? { channel: 'chrome' } : {})
+const { repo, faster } = await fill(env.db)
+const app = makeApp(env.db, origin, [], repo.fetch)
+const server = await serve(app, PORT)
+const name = process.env.BROWSER ?? 'chromium'
+const kind = { chromium, firefox, webkit }[name]!
+const browser = await kind.launch(
+  name === 'chromium' && process.platform === 'win32' ? { channel: 'chrome' } : {},
+)
+
+/** Whatever a page complains about, and what the content policy blocks. */
 const errors: string[] = []
-async function check(p: Page, name: string) {
-  await p.locator('main h1').first().waitFor()
-  const width = await p.evaluate(() => [document.documentElement.scrollWidth, innerWidth])
-  assert.equal(width[0], width[1], name)
-  await p.screenshot({ path: '.local/' + name + '.png' })
-}
-try {
-  for (const locale of ['zh-CN', 'en-US']) {
-    for (const [width, height] of [
-      [360, 800],
-      [768, 1024],
-      [1440, 900],
-    ]) {
-      await env.db.pool.query('truncate atelier.quotas')
-      const p = await browser.newPage({ locale, viewport: { width, height } })
-      p.setDefaultTimeout(6000)
-      p.on('pageerror', (e) => errors.push(e.message))
-      // A signed-out visitor must not trigger a 401 on any page of this journey.
-      p.on('response', (r) => r.status() === 401 && errors.push('401 ' + r.url()))
-      await p.goto(origin)
-      await p.locator('.subject a').first().waitFor()
-      assert.ok((await p.locator('.subject').first().boundingBox())!.y < height)
-      assert.ok((await p.locator('.ai-body').innerText()).includes(origin + '/join.txt'))
-      await check(p, `home-${width}-${locale}`)
-      if (width === 360) {
-        await p.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }))
-        await p.locator('.ai-body button').click()
-        await p.locator('.manual textarea').waitFor()
-        await p.locator('.manual button').click()
-        await p.locator('button[aria-expanded]').click()
-        await check(p, `filters-${locale}`)
-        const errorPage = await browser.newPage({ locale, viewport: { width, height } })
-        await errorPage.goto(
-          origin + '/login-error?stage=token&reason=invalid_client&status=401&request_id=req_0123456789ab',
-        )
-        await errorPage.getByRole('alert').filter({ hasText: 'Client Secret' }).waitFor()
-        await check(errorPage, `login-error-${locale}`)
-        assert.equal(await errorPage.locator('main a.btn').getAttribute('href'), '/api/auth/login')
-        assert.match(await errorPage.locator('main code').innerText(), /token · invalid_client · HTTP 401/)
-        await errorPage.close()
-      }
-      await p.locator('.subject a').first().click()
-      await p.locator('.diff').first().waitFor()
-      await check(p, `detail-${width}-${locale}`)
-      if (width === 1440) {
-        const sel = p.locator('.panel select').first()
-        const before = p.url()
-        await sel.selectOption({ index: 1 })
-        await p.waitForURL((u) => u.href !== before)
-        await p.locator('.diff').first().waitFor()
-        const [download] = await Promise.all([p.waitForEvent('download'), p.locator('a.btn.primary').click()])
-        assert.ok(download.suggestedFilename().includes(p.url().split('/').pop()!))
-        await p.goBack()
-        await p.locator('.diff').first().waitFor()
-        await p.goBack()
-        await p.locator('.subject a').first().waitFor()
-        assert.equal(p.url(), origin + '/')
-        await p.locator('select[name=map]').selectOption('4A')
-        await p.waitForURL(/map=4A/)
-        await p.locator('input[name=room]').fill('d-02')
-        await p.locator('input[name=room]').press('Enter')
-        await p.waitForURL(/room=d-02/)
-        await p.locator('.subject a').first().click()
-        await p.locator('.diff').first().waitFor()
-        await p.goBack()
-        await p.locator('.subject a').first().waitFor()
-        assert.equal(await p.locator('input[name=room]').inputValue(), 'd-02')
-      }
-      await p.close()
-    }
-  }
-  console.log(
-    'AT01 AT03 AT23: desktop/tablet/mobile and both languages, clipboard fallback, alternate .tas OK',
-  )
-  // The second journey represents a new site visitor, not the same six anonymous clients.
-  await env.db.pool.query('truncate atelier.quotas')
-  const p = await browser.newPage({ locale: 'zh-CN', viewport: { width: 360, height: 800 } })
-  p.setDefaultTimeout(7000)
+async function open(session = '', width = 1280) {
+  const context = await browser.newContext({ locale: 'zh-CN', viewport: { width, height: 844 } })
+  if (session)
+    await context.addCookies([
+      { name: 'atelier', value: session, url: origin },
+      { name: 'atelier_signed', value: '1', url: origin },
+    ])
+  const p = await context.newPage()
+  p.setDefaultTimeout(8000)
   p.on('pageerror', (e) => errors.push(e.message))
-  const button = (name: string) => p.getByRole('button', { name, exact: true }).first()
-  await p.goto(origin)
-  await p.locator('.subject a').first().waitFor()
-  await button('登录').click()
-  await button('注册').click()
-  await check(p, 'register-zh-360')
-  const passwordForm = p.locator('dialog .auth-form')
-  await passwordForm.locator('[name=username]').fill('云端用户')
-  await passwordForm.locator('[name=password]').fill('first-password-for-e2e')
-  await passwordForm.locator('[name=repeat]').fill('first-password-for-e2e')
-  await button('创建账户').click()
-  const recovery = await p.locator('dialog [role=status] code').innerText()
-  assert.equal(recovery.length, 32)
-  await button('已保存，进入我的协作').click()
-  await p.waitForURL(origin + '/me')
-  await p.getByText('修改密码', { exact: true }).first().waitFor()
-  const localId = await p.locator('main code').first().innerText()
-  await p.context().clearCookies()
-  await p.goto(origin)
-  await button('登录').click()
-  await button('忘记密码？').click()
-  await passwordForm.locator('[name=username]').fill('云端用户')
-  await passwordForm.locator('[name=recovery_code]').fill(recovery)
-  await passwordForm.locator('[name=password]').fill('new-password-for-e2e')
-  await passwordForm.locator('[name=repeat]').fill('new-password-for-e2e')
-  await button('重设密码').click()
-  await button('已保存，进入我的协作').click()
-  await p.waitForURL(origin + '/me')
-  await p.context().clearCookies()
-  await p.goto(origin + '/me')
-  await button('登录参与协作').click()
-  await passwordForm.locator('[name=username]').fill('云端用户')
-  await passwordForm.locator('[name=password]').fill('new-password-for-e2e')
-  await button('使用密码登录').click()
-  await p.locator('.avatar').waitFor()
-  assert.equal(await p.locator('main code').first().innerText(), localId)
-  console.log('AT16: Chinese password registration, recovery and login OK')
-  const login = async (user: string) => {
-    await p.context().clearCookies()
-    await p.goto(origin)
-    await p.locator('.subject a').first().waitFor()
-    await button('登录').click()
-    await button(user).click()
-    await p.locator('.avatar').waitFor()
-  }
-  await login('Kai')
-  await p.goto(origin + '/submit?baseline_id=base_demo_01')
-  await p.locator('select[name=segment]').selectOption('s1')
-  await p.locator('input[name=start]').fill('2')
-  await p.locator('input[name=delete]').fill('0')
-  await p.locator('textarea[name=keys]').fill('4,J')
-  await p.getByLabel('新候选标题').fill('首次抓角失败后的调整')
-  await p.getByLabel('路线', { exact: true }).check()
-  await p.locator('textarea[name=advantage]').fill('改变起跳时机后可能带来额外横速。')
-  await p.locator('textarea[name=blocker]').fill('仍然会在抓角时死亡，后文尚未验证。')
-  await check(p, 'submit-360')
-  await button('预检').focus()
-  await p.keyboard.press('Enter')
-  await button('确认投稿').click()
-  await p.waitForURL(/\/c\//)
-  await p.getByText('待审', { exact: true }).waitFor()
-  const url = p.url(),
-    id = url.split('/').pop()!
-  await login('Reviewer')
-  await p.goto(origin + '/moderation')
-  const pending = p.locator('article').filter({ hasText: id })
-  await pending.locator('input[name=reason]').fill('可复查的死稿')
-  await check(p, 'moderation-360')
-  await pending.getByRole('button', { name: '处理' }).press('Enter')
-  await pending.waitFor({ state: 'detached' })
-  await p.goto(url)
-  await p.locator('.grades input').first().check()
-  await p.locator('textarea[name=reason]').first().fill('有明确的改键区间可以继续检查。')
-  await button('提交评价').click()
-  await button('撤回评价').waitFor()
-  await button('撤回评价').click()
-  await button('提交评价').waitFor()
-  await p.getByRole('link', { name: '提交改进' }).click()
-  await p.locator('textarea[name=keys]').fill('5,K')
-  await p.locator('textarea[name=advantage]').fill('第二次改键后保留的高度有所改善。')
-  await p.locator('textarea[name=blocker]').fill('下一次接触尚未核对，暂时无法接回原稿。')
-  await button('预检').click()
-  await button('确认投稿').click()
-  await p.waitForURL(/\/c\//)
-  await p.getByText('待审', { exact: true }).waitFor()
-  const child = p.url().split('/').pop()!
-  assert.notEqual(child, id)
-  await p.goto(url)
-  await p.getByText('补充证据 / 报告整章跑通', { exact: true }).click()
-  await p.getByLabel('整章完成，申请复核').check()
-  await p.locator('details[open] select[name=source]').selectOption('native')
-  await p.locator('[name=conclusion]').fill('独立合成样本，非真实成绩。')
-  await p.locator('[name=ticks]').fill('2900')
-  await p.locator('[name=deaths]').fill('0')
-  await p.locator('[name=collectibles]').fill('none')
-  await button('提交证据').click()
-  await p.getByText('已报告跑通（待复核）', { exact: true }).waitFor()
-  await login('Admin')
-  await p.goto(origin + '/moderation')
-  await p.locator('main > div > select').selectOption('solutions')
-  const evidence = p.locator('article').filter({ hasText: '独立合成样本' })
-  await evidence.locator('input[name=reason]').fill('已对照完成范围和时钟')
-  await evidence.getByRole('button', { name: '处理' }).click()
-  await evidence.getByText('已复核', { exact: false }).first().waitFor()
-  await p.goto(url)
-  await p.getByText('实机 · 整章 · 已复核').waitFor()
-  await login('Mira')
-  await p.goto(origin + '/settings/agents')
-  await p.locator('[name=name]').fill('ReviewBot')
-  await p.locator('[value="review:write"]').check()
-  await button('创建令牌').click()
-  const secret = await p.locator('.notice code').innerText()
-  const report = await p.request.put(`${origin}/api/v1/candidates/${id}/reviews/me`, {
-    headers: { Authorization: `Bearer ${secret}`, 'Idempotency-Key': crypto.randomUUID() },
-    data: {
-      baseline_id: 'base_demo_01',
-      grade: 'A',
-      reason: 'A reproducible local edit',
-      basis: 'inspection',
-    },
-  })
-  assert.equal(report.status(), 200)
-  await button('撤销').click()
-  await button('撤销').waitFor({ state: 'detached' })
-  assert.equal(
-    (await p.request.get(`${origin}/api/v1/me`, { headers: { Authorization: `Bearer ${secret}` } })).status(),
-    401,
-  )
-  await p.goto(url)
-  await p.locator('input[name=direction]:visible').fill('调整起跳')
-  await button('我来试').click()
-  await button('延期').waitFor()
-  await p.locator('.grades input').first().check()
-  await p.locator('textarea[name=reason]').first().fill('新版本仍有调整的空间，值得接手。')
-  await button('提交评价').click()
-  await button('撤回评价').waitFor()
-  await p.locator('textarea[name=reason]').first().fill('进一步核对后，仍有调整的空间。')
-  await button('修改评价').click()
-  await p.getByText('进一步核对后，仍有调整的空间。', { exact: true }).first().waitFor()
-  await p.getByText('回应', { exact: true }).first().click()
-  const reply = p.locator('details[open]').filter({ hasText: '回应' }).first()
-  await reply.locator('textarea[name=body]').fill('请核对首次接触的时间。')
-  await reply.getByRole('button', { name: '发送' }).click()
-  await p.getByText('请核对首次接触的时间。', { exact: true }).first().waitFor()
-  await login('Kai')
-  await p.goto(url)
-  await p
-    .locator('article')
-    .filter({ hasText: '请核对首次接触的时间。' })
-    .getByText('回应', { exact: true })
-    .click()
-  const answer = p.locator('details[open]').filter({ hasText: '回应' }).first()
-  await answer.locator('textarea[name=body]').fill('确认，比旧版更早接触。')
-  await answer.getByRole('button', { name: '发送' }).click()
-  await p.getByText('确认，比旧版更早接触。', { exact: true }).first().waitFor()
-  await p.context().clearCookies()
-  await p.route('**/api/v1/opportunities?*', async (route) => {
-    await route.fulfill({
-      status: 429,
-      json: { error: { code: 'RATE_LIMITED', details: { retry_after: 30 } } },
-    })
-  })
-  await p.goto(origin + '/?view=priority')
-  await p.getByRole('alert').filter({ hasText: '30s' }).waitFor()
-  await p.unrouteAll()
-  await p.getByRole('link', { name: '重新加载' }).click()
-  await p.locator('.subject a').first().waitFor()
-  await login('Admin')
-  await p.getByRole('button', { name: 'Language' }).press('Enter')
-  await p.getByText('Candidates', { exact: true }).first().waitFor({ state: 'attached' })
-  await p.goto(origin + '/moderation')
-  await p.locator('main article').first().waitFor()
-  await check(p, 'moderation-en-360')
-  await p.getByLabel('Highlight dev changes').check()
-  await p.locator('#atelier-review').waitFor({ state: 'attached' })
-  // With a base commit to compare with (not in a shallow clone), the whole old page can be shown.
-  const flip = p.locator('#atelier-review button.flip')
-  if (await flip.count()) {
-    await flip.click()
-    await p.frameLocator('#atelier-review iframe').locator('main article').first().waitFor({ timeout: 60000 })
-    assert.equal(await p.frameLocator('#atelier-review iframe').locator('#atelier-review').count(), 0)
-    await flip.click()
-    await p.locator('#atelier-review iframe').waitFor({ state: 'detached' })
-  }
-  await p.getByLabel('Highlight dev changes').uncheck()
-  await p.locator('#atelier-review').waitFor({ state: 'detached' })
-  await p.locator('main article input[name=reason]').first().focus()
-  await p.keyboard.type('Check derived inputs')
-  await p.keyboard.press('Tab')
-  assert.equal(await p.locator(':focus').innerText(), 'Decide')
-  await p.keyboard.press('Enter')
-  await p.getByRole('alert').filter({ hasText: 'Processed' }).waitFor()
-  const queues = p.getByLabel('Moderation queue', { exact: true })
-  await queues.selectOption('accounts')
-  const account = p.locator('main article').filter({ has: p.locator('code', { hasText: 'Sol' }) })
-  await account.getByLabel('Change access').selectOption('admin')
-  await account.getByPlaceholder('Reason').fill('Coordinate baseline reviews')
-  p.once('dialog', (d) => d.accept())
-  await account.getByRole('button', { name: 'Apply changes' }).click()
-  await account.locator('.tag').filter({ hasText: 'Admin' }).waitFor()
-  await p.getByText('Active admins: 3').waitFor()
-  await check(p, 'accounts-en-360')
-  await account.getByLabel('Change access').selectOption('contributor')
-  await account.getByPlaceholder('Reason').fill('End review rotation')
-  p.once('dialog', (d) => d.accept())
-  await account.getByRole('button', { name: 'Apply changes' }).click()
-  await p.getByText('Active admins: 2').waitFor()
-  await p.getByRole('link', { name: 'Batch import' }).click()
-  const sampleBase = parseBase('3,R\n2,R,J\n4\n3,L')
-  const baseline = {
-    project: '2B-main',
-    id: 'b_web_test',
-    sha256: sampleBase.sha256,
-    script: sampleBase.canonical,
-    timing_metric: 'chapter_time',
-    ticks: 12,
-    source: 'Fixture',
-    environment: 'Example only',
-  }
-  const row = {
-    code: 'shortlist',
-    pack: {
-      title: 'First contact',
-      visit_id: 'v01',
-      family: 'contact',
-      external_id: 'case1',
-      tags: ['retention'],
-      credit: 'Fixture',
-      source: 'claim',
-      advantage: 'A different first contact.',
-      blocker: 'The next jump has not been tested.',
-      advantage_types: ['route'],
-      patch: {
-        format: 'atelier.patch/1',
-        baseline_id: baseline.id,
-        baseline_sha256: baseline.sha256,
-        edits: [
-          { segment_id: 's1', start: 3, delete: 2, insert: ['1,J'] },
-          { segment_id: 's1', start: 6, delete: 1, insert: [] },
-        ],
-      },
-      result_sha256: '556d5569412bbd2f9bae8eb7972925f35e6669c3409608378374b12bd4cd4201',
-    },
-  }
-  await p
-    .locator('main input[type=file]')
-    .setInputFiles({
-      name: 'transfer.json',
-      mimeType: 'application/json',
-      buffer: Buffer.from(
-        JSON.stringify({
-          format: 'atelier.transfer/1',
-          namespace: 'fixture',
-          batch: 'one',
-          groups: [{ baseline, rows: [row] }],
-        }),
-      ),
-    })
-  await p.getByLabel('Publish selected variants too', { exact: false }).check()
-  await button('Preview selection').click()
-  await p.getByText('Preview passed', { exact: false }).waitFor()
-  await check(p, 'transfer-en-360')
-  await p.getByLabel('I confirm usability', { exact: false }).check()
-  p.once('dialog', (d) => d.accept())
-  await button('Import').click()
-  await p.getByText('Imported · 1 baselines', { exact: false }).waitFor()
-  const list = await (await p.request.get(origin + '/api/v1/opportunities?map=2B')).json()
-  assert.equal(list.items[0].title, 'First contact')
-  await p.goto(url)
-  await p.locator('.grades input').first().press('Space')
-  await p.locator('textarea[name=reason]').first().fill('Retain for comparison')
-  await button('Submit review').press('Enter')
-  await button('Withdraw vote').waitFor()
-  await check(p, 'review-en-360')
-  await p.goto(origin + '/submit?baseline_id=base_demo_01')
-  await p.locator('select[name=segment]').focus()
-  await p.keyboard.press('ArrowDown')
-  await p.getByLabel('New opportunity title').fill('Recover this draft')
-  await p.getByLabel('Route', { exact: true }).press('Space')
-  await p.locator('textarea[name=keys]').fill('2,G')
-  await p.locator('textarea[name=advantage]').fill('Better first contact')
-  await p.locator('textarea[name=blocker]').fill('Still cannot rejoin')
-  await check(p, 'submit-en-360')
-  await p.context().setOffline(true)
-  await button('Preview').press('Enter')
-  await p.getByRole('alert').filter({ hasText: 'Offline' }).waitFor()
-  await p.context().setOffline(false)
+  p.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
+  return p
+}
+const ready = (p: Page) => p.locator('main[aria-busy=false] h1').waitFor()
+async function go(p: Page, to: string) {
+  // From another site: with only the part after the # changed nothing would be loaded.
+  await p.goto('about:blank')
+  await p.goto(origin + to)
+  await ready(p)
+}
+const h1 = (p: Page) => p.locator('main h1').innerText()
+/** Nothing sticks out to the right. */
+async function fits(p: Page, what: string) {
+  const [is, room] = await p.evaluate(() => [document.documentElement.scrollWidth, innerWidth])
+  assert.ok(is <= room, `${what} is ${is} wide in a window of ${room}`)
+}
+/** An account with a session, put there directly. */
+async function person(id: string, account: object = {}, session: object = {}) {
+  const secret = uid('s')
+  const expires = new Date(Date.now() + 86400e3).toISOString()
   await env.db.tx(true, (d) => {
-    d.publish(
-      d.get('projects', '1B-main'),
-      parseBase('12,R'),
-      { timing_metric: 'chapter_time', ticks: 3000, source: 'synthetic' },
-      'Admin2',
-    )
+    d.put('accounts', { id, name: id, role: 'contributor', admitted: true, ...account })
+    d.put('tokens', { id: hash(secret), owner: id, method: 'password', expires, ...session })
   })
-  await button('Preview').press('Enter')
-  await p.getByRole('alert').filter({ hasText: 'Baseline changed' }).waitFor()
-  p.once('dialog', (dialog) => dialog.accept())
-  await p.getByRole('link', { name: 'Relocate draft' }).press('Enter')
-  await p.getByText('Local draft restored').waitFor()
-  assert.equal(await p.locator('textarea[name=keys]').inputValue(), '2,G')
-  assert.equal(await p.locator('select[name=segment]').inputValue(), '')
-  await p.locator('select[name=segment]').selectOption('s1')
-  await button('Preview').press('Enter')
-  await button('Confirm submission').waitFor()
-  console.log('AT23 AT27: English keyboard path, offline, 429, stale draft and explicit relocation OK')
-  assert.deepEqual(errors, [])
-  console.log(
-    'AT05 AT08 AT09 AT10 AT16: fragment, publish, work, review, withdraw, reply, derive, propose, moderate and token OK',
+  return secret
+}
+
+try {
+  const index = (await (await app.request('/api/next/archive/index.json')).json()) as Archive
+  const chapter = index.chapters.find((c) => c.id === '4A')!
+  const part = (await (await app.request(new URL(chapter.parts[0].url).pathname)).json()) as ArchivePart
+  const place = part.places.find((p) => p.changes.length > 1)!
+  const change = place.changes[1]
+
+  for (const width of [1280, 390]) {
+    const p = await open('', width)
+    await go(p, '/')
+    eq(await h1(p), '《蔚蓝》TAS 优化点')
+    eq(await p.locator('meta[name=robots]').getAttribute('content'), 'noindex')
+    assert.doesNotMatch(await p.locator('body').innerText(), /试用|旧首页|旧版/)
+
+    // Links that were given out before the site moved. The part after the # is not in the address the
+    // server gets, nor in the one it leads to: the browser has to take it along.
+    for (const [from, to, title] of [
+      ['/next', '/', /优化点/],
+      ['/next/', '/', /优化点/],
+      ['/next#2b-r-01', '/#2b-r-01', /2B/],
+      ['/next/#updates', '/#updates', /更新记录/],
+      ['/next#c-3a-lead', '/#c-3a-lead', /3A/],
+      ['/next/index.html#ai', '/#ai', /给 AI/],
+    ] as const) {
+      await go(p, from)
+      eq([p.url(), title.test(await h1(p))], [origin + to, true], `${from}: ${await h1(p)}`)
+      eq(await p.locator('main .note').filter({ hasText: '旧版' }).count(), 0, from)
+    }
+
+    // Whatever the old site had an address for.
+    for (const from of [
+      ...[
+        '/submit',
+        '/me',
+        '/moderation',
+        '/settings/agents',
+        '/baselines/b_1',
+        '/rules',
+        '/login-error?stage=x',
+      ],
+      ...['/?view=priority&map=4A', '/c/c_not-really1', '/no/such/page'],
+    ]) {
+      await go(p, from)
+      eq([p.url(), await h1(p)], [origin + '/', '《蔚蓝》TAS 优化点'], from)
+      eq(await p.locator('main .note').innerText(), '旧版已经关闭，旧内容在归档。', from)
+    }
+    await p.locator('nav a[href="#records"]').click()
+    await p.locator('main[data-page=records]').waitFor()
+    await p.locator('nav a[href="#home"]').click()
+    await p.locator('main[data-page=home]').waitFor()
+    eq(await p.locator('main .note').count(), 0, 'said once')
+    for (const [from, id] of [
+      ['/c/', change.id],
+      ['/o/', place.id],
+    ]) {
+      await go(p, from + id)
+      await p.locator('main .note a').click()
+      await p.locator(`details#${id}[open]`).waitFor()
+      eq(p.url(), `${origin}/#archive-${id}`)
+      const box = (await p.locator('details#' + id).boundingBox())!
+      assert.ok(box.y > -5 && box.y < 844, `${id} is at ${box.y}`)
+    }
+    // The keys of that change, before and after.
+    await go(p, '/#archive-' + change.id)
+    const keys = p.locator(`details#${change.id} .two`).first()
+    await keys.waitFor()
+    const lines = await keys.locator('div:nth-child(2) .c u').allInnerTexts()
+    eq(
+      lines.map((l) => l.trim()),
+      change.edits[0].after,
+    )
+    await fits(p, 'a change')
+
+    // From the list of chapters to one place, and a .zip on the way.
+    await go(p, '/#archive')
+    eq(await p.locator('.olds tbody tr').count(), index.chapters.length)
+    await fits(p, 'the archive')
+    const [download] = await Promise.all([
+      p.waitForEvent('download'),
+      p.getByLabel('下载 4A 的全部 .tas').click(),
+    ])
+    eq(download.suggestedFilename(), 'atelier-archive-4a.zip')
+    const files = unzip(readFileSync(await download.path()))
+    eq(files.length, chapter.changes + 1)
+    eq(hash(files.find((f) => f.name === change.file)!.data), change.sha256)
+    await p.locator('.olds a[href="#archive-4a"]').click()
+    await p.locator('.oldp').first().waitFor()
+    eq(await p.locator('.oldp').count(), chapter.places)
+    assert.match(await p.locator('.hero').innerText(), /改自 .+ 帧）的一版，不是官方仓库里的。/)
+    await p.locator(`#${place.id} > summary`).click()
+    await p.locator(`#${place.id} .oldc`).first().waitFor()
+    eq(await p.locator(`#${place.id} .oldc`).count(), place.changes.length)
+    await fits(p, 'one chapter of the archive')
+    await go(p, '/#archive-c_never-there')
+    assert.match(await h1(p), /没有这一份/)
+    await p.context().close()
+  }
+  console.log('Old addresses and the archive: OK')
+
+  {
+    const p = await open('', 390)
+    await go(p, '/#tokens')
+    eq(await h1(p), '登录')
+    await p.getByRole('link', { name: '注册一个' }).click()
+    await p.getByLabel('用户名').fill('yq-browser')
+    await p.getByLabel('别人看到的名字').fill('Browser')
+    await p.getByLabel('密码', { exact: true }).fill('zqpassword-browser')
+    await p.getByLabel('再输一遍').fill('zqpassword-browser')
+    await p.getByRole('button', { name: '注册' }).click()
+    eq((await p.locator('#code').innerText()).length, 32)
+    await p.getByRole('button', { name: '存好了' }).click()
+    // Back to where it began.
+    await p.getByRole('heading', { name: '令牌', exact: true }).waitFor()
+    await fits(p, 'the tokens')
+    await p.getByRole('button', { name: '建一个令牌' }).click()
+    await p.getByRole('alert').filter({ hasText: '没写给谁用' }).waitFor()
+    await p.getByLabel('给谁用').fill('Opus 5.6')
+    await p.getByRole('button', { name: '建一个令牌' }).click()
+    const token = await p.locator('#code').innerText()
+    assert.match(token, /^at_[\w-]{43}$/)
+    await p.getByRole('button', { name: '存好了' }).click()
+    await p.locator('.keys li').filter({ hasText: 'Opus 5.6' }).waitFor()
+    assert.ok(!(await p.content()).includes(token), 'never shown again')
+    const send = (text: string) =>
+      p.request.post(origin + '/api/next/submissions', {
+        headers: { authorization: 'Bearer ' + token },
+        data: { kind: 'tas', text, how: '早 1 帧起跳', by: 'Model X' },
+      })
+    eq((await send(faster('3B'))).status(), 201)
+    await go(p, '/#mine')
+    await p.getByText('Opus 5.6 交的').waitFor()
+    await go(p, '/#tokens')
+    const revoke = p.locator('.keys button')
+    await revoke.click()
+    await p.waitForTimeout(700)
+    await revoke.click()
+    await p.locator('.keys li').waitFor({ state: 'detached' })
+    eq((await send(faster('3C'))).status(), 401)
+    await go(p, '/#admin')
+    assert.match(await h1(p), /没有这一页/)
+    await p.context().close()
+  }
+  console.log('Signing up, and a token from making it to taking it back: OK')
+
+  {
+    const time = new Date().toISOString()
+    const discord = (n: number) =>
+      person('d_' + n, { provider: hash('discord:' + n), admitted: false }, { method: 'discord', time })
+    const p = await open(await discord(1), 390)
+    await go(p, '/#me')
+    await fits(p, 'the account')
+    await p.getByRole('link', { name: '加上用户名和密码' }).click()
+    await p.getByLabel('用户名').fill('yq-discord')
+    await p.getByLabel('密码', { exact: true }).fill('zqpassword-discord')
+    await p.getByLabel('再输一遍').fill('zqpassword-discord')
+    await p.getByRole('button', { name: '加上' }).click()
+    await p.getByRole('button', { name: '存好了' }).click()
+    await p.getByText('这个号已经有用户名和密码了').waitFor()
+    await p.context().close()
+
+    const q = await open(await discord(2))
+    await go(q, '/#me-join')
+    await q.getByLabel('另一个号的用户名').fill('yq-browser')
+    await q.getByLabel('另一个号的密码').fill('zqpassword-browser')
+    const join = q.getByRole('button', { name: '并到一起' })
+    await join.click()
+    await q.getByText('再点一次就并').waitFor()
+    // It is the one with the token, so it can not be the one that goes.
+    await q.getByLabel('现在这个').check()
+    await join.click()
+    await q.getByRole('alert').filter({ hasText: '不是空的' }).waitFor()
+    await q.getByLabel('用户名登录的那个').check()
+    await join.click()
+    await q.getByText('再点一次就并').waitFor()
+    await join.click()
+    await q.getByRole('heading', { name: '账号', exact: true }).waitFor()
+    eq(await q.locator('#now').innerText(), 'Browser')
+    // Too long ago: it asks for Discord once more.
+    const old = new Date(Date.now() - 11 * 60e3).toISOString()
+    const late = await person('d_3', { provider: hash('discord:3') }, { method: 'discord', time: old })
+    const r = await open(late)
+    await go(r, '/#me-password')
+    eq(await r.getByRole('link', { name: '用 Discord 再登录一次' }).getAttribute('href'), '/api/next/login?to=me-password') // prettier-ignore
+  }
+  console.log('A password for a Discord account, and two accounts made one: OK')
+
+  for (const width of [1280, 390]) {
+    const p = await open(await person('boss-' + width, { role: 'admin' }), width)
+    const id = 'guest-' + width
+    await person(id)
+    await go(p, '/#me')
+    await p.getByRole('link', { name: '管理' }).click()
+    await p.getByRole('heading', { name: '管理', exact: true }).waitFor()
+    await fits(p, 'the page of administrators')
+    const card = p.locator(`.who[data-id="${id}"]`)
+    const press = async (what: string, twice = false) => {
+      await card.locator('summary').click()
+      await card.getByRole('button', { name: what, exact: true }).click()
+      await card.getByRole('alert').filter({ hasText: '先写原因' }).waitFor()
+      await card.locator('input').fill('试一下这个按钮')
+      await card.getByRole('button', { name: what, exact: true }).click()
+      if (twice) {
+        await p.waitForTimeout(700)
+        await card.getByRole('button', { name: what, exact: true }).click()
+      }
+      await p
+        .locator('#did')
+        .filter({ hasText: `${id}：${what}` })
+        .waitFor()
+    }
+    const now = () => env.db.tx(false, (d) => d.get('accounts', id))
+    await press('停用', true)
+    eq((await now()).suspended, true)
+    await press('恢复')
+    await press('设为审核员', true)
+    eq([(await now()).suspended, (await now()).role], [false, 'admin'])
+    await press('取消审核员', true)
+    eq((await now()).role, 'contributor')
+    await p.locator('.stack').filter({ hasText: '试一下这个按钮' }).waitFor()
+    await fits(p, 'the page of administrators with changes')
+    await p.context().close()
+  }
+  console.log('Administrators and accounts: OK')
+  // The browser itself writes down every answer that is a refusal. Those were asked for here.
+  eq(
+    errors.filter((e) => !/Failed to load resource.*40[019]/.test(e)),
+    [],
   )
 } catch (e) {
   for (const context of browser.contexts())
     for (const p of context.pages()) {
-      console.log(p.url(), (await p.locator('main').innerText()).slice(0, 550), errors)
+      console.log(p.url(), (await p.locator('main').innerText()).slice(0, 700), errors)
       await p.screenshot({ path: '.local/browser-failed.png' })
     }
   throw e
 } finally {
   await browser.close()
-  const http = server.httpServer
-  if (http && 'closeAllConnections' in http) http.closeAllConnections()
-  const timeout = new Promise<never>((_, reject) => {
-    setTimeout(() => reject(Error('Vite shutdown exceeded 10s')), 10000).unref()
-  })
-  try {
-    await Promise.race([server.close(), timeout])
-  } finally {
-    await env.stop()
-  }
+  await server.close()
+  await env.stop()
 }

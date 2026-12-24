@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { local } from '../scripts/local.js'
 import { seed, users, sample, vector } from '../scripts/fixtures.js'
 import { makeApp } from '../server/http.js'
+import { oldRoutes } from '../server/old.js'
 import { hash, uid } from '../server/core.js'
 import { DB, pool } from '../server/store.js'
 
@@ -16,8 +17,9 @@ test('HTTP + PostgreSQL', async (t) => {
     await env.stop()
   })
   await db.tx(true, seed)
-  const app = makeApp(db, origin, users),
-    other = makeApp(peer, origin, users)
+  // The old site is closed in public. Its interface is kept, and so are its tests.
+  const app = makeApp(db, origin, users, undefined, oldRoutes),
+    other = makeApp(peer, origin, users, undefined, oldRoutes)
   const cookies: Record<string, string> = {}
   for (const id of users) {
     const response = await app.request('/api/auth/local', {
@@ -495,7 +497,7 @@ test('HTTP + PostgreSQL', async (t) => {
   await t.test('AT27 read-only PostgreSQL rejects writes without a partial update', async () => {
     const ro = new DB(pool(url + '?options=-c%20default_transaction_read_only%3Don'))
     try {
-      const limited = makeApp(ro, 'https://atelier.example')
+      const limited = makeApp(ro, origin, users, undefined, oldRoutes)
       const before = await db.tx(false, (d) => d.revision)
       const res = await limited.request('/api/v1/me/read', {
         method: 'PUT',

@@ -4,6 +4,7 @@ import { local } from '../scripts/local.js'
 import { stats, type Store } from '../server/store.js'
 import { apply, encode, parseBase, hash } from '../server/core.js'
 import { makeApp } from '../server/http.js'
+import { oldRoutes } from '../server/old.js'
 import { ranked } from '../server/rank.js'
 
 const env = await local(55675)
@@ -170,7 +171,7 @@ try {
   db.cache = undefined
   // Lift only per-source quotas in this isolated process; all data routes and transactions are real.
   db.quota = async () => 1
-  const app = makeApp(db, 'http://localhost:5178', [])
+  const app = makeApp(db, 'http://localhost:5178', [], undefined, oldRoutes)
   const request = async (path: string) => {
     const start = performance.now(),
       res = await app.request('/api/v1/' + path)

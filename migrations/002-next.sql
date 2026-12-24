@@ -1,4 +1,4 @@
--- Tables of the new site (/next). The old tables in schema atelier are neither read nor changed here.
+-- Tables of the new site. The old tables in schema atelier are neither read nor changed here.
 -- Running this again changes nothing.
 begin;
 create schema if not exists atelier_next;

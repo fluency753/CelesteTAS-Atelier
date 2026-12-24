@@ -31,7 +31,6 @@ let asked = false
 /** Who is signed in, and how much waits for them. What they just did may have changed that, so the server is
  *  asked again, unless `anew` is false. */
 export async function header(anew = true) {
-  $('#trial').textContent = INDEX.desk ? '' : '，只能看，还不能交'
   if (INDEX.desk && anew) {
     await whoami()
     asked = true
@@ -227,7 +226,7 @@ export async function login(why?: string, to?: string): Promise<Html> {
     `<button data-try="${esc(t.id)}">${esc(t.id)} <small>${t.is === 'reviewer' ? '审核员' : '普通用户'}</small></button>`
   return {
     title: '登录',
-    head: `<h1 tabindex="-1">登录</h1><p>登录以后才能交东西，旧首页的账号直接能用。只是看，不用登录。</p>`,
+    head: `<h1 tabindex="-1">登录</h1><p>登录以后才能交东西，旧版的账号直接能用。只是看，不用登录。</p>`,
     html: `${why ? `<p class="alert" role="alert">${failed}</p>` : ''}<div class="doors">${me.discord ? discord : ''}
 ${form(
   'login',

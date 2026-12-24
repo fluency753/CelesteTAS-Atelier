@@ -1,4 +1,4 @@
-// What the sync command writes and the pages of /next read.
+// What the sync command writes and the pages read.
 import type { Batch, Status } from '../next/api.js'
 import type { Fingerprint, Kind, Timing } from '../next/core.js'
 

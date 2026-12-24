@@ -276,14 +276,6 @@ header {
   z-index: 3;
   color: #fff;
 }
-.trial {
-  font-size: 14px;
-  color: #c3cdf0;
-  margin: 0 0 0 auto;
-  padding: 0;
-  max-width: none;
-}
-.trial a,
 footer a {
   display: inline-block;
   padding-block: 4px;
@@ -1803,8 +1795,7 @@ fieldset:disabled :is(input, textarea) {
   nav {
     gap: 0 18px;
   }
-  .brand span,
-  .trial span {
+  .brand span {
     display: none;
   }
 }
@@ -1836,7 +1827,6 @@ fieldset:disabled :is(input, textarea) {
     height: 46px;
   }
   .brand span,
-  .trial span,
   .pc {
     display: none;
   }

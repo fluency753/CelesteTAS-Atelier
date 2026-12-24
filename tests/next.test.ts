@@ -40,12 +40,13 @@ test('the new site: sync, pages and the official repository', async (t) => {
     eq(res.status, 200, path)
     return (await res.json()) as T
   }
-  /** Everything in the old tables, as one number. */
+  /** Everything in the old tables, as one number. Without what failed, which is still noted down there. */
   const oldTables = async () => {
     const names = await db.query("select tablename as t from pg_tables where schemaname='atelier' order by 1")
     eq(names.rows.length, 16)
+    const kept = names.rows.filter(({ t }) => t !== 'errors')
     const sums = await Promise.all(
-      names.rows.map(({ t }) =>
+      kept.map(({ t }) =>
         db.query(
           `select coalesce(md5(string_agg(x::text,'' order by x::text)),'') as sum from atelier.${t} x`,
         ),
@@ -137,7 +138,7 @@ test('the new site: sync, pages and the official repository', async (t) => {
   await t.test('nothing to show before the first sync', async () => {
     eq((await call('index.json?quick=1')).status, 503)
     const errors = await db.query('select count(*)::int as n from atelier.errors')
-    eq(errors.rows[0].n, 0, 'the old error log is not used')
+    eq(errors.rows[0].n, 0, 'that is not a failure')
   })
   await t.test('a sync lists first, writes once, and finds nothing the second time', async () => {
     const first = await sync()
@@ -300,7 +301,12 @@ test('the new site: sync, pages and the official repository', async (t) => {
     const res = await call('index.json?quick=1')
     eq(
       ['cache-control', 'x-robots-tag', 'link', 'access-control-allow-origin'].map((h) => res.headers.get(h)),
-      ['public, max-age=0, s-maxage=30', 'noindex', null, '*'],
+      [
+        'public, max-age=0, s-maxage=30',
+        'noindex',
+        `<${origin}/join.txt>; rel="help", <${origin}/openapi.json>; rel="service-desc"`,
+        '*',
+      ],
     )
     const index = (await res.json()) as Index
     eq(

@@ -1,6 +1,11 @@
 {
   "framework": "vite",
   "regions": ["sfo1"],
+  "redirects": [
+    { "source": "/next", "destination": "/", "permanent": true },
+    { "source": "/next/(.*)", "destination": "/", "permanent": true },
+    { "source": "/moving.html", "destination": "/", "permanent": false }
+  ],
   "rewrites": [
     { "source": "/api/v1/:path*", "destination": "/api?__route=api/v1/:path*" },
     { "source": "/api/auth/:path*", "destination": "/api?__route=api/auth/:path*" },
@@ -8,7 +13,6 @@
     { "source": "/join.txt", "destination": "/api?__route=join.txt" },
     { "source": "/join.zh.txt", "destination": "/api?__route=join.zh.txt" },
     { "source": "/openapi.json", "destination": "/api?__route=openapi.json" },
-    { "source": "/next/:path*", "destination": "/next/index.html" },
     { "source": "/((?!api/|assets/).*)", "destination": "/index.html" }
   ],
   "headers": [

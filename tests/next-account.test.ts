@@ -1,5 +1,5 @@
 // The account beyond signing in: tokens for programs, two accounts made one, and what only administrators
-// see and change.
+// see and change. Then what the site says about itself, held against the addresses it really has.
 import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { LIMITS, type Admin, type Me, type NewToken, type Refusal, type Tokens } from '../next/desk.js'
@@ -8,6 +8,7 @@ import { local } from '../scripts/local.js'
 import { hash, uid } from '../server/core.js'
 import { makeApp } from '../server/http.js'
 import { fill } from './next-site.js'
+import { match, redirects, rewrites } from './serve.js'
 
 const eq: (a: unknown, b: unknown, why?: string) => void = assert.deepEqual
 const ORIGIN = 'http://localhost:5179'
@@ -227,4 +228,125 @@ test('administrators look after the accounts, and nobody after their own', async
     ['contributor', 'admin', 'resume', 'suspend', 'admit'],
   )
   eq([changes[0].by, changes[0].account, changes[0].reason], [(await account(second.id)).name, (await account(kai.id)).name, '老朋友，放宽一点']) // prettier-ignore
+})
+
+test('a failure can be looked up, a refusal is not one, and neither says what somebody wrote', async (t) => {
+  await calm()
+  t.mock.method(console, 'error', () => {})
+  const boss = await person({ role: 'admin' })
+  await db.query('delete from atelier.errors')
+  await no(send(NOBODY, 'admin.json'), 401, /登录/)
+  await db.query("update atelier_desk.state set mode='paused'")
+  await no(send(boss, 'submissions', lead('暂停的时候也想交')), 503, /暂停/)
+  await db.query("update atelier_desk.state set mode='open'")
+  eq((await ok<Admin>(send(boss, 'admin.json'))).failures, [])
+  await db.query("alter table atelier_desk.submissions add constraint broken check(kind='tas') not valid")
+  const res = await send(boss, 'submissions', lead('zqwritten 数据库坏在半路'))
+  await db.query('alter table atelier_desk.submissions drop constraint broken')
+  eq(res.status, 503)
+  const { failures } = await ok<Admin>(send(boss, 'admin.json'))
+  eq(failures.length, 1)
+  eq([failures[0].code, failures[0].times], ['TEMPORARILY_UNAVAILABLE 23514', 1])
+  eq(failures[0].request_id, res.headers.get('x-request-id'))
+})
+
+/* ---------- what the site says about itself ---------- */
+test('the description has every address a program can use, and no other', async () => {
+  const spec = (await (await app.request('/openapi.json')).json()) as {
+    servers: { url: string }[]
+    paths: Record<string, Record<string, { security: unknown[] }>>
+  }
+  eq(spec.servers[0].url, ORIGIN + '/api/next')
+  const described = Object.entries(spec.paths).flatMap(([path, methods]) =>
+    Object.keys(methods).map((m) => `${m.toUpperCase()} ${path}`),
+  )
+  /** For somebody at a browser: a token gets nothing there. */
+  const pages = /^(GET|POST) \/(me|login|review|tokens|admin)\b|\/decision$/
+  const real = app.routes
+    .filter((r) => r.path.startsWith('/api/next/') && r.method !== 'ALL')
+    .map(({ method, path }) => {
+      const plain = path
+        .slice('/api/next'.length)
+        .replace(
+          /:(\w+)\{(.*?)\}(?=\/|$)/g,
+          (_, name, rule) => `{${name}}${/json\$?$/.test(rule) && !/zip/.test(rule) ? '.json' : ''}`,
+        )
+        .replace(/:(\w+)/g, '{$1}')
+        .replace(/^\/(chapters|history)\/\{chapter\}$/, '/$1/{chapter}.json')
+      return `${method} ${plain}`
+    })
+    .filter((r) => !pages.test(r))
+  eq([...new Set(real)].sort(), described.sort())
+  for (const path of [
+    '/index.json',
+    '/rooms.json',
+    '/updates.json',
+    '/chapters/3b.json',
+    '/history/3b.json',
+    '/archive/index.json',
+    '/2b-r-01.json',
+  ])
+    eq((await app.request('/api/next' + path)).status, 200, path)
+})
+
+test('the guide for programs says what is true', async () => {
+  for (const file of ['/join.txt', '/join.zh.txt']) {
+    const res = await app.request(file)
+    const text = await res.text()
+    assert.match(res.headers.get('content-type')!, /text\/plain/)
+    assert.doesNotMatch(text, /\/api\/v1\/|\/next#|\/settings\/agents/)
+    for (const word of [
+      'Bearer',
+      'submissions',
+      'archive/index.json',
+      '#tokens',
+      '/openapi.json',
+      'Retry-After',
+    ])
+      assert.ok(text.includes(word), `${file} without ${word}`)
+    assert.match(text, /human TAS repository|人类 TAS 仓库/)
+    // Every address in it answers. Those with a hole in them are tried with something that is there.
+    for (const [, path] of text.matchAll(/GET http:\/\/localhost:5179(\/\S*?json)/g))
+      if (!/[<]/.test(path) && !path.includes('submissions')) eq((await app.request(path)).status, 200, path)
+    // The two forms are what the site takes.
+    const kai = await person()
+    const forms = [...text.matchAll(/^\s*(\{"kind".*\})$/gm)].map((m) => JSON.parse(m[1]))
+    eq(
+      forms.map((f) => f.kind),
+      ['tas', 'lead'],
+    )
+    const [tas, note] = forms
+    await ok(send(kai, 'submissions', { ...tas, text: faster('4B', file === '/join.txt' ? 0 : 1) }), 201)
+    await ok(send(kai, 'submissions', { ...note, chapter: '3B', rooms: ['r-01'], how: '人再高一点就接得上', by: 'X' }), 201) // prettier-ignore
+  }
+  const res = await app.request('/api/next/index.json?quick=1')
+  assert.match(res.headers.get('link')!, /<http:\/\/localhost:5179\/join\.txt>; rel="help"/)
+})
+
+test('addresses lead where vercel.json says', () => {
+  for (const path of ['/next', '/next/', '/next/x', '/next/x/y', '/next/index.html'])
+    eq(match(redirects, path), { to: '/', permanent: true }, path)
+  // Who had the page open that said the site is moving.
+  eq(match(redirects, '/moving.html'), { to: '/', permanent: false })
+  for (const path of ['/', '/nextdoor', '/api/next/index.json', '/c/c_0123456789ab', '/assets/next/x'])
+    eq(match(redirects, path), undefined, path)
+  const page = [
+    '/me',
+    '/c/c_0123456789ab',
+    '/moderation',
+    '/settings/agents',
+    '/login-error',
+    '/old.html',
+    '/submit',
+  ]
+  for (const path of page) eq(match(rewrites, path)?.to, '/index.html', path)
+  const api = [
+    'api/v1/candidates/x',
+    'api/auth/callback',
+    'api/next/archive/index.json',
+    'join.txt',
+    'openapi.json',
+  ]
+  for (const path of api) eq(match(rewrites, '/' + path)?.to, '/api?__route=' + path)
+  eq(match(rewrites, '/assets/gone.js'), undefined, 'a file that is not there is not a page')
 })

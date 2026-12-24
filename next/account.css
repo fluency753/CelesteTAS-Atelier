@@ -5,10 +5,6 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 14px;
-}
-.corner .trial {
-  flex: none;
 }
 @media (max-width: 699px) {
   .corner {

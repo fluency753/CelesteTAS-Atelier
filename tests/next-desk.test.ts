@@ -24,6 +24,7 @@ import { load, plan, write } from '../scripts/next-sync.js'
 import { seed, users } from '../scripts/fixtures.js'
 import { local } from '../scripts/local.js'
 import { hash, uid } from '../server/core.js'
+import { write as rule } from '../server/domain.js'
 import { makeApp } from '../server/http.js'
 import { CHAPTERS, type Now } from '../server/next-official.js'
 import { DB, pool } from '../server/store.js'
@@ -154,15 +155,24 @@ async function person(account: { name?: string; [key: string]: unknown } = {}, s
   return { name, id, cookie: 'atelier=' + secret, secret }
 }
 const EVERY = ['candidate:write', 'review:write', 'attempt:write', 'discussion:write']
-/** A program with a token of that account, made the way the old site makes them. */
+/** A program with a token of that account. The old site also gave out some that may do more. */
 async function helper(who: Who, scopes = ['candidate:write']) {
   const name = 'Helper-' + ++made
-  const res = await app.request('/api/v1/me/agents', {
-    method: 'POST',
-    headers: { ...JSONS, ...headersOf(who), origin: ORIGIN, 'idempotency-key': uid('key') },
-    body: JSON.stringify({ name, type: 'ai', scopes }),
-  })
-  const { id, secret } = await ok<{ id: string; secret: string }>(res, 201)
+  const agent = { name, type: 'ai', scopes }
+  const { id, secret } = await env.db.tx(
+    true,
+    (d) =>
+      rule(
+        d,
+        { user: d.get('accounts', who.id) },
+        'me/agents',
+        'POST',
+        agent,
+        new URLSearchParams(),
+        null,
+        '',
+      ).body as { id: string; secret: string },
+  )
   return { name, id, token: secret }
 }
 
@@ -356,13 +366,15 @@ function differ(a: Shown, b: Shown, rev = false) {
     s && [s.status, s.head, rev ? s.body : s.body.replace(/"rev":\d+/, '')].join('\n')
   return [...a.keys()].filter((p) => text(a.get(p)) !== text(b.get(p)))
 }
-/** What the old site and the descriptions show: to anybody, or to somebody about themselves. */
-async function oldSite(who = NOBODY): Promise<Shown> {
-  const lists = ['activity', 'changes?limit=100', 'projects?limit=100', 'opportunities?limit=100']
-  const paths =
-    who === NOBODY
-      ? ['/openapi.json', '/join.txt', '/join.zh.txt', ...['meta', ...lists].map((p) => '/api/v1/' + p)]
-      : ['/api/v1/me', '/api/v1/moderation']
+/** What the descriptions, the archive and the closed interface of the old site say. */
+async function around(who = NOBODY): Promise<Shown> {
+  const paths = [
+    '/openapi.json',
+    '/join.txt',
+    '/join.zh.txt',
+    '/api/next/archive/index.json',
+    '/api/v1/changes',
+  ]
   const answers = await Promise.all(paths.map((p) => seen(app.request(p, { headers: headersOf(who) }))))
   return new Map(answers.map((a, i) => [paths[i], a]))
 }
@@ -498,14 +510,14 @@ test('what waits, came back or was withdrawn shows nowhere', async () => {
       eq(found(shown, words), [], stage)
       eq(differ(shown, before), [], stage)
     }
-    eq(found(await oldSite(), words), [], stage)
-    eq(found(await oldSite(Reviewer), words), [], stage)
+    eq(found(await around(), words), [], stage)
+    eq(found(await around(Reviewer), words), [], stage)
     for (const [real, none] of [
       [`next/${one.id}.json`, `next/${like(one.id)}.json`],
       [`next/${two.id}.json`, `next/${like(two.id)}.json`],
       [`next/text/3b/${short}.json`, 'next/text/3b/0123456789ab.json'],
       [`next/files/${short}/${name}`, `next/files/0123456789ab/${name}`],
-      [`v1/candidates/${one.id}`, `v1/candidates/${like(one.id)}`],
+      [`next/archive/${short}/3b.zip`, 'next/archive/0123456789ab/3b.zip'],
     ]) {
       const [is, isNot] = [await seen(app.request('/api/' + real)), await seen(app.request('/api/' + none))]
       eq([is.status, is], [404, isNot], `${stage}: ${real}`)
@@ -1697,12 +1709,12 @@ function discord(t: { mock: typeof mock }, subject = '20001', fail?: () => Respo
     return Response.json(url.endsWith('/token') ? { access_token: 'zqbearer' } : { id: subject })
   })
 }
-const HOME = new RegExp(`^${SITE}/next(#home)?$`)
+const HOME = new RegExp(`^${SITE}/#home$`)
 
-test('signing in from the new pages leads back to them, and from the old ones to theirs', async (t) => {
+test('signing in from a page leads back to it, and from anywhere else to the account', async (t) => {
   await clean()
   discord(t)
-  for (const to of ['submit', 'submit-lead', '2b-r-03-x1y2', 'Mine']) {
+  for (const to of ['submit', 'submit-lead', '2b-r-03-x1y2', 'Mine', 'me-join', 'archive-c_0-_9azAZ09-_']) {
     const start = await leave('/api/next/login?to=' + to)
     const { origin, pathname, searchParams } = new URL(start.to)
     const back = searchParams.get('redirect_uri')
@@ -1711,7 +1723,7 @@ test('signing in from the new pages leads back to them, and from the old ones to
       [...start.jar.kept.values()].map((c) => c.name),
       ['oauth_state'],
     )
-    eq((await arrive(start)).toLowerCase(), `${SITE}/next#${to}`.toLowerCase())
+    eq((await arrive(start)).toLowerCase(), `${SITE}/#${to}`.toLowerCase())
     const who = { ...NOBODY, cookie: start.jar.for('/api/next/me.json') }
     const { signed_in, name, named, password } = (await ok<Me>(ask(who, 'me.json'))) as any
     eq([signed_in, /^tas_/.test(name), named, password], [true, true, false, false])
@@ -1719,15 +1731,15 @@ test('signing in from the new pages leads back to them, and from the old ones to
   // These are pages for somebody who is not signed in.
   for (const to of ['login', 'login-cancelled', 'register', 'recover', 'LOGIN'])
     assert.match(await arrive(await leave('/api/next/login?to=' + to)), HOME, to)
-  eq(await arrive(await leave('/api/auth/login')), SITE + '/me')
+  eq(await arrive(await leave('/api/auth/login')), SITE + '/#me')
   // One that was begun and left does not decide where the next one ends.
   const { jar } = await leave('/api/next/login?to=submit')
-  eq(await arrive(await leave('/api/auth/login', jar)), SITE + '/me')
+  eq(await arrive(await leave('/api/auth/login', jar)), SITE + '/#me')
   const old = await leave('/api/auth/login')
-  eq(await arrive(await leave('/api/next/login?to=submit', old.jar)), SITE + '/next#submit')
+  eq(await arrive(await leave('/api/next/login?to=submit', old.jar)), SITE + '/#submit')
   const done = await leave('/api/next/login?to=submit')
   await arrive(done)
-  eq(await arrive(await leave('/api/auth/login', done.jar)), SITE + '/me')
+  eq(await arrive(await leave('/api/auth/login', done.jar)), SITE + '/#me')
   // In two tabs the one that was opened last works, whichever comes back first.
   for (const first of [0, 1]) {
     const shared = new Jar()
@@ -1737,14 +1749,14 @@ test('signing in from the new pages leads back to them, and from the old ones to
     ]
     const went: string[] = []
     for (const i of [first, 1 - first]) went[i] = await arrive(tabs[i])
-    assert.match(went[0], /\/next#login-state_mismatch(-to-submit)?$/)
-    eq([went[1], await signedIn(shared)], [SITE + '/next#mine', true])
+    assert.match(went[0], /\/#login-state_mismatch(-to-submit)?$/)
+    eq([went[1], await signedIn(shared)], [SITE + '/#mine', true])
   }
   // Signed out, on the public site.
   eq(await ok<Me>(ask(NOBODY, 'me.json')), { signed_in: false, discord: true })
   await turn('off')
   eq((await leave('/api/next/login?to=submit')).res.status, 404)
-  eq(await arrive(await leave('/api/auth/login')), SITE + '/me')
+  eq(await arrive(await leave('/api/auth/login')), SITE + '/#me')
 })
 
 test('signing in from no page in particular ends at the start', async (t) => {
@@ -1791,7 +1803,7 @@ test('signing in never leads to another site', async (t) => {
     if (start.res.status >= 400) continue
     eq(new URL(start.to).origin, 'https://discord.com', about)
     const back = await arrive(start)
-    assert.match(back, new RegExp(`^${SITE}/next(#[a-z0-9-]{0,80})?$`, 'i'), about)
+    assert.match(back, new RegExp(`^${SITE}/#[a-z0-9-]{0,80}$`, 'i'), about)
     assert.ok(![...start.jar.kept.values()].some((c) => c.name === 'evil'), about)
   }
   // Nor when somebody changed what the browser keeps and what comes back.
@@ -1826,21 +1838,21 @@ test('signing in that fails says so where it began', async (t) => {
     discord(t, '20001', fail)
     const fresh = await leave('/api/next/login?to=submit')
     const back = await arrive(fresh, query?.(fresh.state))
-    assert.match(back, new RegExp(`^${SITE}/next#login-[a-z0-9_-]+$`), what)
+    assert.match(back, new RegExp(`^${SITE}/#login-[a-z0-9_-]+$`), what)
     if (what === 'cancelled') assert.match(back, /#login-cancelled(-to-submit)?$/)
     eq(await signedIn(fresh.jar), false, what)
-    // From the old pages as before, also in a browser where the new ones failed.
+    // One that began on no page says it too, also in a browser where the other one failed.
     for (const jar of [new Jar(), fresh.jar]) {
       const old = await leave('/api/auth/login', jar)
-      const away = new URL(await arrive(old, query?.(old.state)))
-      eq([away.origin, away.pathname], [SITE, '/login-error'], what)
+      const away = await arrive(old, query?.(old.state))
+      assert.match(away, new RegExp(`^${SITE}/#login-[a-z0-9_]+$`), what)
     }
     t.mock.restoreAll()
   }
   // Where there is no way in through Discord, that is said on the new pages too.
   const res = await app.request('/api/next/login?to=submit', { headers: { accept: BROWSER } })
   note('GET login', res)
-  assert.match(res.headers.get('location') ?? '', new RegExp(`^${ORIGIN}/next#login-[a-z0-9_-]+$`))
+  assert.match(res.headers.get('location') ?? '', new RegExp(`^${ORIGIN}/#login-[a-z0-9_-]+$`))
 })
 
 test('a name of its own', async () => {
@@ -1990,8 +2002,7 @@ test('nothing secret is written to the log', async (t) => {
     await post(word, { ...recover, recovery_code: 'zqwrong-password' })
     const { status, cookie } = await post(word, { ...recover, recovery_code: other.answer.recovery_code })
     eq(status, 200)
-    const agent = { name: 'Tool', type: 'ai', scopes: EVERY }
-    const tool = await post('/api/v1/me/agents', agent, cookie, { 'idempotency-key': uid('key') })
+    const tool = await post('/api/next/tokens', { name: 'Tool', days: 30 }, cookie)
     eq(tool.status, 201)
     const bearer = { authorization: 'Bearer ' + tool.answer.secret }
     for (const form of [lead(), file(official('3C')), file(holding('***')), '{"text":', lead({ how: '' })]) {
@@ -2130,7 +2141,6 @@ test('the tables go while the site runs, and the site stays', async () => {
       eq((await send(Admin, path, body, method, { site: s })).status, 404, path)
   }
   eq((await signIn('Kai')).name, 'Kai')
-  eq((await app.request('/api/v1/me', { headers: headersOf(Kai) })).status, 200)
   await db.query(TABLES)
   eq(differ(before, await look()), [])
 })

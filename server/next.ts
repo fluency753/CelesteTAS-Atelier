@@ -1,5 +1,5 @@
-// The public side of the new site (/next): everything here is the same for every visitor. It has its own
-// tables and reads only the rows it needs; the old tables, and the store that loads all of them, are not
+// The public side of the site: everything here is the same for every visitor. It has its own tables and
+// reads only the rows it needs; the tables of the old site, and the store that loads all of them, are not
 // involved. What depends on who is asking is in next-desk.ts and next-account.ts.
 import type { Context, Hono } from 'hono'
 import { gunzipSync } from 'node:zlib'
@@ -186,7 +186,6 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
   }
 
   app.use('/api/next/*', async (c, next) => {
-    c.header('Link', undefined) // the one other pages send leads to the instructions of the old site
     c.header('X-Robots-Tag', 'noindex')
     await next()
   })

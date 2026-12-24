@@ -1,4 +1,4 @@
--- What visitors send in to the new site (/next): changed files and leads. Nobody but the sender and the
+-- What visitors send in to the new site: changed files and leads. Nobody but the sender and the
 -- reviewers sees any of it until a reviewer lets it in. It has a schema of its own, because the sync
 -- command rewrites the tables of atelier_next: here it can neither overwrite nor remove anything.
 -- Nothing that exists is changed, and running this again changes nothing. NEXT.md says how to undo it.

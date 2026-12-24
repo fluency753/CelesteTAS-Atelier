@@ -3,7 +3,9 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync, existsSync } from 'node:fs'
 import { local, migrate } from '../scripts/local.js'
 import handler from '../api/index.js'
+import { hash } from '../server/core.js'
 import { makeApp } from '../server/http.js'
+import { oldRoutes } from '../server/old.js'
 
 test('AT28 production function: clean catalogue, trusted origin, rewrites, demo excluded', async (t) => {
   const env = await local(55676)
@@ -15,25 +17,71 @@ test('AT28 production function: clean catalogue, trusted origin, rewrites, demo 
   process.env.NODE_ENV = 'production'
   process.env.PUBLIC_ORIGIN = 'https://atelier.example'
   assert.throws(() => makeApp(env.db, 'http://localhost:5173', ['Lin']))
+  assert.throws(() => makeApp(env.db, 'https://atelier.example', undefined, undefined, oldRoutes))
   const request = (path: string, init?: RequestInit) =>
     handler.fetch(new Request('https://alias.example/api?__route=' + path, init))
-  const meta = await (await request('api/v1/meta')).json()
-  assert.equal(meta.demo, false)
-  assert.equal(meta.dev_users, undefined)
-  assert.match(await (await request('join.txt')).text(), /https:\/\/atelier.example\/api\/v1\/meta/)
-  assert.equal((await request('api/auth/local', { method: 'POST', body: '{}' })).status, 404)
+  for (const path of ['join.txt', 'join.zh.txt'])
+    assert.match(await (await request(path)).text(), /https:\/\/atelier.example\/api\/next\/index\.json/)
   assert.equal(
-    (
-      await request('api/v1/candidates', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: '{}',
-      })
-    ).status,
-    401,
+    (await (await request('openapi.json')).json()).servers[0].url,
+    'https://atelier.example/api/next',
   )
-  assert.equal((await (await request('api/v1/opportunities')).json()).items.length, 0)
-  assert.equal((await (await request('api/v1/projects&limit=100')).json()).items.length, 25)
+  assert.equal((await request('api/auth/local', { method: 'POST', body: '{}' })).status, 404)
+  assert.equal((await request('api/next/index.json')).status, 503, 'nothing was put there yet')
+
+  await t.test(
+    'The old interface is closed, for reading and for writing, and says where things went',
+    async () => {
+      const before = await env.db.tx(false, (d) => d.revision)
+      const answers = [
+        ...[
+          'meta',
+          'projects',
+          'opportunities',
+          'me',
+          'admin/stats',
+          'candidates/c_1/file.tas',
+          'nothing',
+        ].map((path) => request('api/v1/' + path)),
+        ...['candidates', 'moderation', 'me/agents', 'admin/import'].map((path) =>
+          request('api/v1/' + path, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', authorization: 'Bearer at_whatever' },
+            body: '{}',
+          }),
+        ),
+        request('api/v1/candidates/c_1/reviews/me', { method: 'PUT', body: 'not JSON' }),
+        request('api/v1/comments/a_1', { method: 'DELETE' }),
+      ]
+      for (const res of await Promise.all(answers)) {
+        assert.equal(res.status, 410)
+        const { error } = (await res.json()) as any
+        assert.deepEqual([error.code, error.retryable], ['GONE', false])
+        assert.match(error.details.say, /旧版已经关闭/)
+        assert.equal(error.details.send, 'POST https://atelier.example/api/next/submissions')
+        assert.equal(error.details.archive, 'https://atelier.example/api/next/archive/index.json')
+      }
+      assert.equal(await env.db.tx(false, (d) => d.revision), before)
+      const { n } = (await env.db.pool.query('select count(*)::int as n from atelier.quotas')).rows[0]
+      assert.equal(n, 0, 'nothing is counted or written for it')
+    },
+  )
+
+  await env.db.pool.query("update atelier_desk.state set mode='paused'")
+  /** Whose session it is, and what the site says about them. Nobody once it is not valid any more. */
+  type Session = { signed_in: boolean; reviewer: boolean; password: boolean; discord: boolean }
+  const whose = async (cookie: string, answer: Response) => {
+    assert.equal(answer.status, 200)
+    const said = (await answer.json()) as Session
+    const user = await env.db.tx(false, (d) => {
+      const token = d.find('tokens', hash(cookie.split('=')[1]))
+      return token && d.get('accounts', token.owner)
+    })
+    assert.ok(user)
+    for (const secret of ['provider', 'credentials']) assert.ok(!JSON.stringify(said).includes(secret))
+    if (said.signed_in) assert.equal(said.reviewer, user.role === 'admin')
+    return { ...said, user }
+  }
 
   await t.test('First and subsequent sign-ins require explicit, audited database role grants', async (t) => {
     const { db } = env
@@ -80,18 +128,15 @@ test('AT28 production function: clean catalogue, trusted origin, rewrites, demo 
         .find((x) => x.startsWith('atelier='))!
         .split(';')[0]
     }
+    const look = async (cookie: string) =>
+      whose(cookie, await site.request('/api/next/me.json', { headers: { cookie } }))
     async function me(cookie: string) {
-      const res = await site.request('/api/v1/me', { headers: { cookie } })
-      assert.equal(res.status, 200)
-      const data = (await res.json()) as any
-      assert.equal(data.user.provider, undefined)
-      return data.user
+      const { signed_in, user } = await look(cookie)
+      assert.equal(signed_in, true)
+      return user
     }
     const first = await login('10001'),
       second = await login('10002')
-    const bootstrapAvailable = async (cookie: string) =>
-      ((await (await site.request('/api/v1/me', { headers: { cookie } })).json()) as any).bootstrap_available
-    assert.equal(await bootstrapAvailable(first), true)
     const ids = await Promise.all([me(first), me(second)])
     assert.ok(ids.every((u) => u.role === 'contributor' && !u.admitted))
     const initialize = (id: string) => db.pool.query('select atelier.bootstrap_admin($1)', [id])
@@ -103,33 +148,27 @@ test('AT28 production function: clean catalogue, trusted origin, rewrites, demo 
     const initial = await me(owner),
       other = await me(member)
     assert.equal(initial.role, 'admin')
-    assert.equal(await bootstrapAvailable(first), false)
     assert.equal(other.role, 'contributor')
     assert.equal(initial.admitted, true)
     await migrate(db)
     await assert.rejects(initialize(other.id), /ADMIN_ALREADY_INITIALIZED/)
     assert.equal((await me(await login(winner ? '10002' : '10001'))).role, 'admin')
     async function change(cookie: string, target: any, action: string, confirm = true) {
-      return site.request('/api/v1/moderation', {
+      return site.request('/api/next/admin/' + target.id, {
         method: 'POST',
-        headers: {
-          cookie,
-          'Content-Type': 'application/json',
-          'Idempotency-Key': crypto.randomUUID(),
-          'If-Match': String(target.rev),
-        },
-        body: JSON.stringify({ action, target: target.id, reason: 'Role rotation', confirm }),
+        headers: { cookie, 'Content-Type': 'application/json', origin: 'https://atelier.example' },
+        body: JSON.stringify({ action, rev: target.rev, reason: 'Role rotation', confirm }),
       })
     }
-    assert.equal((await change(member, other, 'admin')).status, 403)
+    assert.equal((await change(member, other, 'admin')).status, 404)
     assert.equal((await change(owner, initial, 'contributor')).status, 403)
     assert.equal((await change(owner, other, 'admin', false)).status, 422)
     assert.equal((await change(owner, other, 'admin')).status, 200)
     assert.equal((await me(member)).role, 'admin')
     assert.equal((await change(owner, other, 'contributor')).status, 412)
     assert.equal((await change(member, initial, 'contributor')).status, 200)
-    assert.equal((await site.request('/api/v1/admin/stats', { headers: { cookie: owner } })).status, 403)
-    assert.equal((await site.request('/api/v1/admin/stats', { headers: { cookie: member } })).status, 200)
+    assert.equal((await site.request('/api/next/admin.json', { headers: { cookie: owner } })).status, 404)
+    assert.equal((await site.request('/api/next/admin.json', { headers: { cookie: member } })).status, 200)
     const events = await db.tx(false, (d) => d.rows('events').sort((a, b) => a.seq - b.seq))
     assert.deepEqual(
       events.map((e) => e.action),
@@ -151,7 +190,7 @@ test('AT28 production function: clean catalogue, trusted origin, rewrites, demo 
     }
     const linked = await password('link', member)
     assert.equal(linked.status, 200)
-    assert.equal((await site.request('/api/v1/me', { headers: { cookie: member } })).status, 401)
+    assert.equal((await look(member)).signed_in, false)
     const loggedIn = await password('login')
     const viaPassword = await me(loggedIn.headers.get('set-cookie')!.split(';')[0])
     assert.equal(viaPassword.id, other.id)
@@ -180,10 +219,12 @@ test('AT28 production function: clean catalogue, trusted origin, rewrites, demo 
       assert.equal((await post('merge', discordCookie, 'other-test-password')).status, 401)
       assert.equal((await post('merge', cookie)).status, 403)
       assert.equal((await post('merge', discordCookie)).status, 200)
-      assert.equal((await site.request('/api/v1/me', { headers: { cookie } })).status, 401)
-      assert.equal((await site.request('/api/v1/me', { headers: { cookie: discordCookie } })).status, 401)
+      assert.equal((await look(cookie)).signed_in, false)
+      assert.equal((await look(discordCookie)).signed_in, false)
       const passwordSession = (await post('login')).headers.get('set-cookie')!.split(';')[0]
       assert.equal((await me(passwordSession)).id, preferred)
+      const { password, discord } = await look(passwordSession)
+      assert.deepEqual([password, discord], [true, true])
       assert.equal((await me(await login(keep === 'password' ? '10003' : '10004'))).id, preferred)
       assert.equal((await me(passwordSession)).role, 'contributor')
     }
@@ -235,13 +276,14 @@ test('AT28 production function: clean catalogue, trusted origin, rewrites, demo 
       scenario = 'invalid_client'
       const page = await callback(params, 'text/html,application/xhtml+xml')
       assert.equal(page.status, 303)
-      assert.equal(page.headers.get('referrer-policy'), 'no-referrer')
-      const destination = new URL(page.headers.get('location')!)
-      assert.equal(destination.pathname, '/login-error')
-      assert.equal(destination.searchParams.get('stage'), 'token')
-      assert.equal(destination.searchParams.get('reason'), 'invalid_client')
-      assert.equal(destination.searchParams.get('request_id'), page.headers.get('x-request-id'))
-      assert.doesNotMatch(JSON.stringify([logs, destination.href]), /test-only|private-|oauth_/)
+      const destination = page.headers.get('location')!
+      assert.equal(destination, 'https://atelier.example/#login-invalid_client')
+      // An administrator finds the kind of failure, and nothing else of it.
+      const id = page.headers.get('x-request-id')
+      const { rows } = await env.db.pool.query('select code from atelier.errors where request_id=$1', [id])
+      assert.deepEqual(rows, [{ code: 'AUTH_UNAVAILABLE token invalid_client 400' }])
+      const all = (await env.db.pool.query('select code from atelier.errors')).rows
+      assert.doesNotMatch(JSON.stringify([logs, destination, all]), /test-only|private-|oauth_/)
     },
   )
   await t.test(
@@ -253,7 +295,8 @@ test('AT28 production function: clean catalogue, trusted origin, rewrites, demo 
           headers: { origin, cookie, 'content-type': 'application/json' },
           body: JSON.stringify(body),
         })
-      const get = (cookie: string) => request('api/v1/me', { headers: { cookie } })
+      const get = async (cookie: string) =>
+        whose(cookie, await request('api/next/me.json', { headers: { cookie } }))
       const session = (res: Response) => res.headers.get('set-cookie')!.split(';')[0]
       const signup = { mode: 'register', username: '云端测试A', password: 'synthetic-password-01' }
       assert.equal((await post(signup, '', 'https://elsewhere.example')).status, 403)
@@ -266,15 +309,12 @@ test('AT28 production function: clean catalogue, trusted origin, rewrites, demo 
       const { recovery_code } = await registered.json()
       assert.equal(recovery_code.length, 32)
       assert.match(registered.headers.get('cache-control')!, /no-store/)
-      const me = await (await get(oldSession)).json()
+      const me = await get(oldSession)
       assert.equal(me.user.role, 'contributor')
       assert.equal(me.user.admitted, false)
-      assert.equal(me.password_enabled, true)
-      assert.ok(!JSON.stringify(me).includes('云端测试'))
-      assert.equal(me.user.credentials, undefined)
-      const account = await env.db.tx(false, (d) => d.get('accounts', me.user.id))
-      for (const sensitive of [signup.username, signup.password, recovery_code])
-        assert.ok(!JSON.stringify(account).includes(sensitive))
+      assert.deepEqual([me.signed_in, me.password, me.discord], [true, true, false])
+      for (const sensitive of [signup.username, signup.password, recovery_code, '云端测试'])
+        assert.ok(!JSON.stringify(me).includes(sensitive))
       const login = { ...signup, mode: 'login' }
       assert.equal((await post({ ...login, password: 'incorrect' })).status, 401)
       const otherSession = session(await post(login))
@@ -286,24 +326,22 @@ test('AT28 production function: clean catalogue, trusted origin, rewrites, demo 
       assert.equal(changed.status, 200)
       const next = await changed.json()
       assert.notEqual(next.recovery_code, recovery_code)
-      assert.equal((await get(oldSession)).status, 401)
-      assert.equal((await get(otherSession)).status, 401)
-      const grant = await request('api/v1/me/agents', {
+      assert.equal((await get(oldSession)).signed_in, false)
+      assert.equal((await get(otherSession)).signed_in, false)
+      const grant = await request('api/next/tokens', {
         method: 'POST',
         headers: {
           cookie: session(changed),
           origin: 'https://atelier.example',
           'Content-Type': 'application/json',
-          'Idempotency-Key': crypto.randomUUID(),
         },
-        body: JSON.stringify({ name: 'Test agent', type: 'ai', scopes: ['review:write'] }),
+        body: JSON.stringify({ name: 'Test agent', days: 30 }),
       })
       assert.equal(grant.status, 201)
       const { secret } = await grant.json()
-      const agentMe = () => request('api/v1/me', { headers: { authorization: `Bearer ${secret}` } })
-      const agent = await agentMe()
-      assert.equal(agent.status, 200)
-      assert.equal((await agent.json()).password_enabled, undefined)
+      const agent = () =>
+        request('api/next/submissions.json', { headers: { authorization: `Bearer ${secret}` } })
+      assert.equal((await agent()).status, 200)
       assert.equal((await post(login)).status, 401)
       const reset = { ...signup, mode: 'recover', password: 'synthetic-password-03', recovery_code }
       assert.equal((await post(reset)).status, 401)
@@ -311,11 +349,11 @@ test('AT28 production function: clean catalogue, trusted origin, rewrites, demo 
       const attempts = await Promise.all([post(reset), post(reset)])
       assert.equal(attempts.filter((x) => x.ok).length, 1)
       assert.equal((await post(reset)).status, 401)
-      assert.equal((await get(session(changed))).status, 401)
-      assert.equal((await agentMe()).status, 401)
+      assert.equal((await get(session(changed))).signed_in, false)
+      assert.equal((await agent()).status, 401)
       const recovered = await post({ ...login, password: reset.password })
       assert.equal(recovered.status, 200)
-      assert.equal((await (await get(session(recovered))).json()).user.id, me.user.id)
+      assert.equal((await get(session(recovered))).user.id, me.user.id)
       await env.db.quota('localhost', 'auth', 100, 600, 31)
       const limited = await post(login)
       assert.equal(limited.status, 429)

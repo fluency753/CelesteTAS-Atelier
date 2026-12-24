@@ -49,10 +49,10 @@ function dropped(look: (text: string, name: string) => void) {
   }
 }
 
-/* ---------- the trial: compares in this browser, sends nothing ---------- */
-function trial(lead: boolean): Html {
+/* ---------- while nothing is taken: compares in this browser, sends nothing ---------- */
+function shut(lead: boolean): Html {
   const head = `<h1>提交</h1>
-<p><b>试用期间还不收。</b>${lead ? '先看看一条线索要写什么，开放以后再填。' : '可以先拿自己的文件和官方版比一比，只在你的浏览器里比，不会发出去。'}</p>`
+<p><b>现在不收。</b>${lead ? '先看看一条线索要写什么，开放以后再填。' : '可以先拿自己的文件和官方版比一比，只在你的浏览器里比，不会发出去。'}</p>`
   if (lead)
     return {
       title: '提交线索',
@@ -64,7 +64,7 @@ function trial(lead: boolean): Html {
 <div class="g2"><div><label for="lg">还差多少 <small>可以不填</small></label><input id="lg"></div><div><label for="ln">可能省几 f <small>可以不填</small></label><input id="ln"></div></div>
 <label for="lt">试过什么 <small>可以不填，一行一条</small></label><textarea id="lt"></textarea>
 <label for="lw">你的名字 <small>会写在条目上</small></label><input id="lw">
-<p class="after"><button type="button">试用期间还不收</button></p></fieldset></form>`,
+<p class="after"><button type="button">现在不收</button></p></fieldset></form>`,
     }
   return {
     title: '提交',
@@ -146,7 +146,7 @@ function calm(form: HTMLElement) {
   }
 }
 
-export const submit = (lead: boolean) => (INDEX.desk ? sheet(lead) : trial(lead))
+export const submit = (lead: boolean) => (INDEX.desk ? sheet(lead) : shut(lead))
 /** The page to send something in. `old`: it was sent in before, and is put right. */
 export async function sheet(lead: boolean, old?: SentPage): Promise<Html> {
   const me = await whoami()
@@ -483,7 +483,7 @@ async function judge(
   return answer(true, `快 ${saved} 帧`, say + what, old, know)
 }
 
-/** What the comparison says during the trial, in the order a person would ask. */
+/** What the comparison says while nothing is taken, in the order a person would ask. */
 function verdict(
   id: string,
   text: string,
@@ -501,7 +501,7 @@ function verdict(
     : '按键和官方版一样，一间都没改。'
   const timing = timingOf(h)
   const diff = mine.length ? DIFF : ''
-  const good = '<p class="note"><b>试用期间还不收。</b>开放以后，再写一句怎么省的、留个名字，就能交。</p>'
+  const good = '<p class="note"><b>现在不收。</b>开放以后，再写一句怎么省的、留个名字，就能交。</p>'
   const base = k.current ? null : k.base
   if (base) {
     const gain = t && base.frames ? base.frames - t.frames : 0

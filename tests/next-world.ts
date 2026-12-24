@@ -1,4 +1,4 @@
-// A made-up official repository and a made-up folder of verified files, for the tests of /next.
+// A made-up official repository and a made-up folder of verified files, for the tests.
 // Rooms, keys and names are invented. Real changes are never used here: this repository is public.
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
