@@ -107,12 +107,13 @@ export const ROOMS: Record<string, [string, string[]][]> = Object.fromEntries(
   CHAPTERS.map((id) => [id, ['r-01', 'r-02', 'r-03'].map((r, i) => [r, filler(id + r, 10 + i * 10)])]),
 )
 const time = (n: number) => `FileTime: ${clock(n)}(${n})\n`
-/** One of each other kind: they read 3A, the golden one from a folder of its own, and the whole run is put
- *  together from all of them. One does not say how long it takes. */
+/** Some of each other kind: they read 3A, the golden one from a folder of its own, and the whole run is put
+ *  together from all of them. One does not say how long it takes, and one reads 2B. */
 export const OTHERS: Record<string, string> = {
   '0 - Prologue.tas': timed([['p-01', filler('p', 10)]]),
   '1SH1.tas': '#lvl_1\n  10,R\n',
   '3HC.tas': `Read,3A,lvl_r-01,lvl_r-03\n\n#lvl_h-01\n  40,R\n   1,R,J\n${time(300)}`,
+  '202/2BG.tas': `#Start\n  60\n\nRead,../2B,lvl_r-01,lvl_r-03\n${time(150)}`,
   '202/3AG.tas': `#Start\n  60\n\nRead,../3A,lvl_r-02\n${time(200)}`,
   '0 - Any%.tas': `${time(900)}Read,Load\nRead,0 - Prologue,Start\nRead,Load,0,City\nRead,3HC,Start,lvl_h-01
 Read,3A,lvl_r-03\nRead,5A,Start,Overworld\n  30\nRead,5A,lvl_z-01\nRead,202/3AG,Start,Return\n`,

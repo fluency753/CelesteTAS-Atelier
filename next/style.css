@@ -1385,30 +1385,13 @@ pre.code {
   }
 }
 
-/* Files of the other kinds: a strip each, in the colours of the chapters. */
-.files {
-  max-width: 940px;
+/* What was found of one sort, when it is a lot. */
+.found-in summary {
+  cursor: pointer;
+  padding-block: 4px;
 }
-.files .list + .list {
-  margin-top: 14px;
-}
-.files .row {
-  align-items: baseline;
-}
-.files .row > .n {
-  font-size: 23px;
-  font-weight: 700;
-  color: var(--tc);
-}
-.files .fr:empty {
-  visibility: hidden;
-}
-.files .a {
-  white-space: nowrap;
-}
-.files small {
-  font: 400 14px/1 var(--sans);
-  color: var(--sub);
+.found-in h2 {
+  display: inline-block;
 }
 .others {
   display: flex;
@@ -1444,34 +1427,6 @@ pre.code {
   font-size: 14px;
   color: var(--sub);
 }
-@media (min-width: 900px) {
-  .files :is(.lh, .row) {
-    grid-template-columns: 176px 200px 84px minmax(0, 1fr);
-  }
-  .files .lh span {
-    text-align: start;
-  }
-  .files .row .fr {
-    order: 0;
-  }
-}
-@media (max-width: 899px) {
-  /* The name and the time, and below them who made it faster and by how much. */
-  .files .row {
-    display: flex;
-    flex-wrap: wrap;
-  }
-  .files .row > .n {
-    flex: 1 1 40%;
-  }
-  .files .row > .sub {
-    flex: 1 1 60%;
-  }
-  .files .row .fr {
-    order: 1;
-  }
-}
-
 /* What came when: a line for each chapter, with its time before and after and the places it comes from. */
 .batch {
   padding: 14px 16px 16px;
@@ -1816,6 +1771,24 @@ fieldset:disabled :is(input, textarea) {
 .chs .side span {
   padding-inline: 10px;
 }
+/* Files of the other kinds. Those of a chapter are together. */
+.chs.files {
+  gap: 20px;
+}
+.files.long li {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.files.long .nm {
+  flex-wrap: wrap;
+  gap: 2px 7px;
+}
+.files.long .n.up {
+  margin-inline-start: 0;
+}
+.files small {
+  font: 400 14px/1 var(--sans);
+  color: var(--sub);
+}
 .ch {
   display: grid;
   gap: 1px;
@@ -1870,6 +1843,13 @@ fieldset:disabled :is(input, textarea) {
   .ch .st,
   .ch .nil {
     font-size: 15px;
+  }
+  .files .ch {
+    display: flex;
+    gap: 2px 16px;
+  }
+  .files .nm {
+    flex: 1;
   }
   .chs,
   .chs li {

@@ -60,7 +60,32 @@ export const SAY: Record<State, string> = {
   lead: '只有线索',
   none: '暂无线索',
 }
-export const state = (chapter: string) => STATE[INDEX.chapters[chapter].state]
+export const colourOf = (s: ChapterView['state']) => STATE[s]
+export const state = (chapter: string) => colourOf(INDEX.chapters[chapter].state)
+/** A tile of the first pages: how much faster it is, and how many there are of each. */
+export function tile(o: {
+  name: string
+  to: string
+  state: State
+  ahead: number
+  done: number
+  waiting: number
+  leads: number
+}) {
+  const up = o.ahead
+    ? `<span class="n up">-${o.ahead}f<span class="vh">，比官方版快 ${o.ahead} 帧</span></span>`
+    : ''
+  const some = [
+    o.done
+      ? `<span class="st verified"><span>做成 ${o.done}<span class="vh"> 处，实机验过</span></span></span>`
+      : '',
+    o.waiting ? `<span class="st unverified"><span>待实机 ${o.waiting}</span></span>` : '',
+    o.leads ? `<span class="st lead"><span>线索 ${o.leads}</span></span>` : '',
+  ].join('')
+  return `<a class="ch" data-s="${o.state}" ${o.to}><span class="nm"><span class="n">${o.name}</span>${up}</span>${some || (up ? '' : '<span class="nil">暂无线索</span>')}</a>`
+}
+export const key = (say: Record<State, string>) =>
+  `<p class="key">${(['fast', 'wait', 'lead', 'none'] as const).map((k) => `<span data-s="${k}">${say[k]}</span>`).join('')}</p>`
 export const room = (r: string) => `<span class="r">${esc(r)}</span>`
 export const roomList = (r: string[]) => r.map(room).join('、')
 export const few = (r: string[], n = 6) =>

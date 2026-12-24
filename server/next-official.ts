@@ -44,6 +44,8 @@ export type Now = {
   sig: string
   /** Room, fingerprint, and where it sits: file, first line after the label, number of lines. */
   rooms: [id: string, hash: string, file: string, line: number, length: number][]
+  /** Its labels that are not rooms, in small letters, and the room each is in. A whole run can stop at one. */
+  labels?: Record<string, number>
   /** For a whole run: the files it plays one after the other, and from where to where. */
   parts?: [path: string, from: string, to: string][]
 }
@@ -127,6 +129,13 @@ export function advance(before: Official | null, version: Commit, text: Text): O
       version.commit,
     ])
   const marks = fingerprints(found)
+  const labels: Record<string, number> = {}
+  found.forEach((r, n) => {
+    for (const [text, file] of r.at.map((i) => lines[i])) {
+      const name = /^#\s*([\w-]+)$/.exec(text.trim())?.[1].toLowerCase()
+      if (name && file === version.path) labels[name] ??= n
+    }
+  })
   const parts = text.lines.flatMap((l): [string, string, string][] => {
     const [name, from = '', to = ''] = readOf(l) ?? []
     const path = name && pathOf(name, version.path)
@@ -145,6 +154,7 @@ export function advance(before: Official | null, version: Commit, text: Text): O
       time: shown?.time ?? '',
       sig: signature(marks),
       rooms: found.map((r) => [r.id, r.h, r.file, r.line, r.raw.length]),
+      ...(Object.keys(labels).length > 0 && { labels }),
       ...(parts.length > 0 && { parts }),
     },
     steps,

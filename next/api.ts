@@ -194,6 +194,22 @@ export type FileHead = {
   url: string
   history: string
   json: string
+  /** What was found in the chapters and is of use here too. Not for the 25 chapters: index.json has theirs. */
+  ours?: {
+    state: ChapterView['state']
+    /** By how many frames it is faster than the official version with ours in it, */
+    faster_by: number
+    /** played from start to finish in the real game. */
+    run: (Timing & { date: Time }) | null
+    /** Ids of what was in it then. */
+    done: string[]
+    /** Done in the chapter, and the keys are the same here, but not played in this file yet. */
+    waiting: string[]
+    /** Done in the chapter, but the player dies when it is put in here as it is. */
+    stuck: string[]
+    /** Leads for rooms that have the same keys here. */
+    leads: string[]
+  }
 }
 export type FileList = { about: string; rev: number; files: FileHead[] }
 export type FilePage = FileHead & {

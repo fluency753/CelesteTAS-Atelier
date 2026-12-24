@@ -4,11 +4,21 @@
 import type { Pool } from 'pg'
 import type { FileHead, FilePage, FileStep, OfficialBatch } from '../next/api.js'
 import { BASELINES, baseline, type Baseline } from '../next/baselines.js'
-import { clock, roomOf } from '../next/core.js'
+import { clock, roomOf, type Fingerprint } from '../next/core.js'
+import type { Brief, Other } from './next-data.js'
 import { REPOSITORY, moment, type Now, type Step } from './next-official.js'
 import { there } from './next-view.js'
 
-type File = { b: Baseline; now: Omit<Now, 'rooms'>; steps: FileStep[]; updated: string }
+type File = {
+  b: Baseline
+  now: Omit<Now, 'rooms'>
+  steps: FileStep[]
+  updated: string
+  /** Room and fingerprint. */
+  rooms: Fingerprint[]
+  /** Where the last room begins: file and line. */
+  end: string
+}
 export type Files = Map<string, File>
 
 /** When the commits were made that a page tells the time of: those that changed how long a file takes, and its
@@ -28,17 +38,22 @@ export async function files(pool: Pool): Promise<Files> {
   const all = BASELINES.map((b) => b.id)
   const [at, { rows }] = await Promise.all([
     dates(pool, all),
-    pool.query<{ id: string; now: File['now']; steps: Step[] }>(
-      "select chapter as id,now-'rooms' as now,steps from atelier_next.official where chapter=any($1)",
+    pool.query<Pick<File, 'now' | 'rooms' | 'end'> & { id: string; steps: Step[] }>(
+      `select chapter as id,now-'rooms' as now,steps,
+         array(select jsonb_build_array(r->0,r->1) from jsonb_array_elements(now->'rooms') r) as rooms,
+         concat(now->'rooms'->-1->2,now->'rooms'->-1->3) as end
+       from atelier_next.official where chapter=any($1)`,
       [all],
     ),
   ])
   const found = new Map(
-    rows.map(({ id, now, steps }): [string, File] => [
+    rows.map(({ id, now, steps, rooms, end }): [string, File] => [
       id,
       {
         b: baseline(id)!,
         now,
+        rooms,
+        end,
         steps: steps.map(([, by, frames, change, commit]) => ({
           ...{ date: at(commit), by, frames, change },
           commit,
@@ -97,7 +112,63 @@ function traced(f: File, all: Files): FileStep[] {
   })
 }
 
-export function fileHead(origin: string, { b, now, steps, updated }: File): FileHead {
+/** The rooms a file plays, with their keys. A whole run plays those of other files. */
+function played(f: File, all: Files): Set<string> {
+  const keys = (list: Fingerprint[]) => list.map((r) => r.join('|'))
+  if (!f.now.parts) {
+    // The last room of a chapter goes on in many files, back to the map. What is ahead of that is the same.
+    const own = f.b.of === undefined ? undefined : all.get(f.b.of)
+    return new Set(keys([...f.rooms, ...(own && own.end === f.end ? own.rooms.slice(-1) : [])]))
+  }
+  return new Set(
+    f.now.parts.flatMap(([path, from, to]) => {
+      const part = all.get(BY_PATH.get(path)?.id ?? '')
+      if (!part) return []
+      if (part.now.parts) return [...played(part, all)]
+      const at = (label: string) => {
+        const room = /^lvl_(.+)$/i.exec(label)?.[1]
+        return part.rooms.findIndex(([r]) => r === room || r.startsWith(room + ' ('))
+      }
+      // At any other label it goes to the map, somewhere in a room. It does not play all of that one.
+      const half = (label: string) => part.now.labels?.[label.toLowerCase()] ?? -1
+      const [start, end] = [Math.max(at(from), half(from) + 1), Math.max(at(to), half(to))]
+      return keys(part.rooms.slice(start, end < 0 ? undefined : end))
+    }),
+  )
+}
+/** What was found in the chapters and is of use in a file of another kind too: every room it changes is played
+ *  there with the same keys. */
+export function ours(f: File, all: Files, entries: Brief[], own?: Other): NonNullable<FileHead['ours']> {
+  const rooms = played(f, all)
+  const fits = entries.filter((e) => e.before.every((r) => rooms.has(r.join('|'))))
+  const ready = fits.filter((e) => e.status !== 'lead')
+  const faster_by = Math.max(0, own?.run ? f.now.frames - own.run.frames : 0)
+  // Some of these change a room of which this file plays only a part. So its keys are not the same.
+  const done = faster_by ? entries.filter((e) => own!.with.includes(e.id)) : []
+  const stuck = ready.filter((e) => own?.not.includes(e.id))
+  const waiting = ready.filter((e) => !done.includes(e) && !stuck.includes(e))
+  const leads = fits.filter((e) => e.status === 'lead' && !e.done_by)
+  const state = faster_by
+    ? 'faster_than_official'
+    : waiting.length
+      ? 'changes_waiting'
+      : stuck.length || leads.length
+        ? 'leads_only'
+        : 'nothing_yet'
+  const ids = (list: Brief[]) => list.map((e) => e.id)
+  const { frames, at: date } = own?.run ?? { frames: 0, at: '' }
+  return {
+    ...{ state, faster_by },
+    run: faster_by ? { time: clock(frames), frames, date } : null,
+    ...{ done: ids(done), waiting: ids(waiting), stuck: ids(stuck), leads: ids(leads) },
+  }
+}
+
+export function fileHead(
+  origin: string,
+  { b, now, steps, updated }: File,
+  found?: FileHead['ours'],
+): FileHead {
   const last = steps.at(-1)
   return {
     id: b.id,
@@ -117,6 +188,7 @@ export function fileHead(origin: string, { b, now, steps, updated }: File): File
     commit: now.commit,
     ...there(b.path),
     json: `${origin}/api/next/official/${b.id.toLowerCase()}.json`,
+    ours: found,
   }
 }
 /** What the official repository did after a moment: a batch for each commit that changed how long a file takes,
@@ -166,8 +238,8 @@ export async function since(pool: Pool, all: Files, from: string): Promise<Offic
   }
   return [...out.values()].sort((x, y) => y.at.localeCompare(x.at))
 }
-export const filePage = (origin: string, f: File): FilePage => ({
-  ...fileHead(origin, f),
+export const filePage = (origin: string, f: File, found?: FileHead['ours']): FilePage => ({
+  ...fileHead(origin, f, found),
   steps: f.steps,
   ...(f.now.parts && { parts: partsOf(f) }),
   reads: f.now.reads.flatMap((path) => BY_PATH.get(path)?.id ?? []),

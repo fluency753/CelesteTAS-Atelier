@@ -98,6 +98,16 @@ export type Chapter = {
   /** Commands its official files use. */
   commands: string[]
 }
+/** How a file of another kind went in the real game with ours in it. Kept beside the chapters. */
+export type Other = {
+  id: string
+  /** Played from start to finish and faster than the official one: how long that took, and when, in UTC. */
+  run?: { frames: number; at: string }
+  /** The entries that were in it. */
+  with: string[]
+  /** Entries that were left out of it, because it did not work with them. */
+  not: string[]
+}
 /** What visitors are told about a sync. It is written down when it happens, because entries move on. */
 export type Log = Omit<Batch, 'at'>
 export type TrackInfo = {

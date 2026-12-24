@@ -40,6 +40,7 @@ import {
   here,
   how,
   isOpen,
+  key,
   marked,
   named,
   of,
@@ -54,6 +55,7 @@ import {
   moment,
   state,
   status,
+  tile,
   tone,
   when,
   zoned,
@@ -128,19 +130,10 @@ function home(): Html {
   const cell = (c: string) => {
     const es = of(c)
     const n = (s: Status) => es.filter((e) => e.status === s).length
-    const leads = es.filter(isOpen).length
-    const ahead = INDEX.chapters[c].faster_by
-    const up = ahead
-      ? `<span class="n up">-${ahead}f<span class="vh">，收录版比官方版快 ${ahead} 帧</span></span>`
-      : ''
-    const some = [
-      n('verified')
-        ? `<span class="st verified"><span>做成 ${n('verified')}<span class="vh"> 处，实机验过</span></span></span>`
-        : '',
-      n('unverified') ? `<span class="st unverified"><span>待实机 ${n('unverified')}</span></span>` : '',
-      leads ? `<span class="st lead"><span>线索 ${leads}</span></span>` : '',
-    ].join('')
-    return `<a class="ch" data-s="${state(c)}" href="#c-${c.toLowerCase()}"><span class="nm"><span class="n">${c}</span>${up}</span>${some || '<span class="nil">暂无线索</span>'}</a>`
+    return tile({
+      ...{ name: c, to: `href="#c-${c.toLowerCase()}"`, state: state(c), ahead: INDEX.chapters[c].faster_by },
+      ...{ done: n('verified'), waiting: n('unverified'), leads: es.filter(isOpen).length },
+    })
   }
   const row = (n: string) =>
     `<li>${CHAPTERS.filter((c) => c[0] === n)
@@ -152,7 +145,7 @@ function home(): Html {
     head: `<h1>《蔚蓝》TAS 优化点</h1>
 <p>这里记的是探索时发现的、还能省帧的地方：有的已经做成，有的只差一点。人和 AI 都可以查，拿去整合。官方版在 ${ext(REPOSITORY, 'CelesteTAS 官方仓库')}。</p>`,
     html: `${moved}${kinds('side')}
-<p class="key">${(['fast', 'wait', 'lead', 'none'] as const).map((k) => `<span data-s="${k}">${SAY[k]}</span>`).join('')}</p>
+${key(SAY)}
 <ol class="chs"><li class="side" aria-hidden="true"><span>A 面</span><span>B 面</span><span>C 面</span></li>${[...'123456789'].map(row).join('')}</ol>
 <p class="found">不分章看：<a href="#all">全部 ${all().length} 处</a>，<a href="#all-lead">只看线索 ${leads} 条</a></p>`,
   }
@@ -504,7 +497,8 @@ function where(): Where {
     return { page: 'chapter', nav: 'home', make: () => chapter(id, tab(m![2]), whole.has('#' + h)) }
   if (isKind(h)) return { page: 'kind', nav: 'home', make: () => ofKind(h) }
   const b = baseline(/^c-([a-z0-9-]+)$/.exec(h)?.[1] ?? '')
-  if (b && b.kind !== 'side') return { page: 'file', nav: 'home', make: () => file(b, whole.has('#' + h)) }
+  if (b && b.kind !== 'side')
+    return { page: 'file', nav: 'home', make: () => file(b, whole.has('#' + h), list) }
   const [entry, pair = ''] = h.split('-vs-')
   const e = byId(entry)
   if (e) {

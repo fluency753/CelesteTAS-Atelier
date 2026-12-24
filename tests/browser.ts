@@ -3,7 +3,7 @@
 // BROWSER=firefox or webkit takes another browser, if it is installed for Playwright.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { chromium, firefox, webkit, type Page } from 'playwright'
+import { chromium, firefox, webkit, type Locator, type Page } from 'playwright'
 import { local } from '../scripts/local.js'
 import { unzip } from '../scripts/zip.js'
 import type { Archive, ArchivePart } from '../next/api.js'
@@ -174,17 +174,32 @@ try {
     await p.getByRole('heading', { name: '金草莓', exact: true }).waitFor()
     eq(p.url(), origin + '/#golden')
     // Short names in the list, and what they mean only when somebody points at them.
-    const golden = p.locator('.files a')
-    eq(await golden.locator('.n').first().innerText(), '3AG')
-    eq([await golden.count(), await golden.getAttribute('title')], [1, '3A 金草莓'])
-    assert.doesNotMatch(await p.locator('.files').innerText(), /3A 金草莓/)
+    const [two, three] = [0, 1].map((n) => p.locator('.files a').nth(n))
+    eq(await p.locator('.files a').count(), 2)
+    eq([await two.getAttribute('title'), await three.getAttribute('title')], ['2B 金草莓', '3A 金草莓'])
+    assert.doesNotMatch(await p.locator('.files').innerText(), /金草莓|\d:\d\d|20\d\d/)
+    // The same tiles as for the chapters: what was found, and how much faster it is in the real game.
+    const words = async (tile: Locator) => (await tile.innerText()).replace(/\s+/g, '')
+    eq([await words(two), await words(three)], ['2BG-3f，比官方版快3帧做成2处，实机验过', '3AG线索1'])
+    const colour = (e: Locator) => e.evaluate((x) => getComputedStyle(x).backgroundColor)
+    eq([await colour(two), await colour(three)], ['rgb(255, 215, 102)', 'rgb(228, 216, 252)'])
+    // Each chapter begins on a line of its own, a little apart from the one before.
+    const [up, down] = [(await two.boundingBox())!, (await three.boundingBox())!]
+    eq(up.x, down.x)
+    assert.ok(down.y - up.y - up.height >= 16)
     await fits(p, 'the golden ones')
-    // It has a colour, and leads to its page wherever it is clicked.
-    eq(await golden.evaluate((e) => getComputedStyle(e).backgroundColor), 'rgb(207, 238, 216)')
-    const strip = (await golden.boundingBox())!
-    await golden.click({ position: { x: strip.width - 4, y: strip.height - 6 } })
+    await two.click()
     await p.locator('main[data-page=file]').waitFor()
+    assert.match(await p.locator('.hero').innerText(), /2B 金草莓[^]*0:02\.499[^]*0:02\.550[^]*-3f/)
+    eq(await p.locator('main h2').first().innerText(), '做成 2 处')
+    eq(await p.locator('main .list a').count(), 2)
+    await fits(p, 'one that was played')
+    await p.locator('.crumb a').click()
+    // It leads to its page wherever it is clicked.
+    await three.click({ position: { x: down.width - 4, y: down.height - 6 } })
+    await p.locator('main[data-page=file][aria-busy=false]').waitFor()
     eq([p.url(), await h1(p)], [origin + '/#c-3ag', '3AG'])
+    eq(await p.locator('main h2').first().innerText(), '线索 1 条')
     assert.match(await p.locator('.hero').innerText(), /3A 金草莓[^]*0:03\.400/)
     assert.match(await p.locator('.note').innerText(), /直接用 3A 的按键/)
     eq(await p.locator('.others a').allInnerTexts(), ['3A', '3SH', '3HC', '3SHC', '3SHCG'])
@@ -194,7 +209,7 @@ try {
 
     await p.getByRole('link', { name: '整局' }).click()
     await p.getByRole('heading', { name: '整局', exact: true }).waitFor()
-    eq(await p.locator('.files a > .n').allInnerTexts(), ['Any%', 'Prologue'])
+    eq(await p.locator('.files .nm > .n').allInnerTexts(), ['Any%', 'Prologue'])
     await p.getByRole('link', { name: 'Any%' }).click()
     await p.locator('.pieces').waitFor()
     eq(
@@ -211,7 +226,7 @@ try {
     await p.locator('main[data-page=file]').waitFor()
     assert.match(await p.locator('.note').innerText(), /官方文件里没写计时/)
     // One that got slower says so in red.
-    for (const page of ['collect', 'c-3hc', 'updates']) {
+    for (const page of ['c-3hc', 'updates']) {
       await go(p, '/#' + page)
       const slower = p.locator('.fr', { hasText: '+2f' }).first()
       eq(await slower.evaluate((e) => getComputedStyle(e).color), 'rgb(217, 33, 28)', page)

@@ -2,7 +2,15 @@
 import type { Pool } from 'pg'
 import type { Spot } from '../next/api.js'
 import { BASELINES } from '../next/baselines.js'
-import { visitor, type Brief, type Chapter, type Detail, type Entry, type Log } from '../server/next-data.js'
+import {
+  visitor,
+  type Brief,
+  type Chapter,
+  type Detail,
+  type Entry,
+  type Log,
+  type Other,
+} from '../server/next-data.js'
 import { CHAPTERS, checkOfficial, saveOfficial, type Fetch, type Official } from '../server/next-official.js'
 import { Refused, type Rows } from './next-build.js'
 import { known } from './next-copy.js'
@@ -151,11 +159,15 @@ export function plan(rows: Rows, have: Stored, seeds: string[]) {
       have.entries,
       (a, b) => same(entry(a), entry(b)),
     ),
-    chapters: compare(
-      by(rows.chapters, (c) => c.id),
-      have.chapters,
-      same,
-    ),
+    // What is not in the list any more stays: it is what was played last.
+    chapters: {
+      ...compare(
+        by<Chapter | Other>([...rows.chapters, ...rows.others], (c) => c.id),
+        have.chapters,
+        same,
+      ),
+      gone: [],
+    },
     files: compare(
       by(rows.files, (f) => f.sha),
       have.files,
@@ -256,8 +268,11 @@ export function describe(p: Plan, rows: Rows, have: Stored, remove = false) {
   }
   const chapter = new Map(rows.chapters.map((c) => [c.id, c]))
   const time = (c: Chapter) => (c.ours[0] ? `收录版 ${c.ours[0].time}（${c.ours[0].frames}）` : '没有收录版')
-  out.push(`各章：新增 ${p.chapters.add.length}，改 ${p.chapters.change.length}`)
-  for (const id of p.chapters.change) {
+  const [added, changed] = [p.chapters.add, p.chapters.change].map((ids) =>
+    ids.filter((id) => chapter.has(id)),
+  )
+  out.push(`各章：新增 ${added.length}，改 ${changed.length}`)
+  for (const id of changed) {
     const [was, is] = [have.chapters.get(id)!, chapter.get(id)!]
     const same = time(was) === time(is)
     out.push(`  ~ ${id}：${same ? `${time(is)}，改了${differ(was, is)}` : `${time(was)} -> ${time(is)}`}`)
@@ -273,6 +288,11 @@ export function describe(p: Plan, rows: Rows, have: Stored, remove = false) {
   count('.tas 文件', p.files, '份')
   count('路线', p.tracks, '份')
   count('房间图', p.maps, '间')
+  const [first, again] = [p.chapters.add, p.chapters.change].map((ids) =>
+    ids.filter((id) => !chapter.has(id)),
+  )
+  if (first.length || again.length)
+    out.push(`别的种类的实机结果：新增 ${first.length} 份，改 ${again.length} 份`)
   if (p.official.length) out.push(`官方历史：放进 ${p.official.length} 份稿子的，以后由网站自己更新`)
   return out
 }
@@ -305,7 +325,7 @@ export async function write(db: Pool, p: Plan, rows: Rows, have: Stored, seeds: 
          on conflict(id) do update set chapter=excluded.chapter,status=excluded.status,brief=excluded.brief,d=excluded.d`,
         [e.id, e.chapter, e.status, JSON.stringify(brief(e)), JSON.stringify(detail(e))],
       )
-    for (const c of want(rows.chapters, (c) => c.id, p.chapters))
+    for (const c of want<Chapter | Other>([...rows.chapters, ...rows.others], (c) => c.id, p.chapters))
       await sql.query(
         'insert into atelier_next.chapters(id,d) values ($1,$2) on conflict(id) do update set d=excluded.d',
         [c.id, JSON.stringify(c)],

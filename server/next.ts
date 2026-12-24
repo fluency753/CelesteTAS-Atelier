@@ -20,7 +20,7 @@ import { check } from './core.js'
 import { accountRoutes } from './next-account.js'
 import { archiveRoutes } from './next-archive.js'
 import { deskRoutes } from './next-desk.js'
-import { dates, fileHead, filePage, files, since, type Files } from './next-files.js'
+import { dates, fileHead, filePage, files, ours, since, type Files } from './next-files.js'
 import {
   CHAPTERS,
   checkOfficial,
@@ -33,7 +33,7 @@ import {
   type Fetch,
   type Official,
 } from './next-official.js'
-import { visitor, type Brief, type Chapter, type Detail, type Log } from './next-data.js'
+import { visitor, type Brief, type Chapter, type Detail, type Log, type Other } from './next-data.js'
 import {
   GITHUB,
   chapterView,
@@ -67,7 +67,11 @@ const ABOUT_FILES =
   'kind：side 单章，dashless 无冲，collect 收集，golden 金草莓，full 整局，other 序章和尾声。' +
   'time 是 null 的，官方文件里没写计时。timing 不同的两份不能互相比。trip 是分几趟才拿得全的，这一份是第几趟。' +
   '整局的计时由程序重写，提交里没有人名：through 和 by 是照它用到的各章稿子推出来的，加起来对得上才写。' +
-  '每一份的 json 里有计时的每一次变化，整局的 parts 是它依次用了哪几份、从哪一间到哪一间。'
+  '每一份的 json 里有计时的每一次变化，整局的 parts 是它依次用了哪几份、从哪一间到哪一间。' +
+  'ours 是单章里找到、这一份也用得上的，写的是 index.json 里的编号，单章自己没有这一栏：' +
+  'run 是换上我们的以后，整份在真实游戏里从头放到尾的计时，faster_by 是它比官方版快几帧，done 是放的时候在里面的；' +
+  'waiting 是单章里做成了、这一份里按键一样、还没整份放过的；stuck 是单章里做成了、直接换进这一份走不通的；leads 是线索。' +
+  '各处的帧数加起来不等于整份快几帧，没有 run 的别自己加。'
 const ABOUT_DESK =
   '有 sender 的条目是访客交的，审核员看过才放进来：sender 是交的人的账号名，how 和 by 是他自己写的。' +
   '还没过实机的是 unverified。没并进收录版的不算进 chapters 里的 fastest。'
@@ -75,7 +79,13 @@ const ABOUT_DESK =
 const DETAIL = '{detail,flag,alone_note,checked_with,blocks,places,starts,download,tried,sure}'
 
 type State = { rev: number; checked: Date | null; head: string | null; mode: Mode }
-type Rows = { entries: Brief[]; chapters: Map<string, Chapter>; today: Map<string, Today>; at: Times }
+type Rows = {
+  entries: Brief[]
+  chapters: Map<string, Chapter>
+  others: Map<string, Other>
+  today: Map<string, Today>
+  at: Times
+}
 type Listed = { id: string; entry: Brief & Detail; sender: string; played: boolean; listed: Date }
 
 export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fetch, tryOut?: string[]) {
@@ -109,7 +119,7 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
   async function load(mode: Mode): Promise<Rows> {
     const [entries, chapters, official, commit, uploads, sent] = await Promise.all([
       rows<{ brief: Brief }>('select brief from atelier_next.entries'),
-      rows<{ d: Chapter }>('select d from atelier_next.chapters'),
+      rows<{ d: Chapter | Other }>('select d from atelier_next.chapters'),
       rows<{ chapter: string; now: Omit<Today, 'last'>; last: Today['last'] }>(
         'select chapter,now,steps->-1 as last from atelier_next.official where chapter=any($1)',
         [CHAPTERS],
@@ -133,7 +143,8 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
     ])
     return {
       entries: [...entries.map((r) => r.brief), ...sent.map(visitor)].sort((a, b) => order(a) - order(b)),
-      chapters: new Map(chapters.map((r) => [r.d.id, r.d])),
+      chapters: new Map(chapters.flatMap(({ d }) => ('ours' in d ? [[d.id, d]] : []))),
+      others: new Map(chapters.flatMap(({ d }) => ('ours' in d ? [] : [[d.id, d]]))),
       today: new Map(official.map((r) => [r.chapter, { ...r.now, last: r.last }])),
       at: {
         commit,
@@ -181,7 +192,13 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
       mine.files.catch(() => (mine.files = undefined))
       return mine.files
     }
-    return { ...all, rev, checked, head, mode, history, view, official }
+    /** What is said about one of them, and what was found here that is in it too. */
+    const found = async (id: string) => {
+      const files = await official()
+      const f = files.get(id)!
+      return f.b.kind === 'side' ? undefined : ours(f, files, all.entries, all.others.get(id))
+    }
+    return { ...all, rev, checked, head, mode, history, view, official, found }
   }
   const tracksOf = async (chapter: string): Promise<Track[]> =>
     (
@@ -271,7 +288,8 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
   /** The files of the official repository, of every kind. */
   app.get('/api/next/official.json', async (c) => {
     const s = await site()
-    const all = [...(await s.official()).values()].map((f) => fileHead(origin, f))
+    const files = [...(await s.official()).values()]
+    const all = await Promise.all(files.map(async (f) => fileHead(origin, f, await s.found(f.b.id))))
     keep(c, s)
     return c.json({ about: ABOUT_FILES, rev: s.rev, files: all } satisfies FileList)
   })
@@ -281,7 +299,7 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
     const found = id && (await s.official()).get(id)
     check(found, 'NOT_FOUND', 404)
     keep(c, s)
-    return c.json(filePage(origin, found) satisfies FilePage)
+    return c.json(filePage(origin, found, await s.found(id)) satisfies FilePage)
   })
   /** For comparing a file: every version it could have been made from, and what is already here. */
   app.get('/api/next/history/:chapter', async (c) => {

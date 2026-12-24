@@ -1,6 +1,6 @@
 // A made-up site for the tests in a browser: accounts and changes of the old site, two changes and a lead
 // of the new one, the switch open, and the archive. Nothing in it is real.
-import { mkdtempSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { clock, split } from '../next/core.js'
@@ -9,7 +9,7 @@ import { build, type Extra } from '../scripts/next-build.js'
 import { load, missing, plan, write } from '../scripts/next-sync.js'
 import { seed } from '../scripts/fixtures.js'
 import type { DB } from '../server/store.js'
-import { EXTRA, ROOMS, at, change, folder, world, type Mine } from './next-world.js'
+import { EXTRA, OTHERS, ROOMS, at, change, folder, world, type Mine } from './next-world.js'
 
 /** The same keys, some frames shorter. */
 const shorter = (line: string, by = 1) => `${parseInt(line) - by},${line.split(/,(.*)/)[1]}`
@@ -40,6 +40,21 @@ export async function fill(db: DB) {
   const dir = mkdtempSync(join(tmpdir(), 'atelier-site-'))
   const words = ['-3f 2B 0:01.000(1) -> 0:01.000(1)', '-1f [r-01]: 早 1 帧起跳', '-2f [r-02]: 少等 2 帧']
   await folder(dir, repo, [mine], words, ['2B'])
+  // The golden run of 2B, played with ours in it.
+  const played = { '2B.tas': mine.text, '2BG.tas': OTHERS['202/2BG.tas'] }
+  const before = { ...played, '2B.tas': official('2B') }
+  for (const [name, files] of Object.entries({ before, played })) {
+    mkdirSync(join(dir, name))
+    for (const [file, text] of Object.entries(files)) writeFileSync(join(dir, name, file), text)
+  }
+  const runs = {
+    放完: at(4),
+    官方稿: 'before',
+    我们的稿: 'played',
+    稿子: [{ 稿: '2BG.tas', 官方: 150, 我们: 147 }],
+  }
+  extra.whole = join(dir, 'whole.json')
+  writeFileSync(extra.whole, JSON.stringify(runs))
   const seeds = await repo.record()
   const have = await load(db.pool)
   const rows = await build(dir, extra, seeds.chapters, { entries: [], tracks: new Map() }, repo.textAt)

@@ -1,0 +1,104 @@
+// Files of other kinds, played in the real game from start to finish with our chapters in them. Whoever plays
+// them leaves whole.json and the files. Which of our changes were in each is seen by looking at its rooms.
+import { existsSync, readFileSync } from 'node:fs'
+import { basename, dirname, resolve } from 'node:path'
+import { BASELINES } from '../next/baselines.js'
+import { flat, rooms, type Room } from '../next/core.js'
+import type { Block, Entry, Other } from '../server/next-data.js'
+import { gather } from '../server/next-official.js'
+
+type Whole = {
+  /** When the last one was played, in UTC. */
+  放完: string
+  /** Two folders: the official files, and those that were played, with our chapters among them. In both of them
+   *  everything lies side by side, also what has a folder of its own in the official repository. */
+  官方稿: string
+  我们的稿: string
+  /** Frames, as the game says. A file that was not played, or not to its end, is not here. */
+  稿子: { 稿: string; 官方: number; 我们: number }[]
+}
+/** A room, and the files that its lines are from. */
+type Played = Room & { files: string[] }
+/** The rooms of a file by their label. One that is played twice is there twice. */
+type Book = Map<string, Played[]>
+const label = (room: string) => room.split('#')[0]
+/** How often these lines come one after the other in any of the rooms. */
+function count(list: Room[], lines: string[]) {
+  const want = lines.map((l) => l.trim())
+  return list.flatMap((r) => r.raw.filter((_, i) => want.every((l, k) => r.raw[i + k] === l))).length
+}
+
+/** Every file in a folder, opened with all that it reads. */
+function shelf(folder: string) {
+  if (!existsSync(folder)) throw Error(`没有 ${folder} 这个文件夹`)
+  const text = async (path: string) => {
+    const file = resolve(folder, basename(path))
+    return existsSync(file) ? readFileSync(file, 'utf8') : null
+  }
+  const known = new Map<string, Promise<Book>>()
+  const read = async (name: string) => {
+    const all = await gather(name, text)
+    const lines = all ? flat(all.lines, all.reads, name) : []
+    const book: Book = new Map()
+    for (const r of rooms(lines)) {
+      const files = [...new Set(r.at.map((i) => basename(lines[i][1])))]
+      book.set(label(r.id), [...(book.get(label(r.id)) ?? []), { ...r, files }])
+    }
+    return book
+  }
+  return (name: string) => {
+    const found = known.get(name) ?? read(name)
+    known.set(name, found)
+    return found
+  }
+}
+
+export async function wholeRuns(file: string, entries: Entry[]): Promise<Other[]> {
+  const list = JSON.parse(readFileSync(file, 'utf8')) as Whole
+  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(list.放完))
+    throw Error('“放完”要写成 2030-01-04T12:00:00Z 这样')
+  const names = new Set(BASELINES.map((b) => basename(b.path)))
+  for (const { 稿 } of list.稿子) if (!names.has(稿)) throw Error(`官方仓库里没有 ${稿}`)
+  const [official, played] = [list.官方稿, list.我们的稿].map((f) => shelf(resolve(dirname(file), f)))
+  const done = entries.filter((e) => e.status !== 'lead' && e.blocks?.length)
+  const out: Other[] = []
+  for (const b of BASELINES.filter((b) => b.kind !== 'side')) {
+    const name = basename(b.path)
+    const [before, after] = await Promise.all([official(name), played(name)])
+    const found = { with: [] as string[], not: [] as string[] }
+    for (const e of done) {
+      const home = e.chapter + '.tas'
+      const [was, own] = await Promise.all([official(home), played(home)])
+      const spots = [...new Set(e.blocks!.map((k) => k.room))].map((room) => {
+        const at = (book: Book) => book.get(label(room)) ?? []
+        const blocks = e.blocks!.filter((k) => k.room === room)
+        /** Whether what it changes is different there from what it is here. */
+        const changed = (here: Room[], there: Room[], { old, new: own }: Block) =>
+          old.length ? count(there, old) < count(here, old) : count(there, own) > count(here, own)
+        const [old, ours] = [was, own].map((c) => at(c).filter((r) => r.id === room))
+        // Our own file of the chapter did not have it then, or had only others in the same room.
+        if (!blocks.some((k) => changed(old, ours, k))) return 'newer'
+        if (at(after).some((r) => r.h === ours[0]?.h)) return 'in'
+        if (at(after).some((r) => r.h === old[0]?.h))
+          // A copy of the room in some other file is not touched by ours. Nobody has tried it there.
+          return at(before).some((r) => r.h === old[0].h && basename(r.file) === home) ? 'left out' : 'copy'
+        // It plays only a part of the room, or a room of another chapter that is called the same.
+        const there = blocks.some((k) => {
+          const parts = at(before).filter((r) => r.files.includes(basename(k.file)))
+          return count(parts, k.old) > 0 && changed(at(before), at(after), k)
+        })
+        return there ? 'in' : 'other'
+      })
+      if (spots.includes('left out')) found.not.push(e.id)
+      else if (spots.includes('in')) found.with.push(e.id)
+    }
+    const run = list.稿子.find((x) => x.稿 === name && x.我们 > 0 && x.我们 < x.官方)
+    // Also those of which there is nothing to say: something may have been said before.
+    out.push({
+      id: b.id,
+      ...(run && { run: { frames: run.我们, at: list.放完 } }),
+      ...{ with: run ? found.with : [], not: found.not },
+    })
+  }
+  return out
+}

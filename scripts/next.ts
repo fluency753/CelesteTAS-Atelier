@@ -25,7 +25,8 @@
 //
 // sync, restore and those after it go to the database on this computer unless --online is given, and
 // change it only with --write.
-// --extra <folder> is where extra.json and official.json are (.local/next by default).
+// --extra <folder> is where extra.json and official.json are (.local/next by default), and whole.json when
+// it is not in the folder that sync is given.
 // --remove also deletes what is no longer in the list.
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -132,6 +133,7 @@ async function sync() {
   if (!folder) throw new Refused('要写明清单在哪个文件夹')
   const extra = JSON.parse(readFileSync(join(extraAt, 'extra.json'), 'utf8')) as Extra
   extra.kept = extra.kept.map((k) => ({ ...k, file: join(extraAt, k.file) }))
+  extra.whole = [folder, extraAt].map((at) => resolve(at, 'whole.json')).find((file) => existsSync(file))
   const seeds = JSON.parse(readFileSync(join(extraAt, 'official.json'), 'utf8')) as Seeds
   const { db, where, took, close } = await database()
   try {

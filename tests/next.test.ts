@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type {
@@ -26,7 +26,7 @@ import { seed, users } from '../scripts/fixtures.js'
 import { local, migrate } from '../scripts/local.js'
 import { hash } from '../server/core.js'
 import { makeApp } from '../server/http.js'
-import { CHAPTERS, checkOfficial } from '../server/next-official.js'
+import { CHAPTERS, checkOfficial, type Now } from '../server/next-official.js'
 import { pool } from '../server/store.js'
 import { EXTRA, ROOMS, at, change, folder, timed, world, type Mine } from './next-world.js'
 
@@ -449,6 +449,92 @@ test('the new site: sync, pages and the official repository', async (t) => {
     const text = await get<TextPage>(`text/5a/${ours.text}.json`)
     eq(frames(flat(text.lines, text.reads)).length, frames(flat(split(mine[1].text))).length)
   })
+  await t.test('what was found in the chapters is of use in those that play the same rooms', async () => {
+    const all = async () =>
+      new Map((await get<FileList>('official.json')).files.map((f) => [f.id, f.ours] as const))
+    const nothing = { faster_by: 0, run: null, done: [], waiting: [], stuck: [], leads: [] }
+    const waiting = ['2b-r-01', '2b-r-02']
+    let ours = await all()
+    eq([ours.get('2B'), ours.get('1SH1')], [undefined, { state: 'nothing_yet', ...nothing }])
+    eq(ours.get('2BG'), { state: 'changes_waiting', ...nothing, waiting })
+    eq(ours.get('5S'), { state: 'changes_waiting', ...nothing, waiting: ['5a-s-01'] })
+    eq(ours.get('3AG'), { state: 'leads_only', ...nothing, leads: ['3a-r-02-lead'] })
+    // A whole run plays what its files play.
+    eq(ours.get('any'), {
+      ...{ state: 'changes_waiting', ...nothing },
+      ...{ waiting: ['5a-s-01'], leads: ['3a-r-02-lead'] },
+    })
+
+    // Somebody plays it from start to finish in the real game, and leaves out what did not work.
+    const played = mkdtempSync(join(tmpdir(), 'atelier-played-'))
+    const golden = repo.at(repo.head, '202/2BG.tas')!
+    const list = {
+      放完: at(4),
+      官方稿: 'before',
+      我们的稿: 'played',
+      稿子: [{ 稿: '2BG.tas', 官方: 150, 我们: 148 }],
+    }
+    const files = {
+      'whole.json': JSON.stringify(list),
+      'before/2B.tas': two,
+      'before/2BG.tas': golden,
+      'played/2B.tas': change(two, [inA, inB, inC], 4),
+      'played/2B_up.tas': two,
+      'played/2BG.tas': golden.replace(
+        'Read,../2B,lvl_r-01,lvl_r-03',
+        'Read,2B_up,lvl_r-01,lvl_r-02\nRead,2B,lvl_r-02,lvl_r-03',
+      ),
+    }
+    for (const folder of ['before', 'played']) mkdirSync(join(played, folder))
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(played, name), text)
+    const next = await sync({ whole: join(played, 'whole.json') })
+    eq([next.n, next.lines.at(-1)], [78, '别的种类的实机结果：新增 78 份，改 0 份'])
+    await next.go()
+    eq((await sync({ whole: join(played, 'whole.json') })).n, 0)
+    const run = { time: '0:02.516', frames: 148, date: at(4) }
+    const best = { faster_by: 2, run, done: ['2b-r-02'], stuck: ['2b-r-01'] }
+    ours = await all()
+    eq(ours.get('2BG'), { state: 'faster_than_official', ...nothing, ...best })
+    eq((await get<FilePage>('official/2bg.json')).ours, ours.get('2BG'))
+    eq((await get<Index>('index.json')).chapters['2B'].faster_by, 4, 'nothing else changed')
+
+    // It stays when the list says nothing about it, or cannot be read. New changes do not wait for that.
+    eq((await sync()).n, 0)
+    writeFileSync(join(played, 'whole.json'), JSON.stringify({ ...list, 官方稿: 'gone' }))
+    eq((await sync({ whole: join(played, 'whole.json') })).n, 0)
+
+    // The official version has caught up. Ours can still be put into that one.
+    const official = (frames: number) =>
+      db.query("update atelier_next.official set now=now||$1 where chapter='2BG'", [{ frames }])
+    await official(148)
+    await db.query('update atelier_next.state set rev=rev+1')
+    eq((await all()).get('2BG'), {
+      ...{ state: 'changes_waiting', ...nothing },
+      ...{ waiting: ['2b-r-02'], stuck: ['2b-r-01'] },
+    })
+    await official(150)
+
+    // A run that leaves a file in the middle of a room does not play all of that room, nor what comes after.
+    const now = async (id: string) =>
+      (await db.query('select now from atelier_next.official where chapter=$1', [id])).rows[0].now as Now
+    eq((await now('5S')).labels, { end: 1 })
+    const [run5, five5] = [await now('any'), await now('5A')]
+    const put = (id: string, more: object) =>
+      db.query('update atelier_next.official set now=now||$2 where chapter=$1', [id, more])
+    await put('any', { parts: [['5A.tas', 'Start', 'Exit']] })
+    const room = five5.rooms.findIndex(([r]) => r === 's-01')
+    for (const [exit, plays] of [
+      [room, false],
+      [room + 1, true],
+    ] as const) {
+      await put('5A', { labels: { start: 0, exit } })
+      await db.query('update atelier_next.state set rev=rev+1')
+      eq((await all()).get('any')!.waiting, plays ? ['5a-s-01'] : [])
+    }
+    await put('any', { parts: run5.parts })
+    await db.query("update atelier_next.official set now=$1 where chapter='5A'", [five5])
+    await db.query('update atelier_next.state set rev=rev+1')
+  })
   await t.test('official files are fetched only for commits in the history', async () => {
     repo.asked.length = 0
     eq((await call(`text/2b/${'0'.repeat(40)}.json`)).status, 404)
@@ -494,7 +580,11 @@ test('the new site: sync, pages and the official repository', async (t) => {
     await late(61)
     repo.asked.length = 0
     const index = await get<Index>('index.json')
-    eq(repo.asked.length, 3, 'what is the newest commit, what came since, and the file it changed')
+    eq(
+      repo.asked.length,
+      4,
+      'what is the newest commit, what came since, the file it changed, and who reads that',
+    )
     const mark = (id: string) => index.entries.find((e) => e.id === id)!.official
     const own = mark('2b-r-02')
     assert.ok(own.state === 'already_has_it')
@@ -594,12 +684,13 @@ test('the new site: sync, pages and the official repository', async (t) => {
         ['1SH1', 'collect', '1SH1', '1A', '2/3', null],
         ['3HC', 'collect', '3HC', '3A', undefined, 300],
         ['5S', 'collect', '5S', '5A', undefined, null],
+        ['2BG', 'golden', '2BG', '2B', undefined, 150],
         ['3AG', 'golden', '3AG', '3A', undefined, 200],
         ['any', 'full', 'Any%', undefined, undefined, 900],
         ['prologue', 'other', 'Prologue', undefined, undefined, short('prologue').frames],
       ],
     )
-    eq(files.length, CHAPTERS.length + 6)
+    eq(files.length, CHAPTERS.length + 7)
     eq([short('1SH1').time, short('1SH1').timing, short('1SH1').date], [null, null, null])
     eq([short('3HC').name_zh, short('3HC').by, short('3HC').date], ['3A 心＋磁带', 'Founder', at(1)])
     assert.match(short('any').url, /\/blob\/HEAD\/0%20-%20Any%25\.tas$/)
@@ -696,9 +787,10 @@ test('the new site: sync, pages and the official repository', async (t) => {
     const other = change(four, [[line, ['1,D', ...shorter(line, 1)]]], 0)
     repo.commit('Words', { '4C.tas': '# Hello\n' + four }, '2030-02-04T10:00:00Z', 'Yan')
     repo.commit('-0f 4C.tas from Yan', { '4C.tas': '# Hello\n' + other }, '2030-02-05T10:00:00Z', 'Bot')
-    // Two that must look now, at the same moment, do not write it down twice.
+    // Two that must look now, at the same moment, do not write it down twice. One can be done before the other.
     const { rev } = await get<Index>('index.json?quick=1')
-    eq(await Promise.all([1, 2].map(() => checkOfficial(db, repo.fetch, true))), [true, true])
+    const looks = await Promise.all([1, 2].map(() => checkOfficial(db, repo.fetch, true)))
+    assert.ok(looks.includes(true))
     eq((await get<Index>('index.json?quick=1')).rev, rev + 1)
     const [first, ...rest] = await theirs()
     eq([first, rest], [['2030-02-05', 'Yan', ['4C 0 r-01']], all])

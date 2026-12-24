@@ -17,7 +17,8 @@ GET ${o}/api/next/index.json
 GET ${o}/api/next/<id>.json
     One place: "changes" are the lines to replace, "download" is the whole .tas, "with" is what it needs.
 GET ${o}/api/next/chapters/3b.json    one chapter: timings and every official improvement
-GET ${o}/api/next/official.json       every official file with its timing: also collectibles, golden, full runs
+GET ${o}/api/next/official.json       every official file with its timing: also collectibles, golden, full runs,
+                                      and which of the places here are of use in them
 GET ${o}/api/next/updates.json        what was uploaded when, and official updates in that time
 GET ${o}/api/next/archive/index.json  thousands of unfinished local edits of the old site, read only
 
@@ -55,7 +56,7 @@ GET ${o}/api/next/index.json
 GET ${o}/api/next/<编号>.json
     一处的全部内容：changes 是换哪几行，download 是整份 .tas，with 是要和谁一起用。
 GET ${o}/api/next/chapters/3b.json    一章：计时，官方每一次变快
-GET ${o}/api/next/official.json       官方每一份稿子的计时，也有收集、金草莓、整局这些种类
+GET ${o}/api/next/official.json       官方每一份稿子的计时，也有收集、金草莓、整局这些种类，和这里的哪几处用得上
 GET ${o}/api/next/updates.json        什么时候传了什么，这段时间官方更新了什么
 GET ${o}/api/next/archive/index.json  旧版网站的几千份局部改法，都没做成，只读
 

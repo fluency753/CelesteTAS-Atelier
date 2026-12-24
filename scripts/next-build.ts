@@ -31,7 +31,7 @@ import {
   type Official,
   type Text,
 } from '../server/next-official.js'
-import type { Base, Chapter, Entry, Ours, TrackInfo } from '../server/next-data.js'
+import type { Base, Chapter, Entry, Other, Ours, TrackInfo } from '../server/next-data.js'
 import {
   apply,
   diff,
@@ -43,6 +43,7 @@ import {
   type Files,
 } from '../server/next-diff.js'
 import { cut, mapOf, type RoomMap, type Track } from './next-routes.js'
+import { wholeRuns } from './next-whole.js'
 
 /** Raise this when the way routes are cut changes, so that a sync replaces the pieces. */
 const CUTTER = 2
@@ -81,11 +82,14 @@ export type Extra = {
     Pick<Entry, 'tried' | 'sure' | 'done_by'> & { at: string })[]
   /** Changes the official version has by now, as they were: `at` as above, `file` is their download. */
   kept: (Pick<Entry, 'id' | 'chapter' | 'frames' | 'how' | 'detail' | 'by'> & { at: string; file: string })[]
+  /** The file that says how those of other kinds went in the real game with ours in them. */
+  whole?: string
 }
 export type Rows = {
   uploader: string
   entries: Entry[]
   chapters: Chapter[]
+  others: Other[]
   files: { sha: string; chapter: string; name: string; body: Buffer }[]
   tracks: { sha: string; chapter: string; d: TrackInfo; pieces: Buffer[] | null }[]
   maps: { chapter: string; room: string; sha: string; body: Buffer }[]
@@ -654,5 +658,13 @@ export async function build(
       notes.push(`${c.id}：收录版的路线还没导出，页面上先只比按键`)
   const { uploader } = extra
   must(uploader, 'extra.json 里没有写 uploader，也就是谁上传的')
-  return { uploader, entries, chapters, files: [...files.values()], tracks, maps, relabelled, notes }
+  const sent = [...(before.sent?.values() ?? [])]
+  const others = await (
+    extra.whole ? wholeRuns(extra.whole, [...entries, ...sent]) : Promise.resolve([])
+  ).catch((e) => {
+    // New changes do not have to wait for this. What the site says about it stays as it is.
+    notes.push(`整份实机的结果先不动，${extra.whole} 读不了：${(e as Error).message}`)
+    return []
+  })
+  return { uploader, entries, chapters, others, files: [...files.values()], tracks, maps, relabelled, notes }
 }
