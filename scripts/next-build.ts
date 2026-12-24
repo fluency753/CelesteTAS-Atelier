@@ -47,6 +47,9 @@ import { wholeRuns } from './next-whole.js'
 
 /** Raise this when the way routes are cut changes, so that a sync replaces the pieces. */
 const CUTTER = 3
+/** Exports of the first format have nothing new to cut: what the site has of them stays, and stays as it is
+ *  named, until those of the second take their place. */
+const cutter = (raw: Buffer) => (raw.subarray(0, 40).includes('"celeste-route/1"') ? 2 : CUTTER)
 /** Words of the list for which the site has its own. */
 const WORDS: [theirs: RegExp, ours: string][] = [
   [/照[搬抄](?:官方版?)?/g, '接续官方版'],
@@ -580,10 +583,10 @@ export async function build(
   const plans = new Map<string, { made: string; rooms: Map<string, RoomMap> }>()
   for (const id of CHAPTERS) {
     const raw = read(`routes/rooms/${id}.json`)
-    const list = (JSON.parse(raw.toString()) as { rooms: RoomMap[] }).rooms
+    const { 格式, rooms: list } = JSON.parse(raw.toString()) as { 格式?: string; rooms: RoomMap[] }
     plans.set(id, { made: hash(raw).slice(0, 12), rooms: new Map(list.map((r) => [r.name, r])) })
     for (const r of list) {
-      const drawn = JSON.stringify(mapOf(r))
+      const drawn = JSON.stringify(mapOf(r, 格式 === 'celeste-rooms/1'))
       maps.push({
         chapter: id,
         room: r.name,
@@ -607,7 +610,7 @@ export async function build(
     const o = official[t.章]
     const plan = plans.get(t.章)!
     const raw = read('routes/' + t.路线)
-    const made = `${CUTTER}-${hash(raw).slice(0, 12)}-${plan.made}`
+    const made = `${cutter(raw)}-${hash(raw).slice(0, 12)}-${plan.made}`
     let lines: string[]
     let reads: Reads
     let path = t.章 + '.tas'

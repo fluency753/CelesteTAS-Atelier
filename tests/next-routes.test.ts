@@ -73,6 +73,11 @@ test('the map has what touches the player, and areas that change how a room is p
     ['Strawberry#5', 'Seeker#6', 'WindTrigger#7'],
   )
   eq([map.ents[1].b, map.ents[1].b2], [[[6, 6, -3, -3]], [['伤', 12, 8, -6, -2]]])
+  // One of the first format stays what it was.
+  eq(
+    mapOf(maps.get('a')!, true).ents.map((e) => e.id),
+    ['Strawberry#5', 'Seeker#6'],
+  )
 })
 
 test('a berry follows into the next room until it counts, and one that lies there still does not', () => {

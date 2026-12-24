@@ -86,6 +86,9 @@ export type Entity = {
 const HIDDEN =
   /Trigger$|^(NPC|(SummitCheckpoint|Checkpoint|Lookout|Door|Torch|Trapdoor|DreamMirror|FloatingDebris|ClutterBlock|WaterSurface|BadelineDummy)$)/
 const hidden = (type: string) => HIDDEN.test(type) && !areaOf(type)
+/** Maps of the first format stay what they are until the new exports take their place, all in one go. */
+const HIDDEN_BEFORE =
+  /Trigger$|^(NPC|SummitCheckpoint$|Checkpoint$|Lookout|Door$|Torch$|TheoCrystalPedestal$|Trapdoor$|BlockField$|DreamMirror$|Gondola$|FloatingDebris$)/
 
 /** The entry of a [row, …] list in force on a row. */
 function at<T extends [number, ...unknown[]]>(runs: T[], row: number) {
@@ -118,7 +121,8 @@ const boxes = (e: { b?: Box[] | null; b2?: Box[] }) => ({
   ...(e.b2?.length ? { b2: e.b2.map(([use, ...b]) => [use, ...shape(b)]) } : {}),
 })
 
-export function mapOf(room: RoomMap) {
+export function mapOf(room: RoomMap, first = false) {
+  const out = (type: string) => (first ? HIDDEN_BEFORE.test(type) : hidden(type))
   return {
     name: room.name,
     x: room.x,
@@ -127,7 +131,7 @@ export function mapOf(room: RoomMap) {
     h: room.h,
     solids: room.solids,
     ents: room.ents
-      .filter((e) => e.b?.length && !hidden(e.t))
+      .filter((e) => e.b?.length && !out(e.t))
       .map((e): Entity => ({
         t: e.t,
         id: `${e.t}#${e.id}`,
