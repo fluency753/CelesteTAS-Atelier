@@ -1,5 +1,7 @@
 # 导入和数据字典
 
+> 说的是旧版，它在 2026 年 12 月关闭，不再导入。
+
 独立示例见 [examples](examples/manifest.json)。`npm run atelier -- demo-dry-run examples` 启动临时 PostgreSQL，预演后关闭。`npm run atelier -- example <新目录>` 可重新生成。`synthetic` 命名空间不能经正式 CLI 发布。
 
 ## atelier.import/1
