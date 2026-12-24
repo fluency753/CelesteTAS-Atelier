@@ -16,6 +16,8 @@
 //   npm run next -- waiting <empty folder>   copies the files that still have to run in the real game there
 //   npm run next -- played <id>...           notes down that they ran from start to finish
 //   npm run next -- failed <id> "<reason>"   takes one that did not off the list, back to who sent it
+//   npm run next -- archive [<backup>]       makes the read-only archive out of the tables of the old site,
+//                                            which are in this database or in that backup
 //   npm run next -- sim refer <clone>        makes what files are held against, with the simulator here
 //   npm run next -- sim judge <clone> <file or folder>...
 //                                            tries files with the simulator here
@@ -31,11 +33,12 @@ import type { Pool } from 'pg'
 import type { Mode } from '../next/desk.js'
 import { pool } from '../server/store.js'
 import { CHAPTERS, checkOfficial, gather, officialFile, type Text } from '../server/next-official.js'
+import { archive, archiveOf } from './next-archive.js'
 import { Refused, build, type Extra } from './next-build.js'
 import { inWords } from './next-copy.js'
 import { MODES, NOT_YET, desk, failed, played, turn, waiting } from './next-desk.js'
 import { history } from './next-history.js'
-import { account, byUrl, fill, keep, online, putBack } from './next-online.js'
+import { account, addTables, byUrl, fill, keep, online, putBack } from './next-online.js'
 import * as sim from './next-sim.js'
 import { describe, load, plan, total, write, type Seeds } from './next-sync.js'
 import { PORT, local } from './local.js'
@@ -207,6 +210,7 @@ try {
       for (const line of await fill(db, resolve(folder))) say(line)
       // Pages are kept under this number, and the lost database may have used some more since the backup.
       await db.query('update atelier_next.state set rev=rev+1000')
+      for (const line of await archiveOf(db)) say(line)
       say('放好了。登录凭证不在备份里，所有人要重新登录。')
     }
     await db.end()
@@ -250,11 +254,27 @@ try {
         ? await sim.references(extraAt, c, official, sim.docker(c))
         : await sim.trial(extraAt, c, official, files, sim.docker(c))
     for (const line of lines) say(line)
+  } else if (command === 'archive') {
+    if (folder && !existsSync(join(folder, 'next'))) throw new Refused('要写明是哪个备份文件夹')
+    const old = folder ? await local(55684) : undefined
+    try {
+      if (old) await fill(old.db.pool, resolve(folder))
+      await on(async (db) => {
+        const has = "select to_regclass('atelier_archive.files') is not null as ok"
+        if (flag('online') && flag('write') && !(await db.query(has)).rows[0].ok) {
+          await addTables(extraAt, '004-archive.sql')
+          say('库里加了一张放归档的表。')
+        }
+        return archive(db, flag('write'), { from: old?.db.pool })
+      })
+    } finally {
+      await old?.stop()
+    }
   } else
     throw new Refused(
       '可用的命令：sync <清单文件夹>，history <官方仓库副本>，account <项目编号> <地区>，backup，' +
         'restore <备份文件夹>，desk [off|paused|open]，waiting <空文件夹>，played <编号>…，failed <编号> "<原因>"，' +
-        'sim refer|judge <官方仓库副本>',
+        'archive [<备份文件夹>]，sim refer|judge <官方仓库副本>',
     )
 } catch (e) {
   if (e instanceof Refused) {

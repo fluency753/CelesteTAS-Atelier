@@ -230,6 +230,88 @@ export type Piece = {
   runs: [frames: number, line: number][]
 }
 
+/* ---------- what the old site held ---------- */
+/** One changed stretch. `start` counts frames from 1; the lines above and below are the same in both. */
+export type OldEdit = {
+  room: string
+  start: number
+  before: string[]
+  after: string[]
+  above: string[]
+  below: string[]
+}
+/** A change, as it was written down there. Its address was /c/<id>. */
+export type OldChange = {
+  id: string
+  /** Where it is in the .zip of its chapter. */
+  file: string
+  sha256: string
+  by: string
+  time: Time
+  advantage: string
+  blocker: string
+  next_step?: string
+  tested_until?: string
+  /** Where it was seen: in a simulator, in the real game, or nowhere yet. */
+  source: 'sim' | 'native' | 'claim'
+  /** Which of `bases` it was made on, when that is not the first. */
+  base?: number
+  /** How many frames longer the file is. That does not say how much faster or slower it is. */
+  input_delta: number
+  edits: OldEdit[]
+  [more: string]: unknown
+}
+export type OldReview = {
+  id: string
+  /** The change it is about, when it is not about the place. */
+  change?: string
+  grade: 'S' | 'A' | 'B' | 'C' | 'D'
+  reason: string
+  by: string
+  time: Time
+  [more: string]: unknown
+}
+/** Changes that try the same thing. Its address was /o/<id>. */
+export type OldPlace = {
+  id: string
+  room: string
+  title: string
+  by: string
+  time: Time
+  reviews: OldReview[]
+  changes: OldChange[]
+  [more: string]: unknown
+}
+export type OldBase = {
+  id: string
+  sha256: string
+  time: string
+  frames: number
+  /** What the old site noted down about where it is from. */
+  source: string
+  /** The official file of that chapter, as this commit has it. `patched`: with some changes put in. */
+  commit?: string
+  patched?: true
+}
+/** A chapter, or one room of a chapter that has thousands of them. */
+export type ArchivePart = { chapter: string; room?: string; bases: OldBase[]; places: OldPlace[] }
+type Counts = { changes: number; places: number; reviews: number }
+export type Archive = Counts & {
+  about: string
+  /** When the newest thing in it was written. */
+  until: Time
+  /** Says which part every old id is in. */
+  ids: string
+  chapters: (Counts & {
+    id: string
+    bases: OldBase[]
+    /** Every changed file, in one .zip. */
+    tas: { url: string; bytes: number }
+    /** `id` is the end of its page address: #archive-<id>. */
+    parts: (Counts & { id: string; room?: string; url: string })[]
+  })[]
+}
+
 const seen = new Map<string, Promise<unknown>>()
 /** Each address is asked for once. A failed answer is forgotten, so a retry asks again. */
 export function get<T>(path: string): Promise<T> {

@@ -12,7 +12,6 @@ import { DB, pool, reach, tables, type Table } from '../server/store.js'
 import { backup, restore } from './bundle.js'
 import { Refused } from './next-build.js'
 import { counter, follow, inWords, plainly, sums, type Of, type Sum } from './next-copy.js'
-import { hasDesk } from './next-desk.js'
 import { local, migrate } from './local.js'
 
 export const ACCOUNT = 'atelier_sync'
@@ -58,8 +57,11 @@ ${beside('../migrations/002-next.sql').trim()}
 ${roleSql(password, 'bypassrls ')}
 ${grantSql}
 
--- 3. What visitors send in. This comes after the account, because it also says what that may do here.
+-- 3. What visitors send in, and the archive of the old site. These come after the account, because they
+--    also say what that may do there.
 ${beside('../migrations/003-desk.sql').trim()}
+
+${beside('../migrations/004-archive.sql').trim()}
 
 -- 4. What came of it. old_tables is 16 and can_write_old is 0.
 select count(*) filter (where schemaname='atelier') as old_tables,
@@ -143,6 +145,20 @@ export async function online(folder: string) {
   throw new Refused(`连不上线上库：${last}。account.sql 贴进 Supabase 跑过了吗？`)
 }
 
+/** Makes the tables of a migration that came after the move, as the administrator, whose address the move left
+ *  here. Whoever has no such file lets the migration run elsewhere. */
+export async function addTables(folder: string, migration: string) {
+  const at = join(folder, 'db.json')
+  if (!existsSync(at)) throw new Refused(`这个库里还没有这张表。先用管理账号跑一次 migrations/${migration}`)
+  const { db } = byUrl(JSON.parse(readFileSync(at, 'utf8')).url, 1, trusted(folder))
+  try {
+    await db.query(beside('../migrations/' + migration))
+    await db.query(policySql)
+  } finally {
+    await db.end()
+  }
+}
+
 /** The certificate that came with a database lies beside the way to it. */
 export const trusted = (folder: string) =>
   existsSync(join(folder, 'ca.pem')) ? readFileSync(join(folder, 'ca.pem'), 'utf8') : undefined
@@ -177,8 +193,8 @@ export const NAMES: Partial<Record<Table, string>> = {
   blobs: '底稿原文',
   tokens: '登录凭证',
 }
-/** The tables of the new site, each before the ones that point to it, and those with what visitors sent in.
- *  Each part has a folder in the backup, and its schema is called after it. */
+/** The tables of the new site, each before the ones that point to it, those with what visitors sent in, and
+ *  the archive of the old site. Each part has a folder in the backup, and its schema is called after it. */
 export const NEW = {
   next: {
     state: '状态',
@@ -192,8 +208,15 @@ export const NEW = {
     syncs: '同步记录',
   } as Record<string, string>,
   desk: { state: '总开关', submissions: '交来的东西' } as Record<string, string>,
+  archive: { files: '旧版归档' } as Record<string, string>,
 }
 type Part = keyof typeof NEW
+const PARTS = Object.keys(NEW) as Part[]
+/** Those a database has. The later ones may be missing. */
+async function partsOf(sql: pg.PoolClient): Promise<Part[]> {
+  const { rows } = await sql.query("select nspname from pg_namespace where nspname like 'atelier_%'")
+  return PARTS.filter((part) => rows.some((r) => r.nspname === 'atelier_' + part))
+}
 const fileOf = (dir: string, part: Part, table: string) => join(dir, part, table + '.jsonl.gz')
 /** Copies every row of a table to a file, the way the database writes it as JSON. */
 async function copy(sql: pg.PoolClient, table: string, file: string) {
@@ -246,7 +269,8 @@ export async function putBack(db: pg.Pool, dir: string, part: Part = 'next', isN
 export async function fill(db: pg.Pool, dir: string) {
   // The migrations fill these two by themselves.
   const { rows: there } = await db.query(`select schemaname||'.'||tablename as t from pg_tables
-    where schemaname in ('atelier','atelier_next','atelier_desk') and tablename not in ('state','projects')`)
+    where schemaname in ('atelier','atelier_next','atelier_desk','atelier_archive')
+      and tablename not in ('state','projects')`)
   for (const { t } of there)
     if ((await db.query(`select from ${t} limit 1`)).rowCount)
       throw new Refused('这个库里已经有东西，没有动它。要换成一个全新的空库')
@@ -259,8 +283,8 @@ export async function fill(db: pg.Pool, dir: string) {
       [`[${linesIn(join(dir, TOKENS)).join(',')}]`],
     )
   const said: string[] = []
-  // A backup from before visitors could send anything has no folder for that.
-  for (const part of ['next', 'desk'] as const)
+  // Older backups do not have all of them.
+  for (const part of PARTS)
     if (existsSync(join(dir, part))) said.push(...(await putBack(db, dir, part, true)))
   return said
 }
@@ -318,7 +342,7 @@ export async function keep(
     try {
       await there.query('begin isolation level repeatable read read only')
       await here.query('begin')
-      parts = ['next', ...((await hasDesk(there)) ? (['desk'] as const) : [])]
+      parts = await partsOf(there)
       online = await follow(there, here, kept(parts, tokens))
       await here.query('commit')
     } finally {
@@ -366,7 +390,8 @@ export async function keep(
     for (const part of parts)
       for (const [t, name] of Object.entries(NEW[part]))
         compare(`atelier_${part}.${t}`, fileOf(dir, part, t), name)
-    if (parts.length < 2) say('  线上还没有交稿的表，跳过。')
+    for (const part of PARTS.filter((part) => !parts.includes(part)))
+      say(`  线上还没有放这些的表，跳过：${Object.values(NEW[part]).join('、')}。`)
     if (wrong.length) throw new Refused(`恢复出来的和线上的对不上：${wrong.join('、')}`)
   } finally {
     for (const other of others) await other.end()

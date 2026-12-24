@@ -1,10 +1,11 @@
 // Moves the site to a new, empty database at any host, out of a backup that was made after the site was closed
 // (`backup --tokens`). What the new site needs goes over: who has an account, who is signed in, everything of
-// the new site and what visitors sent in. The old tables are made as well and stay empty. What they held is in
-// the backup, and the database it came from is not touched.
+// the new site, what visitors sent in, and the archive of the old site. The old tables are made as well and stay
+// empty. What they held is in the backup, and the database it came from is not touched.
 import type { Pool, PoolClient } from 'pg'
 import { DB } from '../server/store.js'
 import { local, migrate } from './local.js'
+import { archiveOf } from './next-archive.js'
 import { Refused } from './next-build.js'
 import { follow, plainly, sums, type Of } from './next-copy.js'
 import { ACCOUNT, NAMES, NEW, byUrl, countOn, fill, grantSql, policySql, roleSql } from './next-online.js'
@@ -16,7 +17,11 @@ const MOVED = new Map<string, string>([
     Object.entries(all).map(([t, name]) => [`atelier_${part}.${t}`, name] as const),
   ),
 ])
-const ALL: Of[] = [...MOVED.keys()].map((table) => ({ table }))
+const ALL: Of[] = [...MOVED.keys()].map((table) => ({
+  table,
+  // Made again out of the same backup, the archive is the same but for the time it was made.
+  ...(table === 'atelier_archive.files' && { by: "(to_jsonb(t)-'made')::text" }),
+}))
 /** Rows the migrations put there. */
 const MADE = /\.(state|projects)$/
 
@@ -61,6 +66,7 @@ export async function move(
   const own = byUrl(asAccount(url, password), 1, trust).db
   try {
     await fill(env.db.pool, dir)
+    await archiveOf(env.db.pool)
     const want = await read(env.db.pool, (sql) => sums(sql, ALL))
     if (!want.get('atelier.tokens')!.rows)
       throw new Refused('这份备份里没有登录凭证。要用 backup --tokens 做的那一份')

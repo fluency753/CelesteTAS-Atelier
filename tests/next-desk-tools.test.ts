@@ -493,6 +493,7 @@ test('what visitors sent in: the commands, their account and the backup', async 
     eq(said.slice(said.indexOf('新表：') + 10, -3), [
       '  ✓ 总开关：线上 1，备份 1，恢复后 1',
       '  ✓ 交来的东西：线上 7，备份 7，恢复后 7',
+      '  ✓ 旧版归档：线上 0，备份 0，恢复后 0',
     ])
     eq(readdirSync(join(dir, 'desk')).sort(), ['state.jsonl.gz', 'submissions.jsonl.gz'])
 
@@ -531,7 +532,7 @@ test('what visitors sent in: the commands, their account and the backup', async 
     const told: string[] = []
     const old = await keep(mine, empty(), (s) => told.push(s), 55723)
     eq([told.filter((s) => s.includes('✗')), existsSync(join(old, 'desk'))], [[], false])
-    assert.ok(told.includes('  线上还没有交稿的表，跳过。'))
+    assert.ok(told.includes('  线上还没有放这些的表，跳过：总开关、交来的东西。'))
     assert.match(run('restore', old, '--desk').error, /这份备份里没有交来的东西/)
 
     await host.query(migration('003-desk.sql'))

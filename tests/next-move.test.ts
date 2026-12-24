@@ -4,12 +4,15 @@ import { X509Certificate } from 'node:crypto'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { Pool } from 'pg'
+import type { Archive } from '../next/api.js'
 import { split } from '../next/core.js'
 import { seed, users } from '../scripts/fixtures.js'
 import { local } from '../scripts/local.js'
 import { Refused, build } from '../scripts/next-build.js'
 import { asAccount, move } from '../scripts/next-move.js'
-import { byUrl, keep } from '../scripts/next-online.js'
+import { archive } from '../scripts/next-archive.js'
+import { addTables, byUrl, keep } from '../scripts/next-online.js'
 import { load, plan, write } from '../scripts/next-sync.js'
 import { CA } from '../server/ca.js'
 import { hash } from '../server/core.js'
@@ -129,6 +132,11 @@ test('the site moves to an empty database at another host', async (t) => {
       }
       eq(await ask(b), await ask(a), path)
     }
+    // The archive was not in that backup. It is made of the old tables, which were.
+    assert.ok(said.some((s) => /^ {2}✓ 旧版归档：备份 [1-9]/.test(s)))
+    const list = (await (await b.request('/api/next/archive/index.json')).json()) as Archive
+    assert.ok(list.changes > 0 && list.chapters.length > 0)
+    eq((await b.request(new URL(list.chapters[0].tas.url).pathname)).status, 200)
     // And it goes on from there.
     const { rows } = await now.pool.query("insert into atelier_next.syncs(d) values ('{}') returning id")
     eq(rows, [{ id: 2 }])
@@ -145,6 +153,29 @@ test('the site moves to an empty database at another host', async (t) => {
     eq((await now.query('select mode from atelier_desk.state')).rows, [{ mode: 'paused' }])
     await now.end()
   })
+  await t.test(
+    'an archive that the move did not have yet comes later, out of the same old tables',
+    async () => {
+      const [now, mine] = [to.url, asAccount(to.url, to.password)].map((at) => byUrl(at, 1, ca).db)
+      await now.query('drop schema atelier_archive cascade')
+      const at = empty()
+      await assert.rejects(addTables(at, '004-archive.sql'), Refused)
+      writeFileSync(join(at, 'db.json'), JSON.stringify({ url: to.url }))
+      writeFileSync(join(at, 'ca.pem'), ca)
+      await addTables(at, '004-archive.sql')
+      const said = await archive(mine, true, { from: was.db.pool })
+      eq(said.filter((s) => s.includes('✗')), []) // prettier-ignore
+      const rows = (db: Pool) =>
+        db
+          .query('select name,sha from atelier_archive.files order by name')
+          .then((r) => r.rows as { name: string }[])
+      await archive(was.db.pool, true)
+      eq([await rows(now), (await rows(now)).length > 2], [await rows(was.db.pool), true])
+      eq((await now.query('select mode from atelier_desk.state')).rows, [{ mode: 'paused' }], 'nothing else')
+      await now.end()
+      await mine.end()
+    },
+  )
   await t.test(
     'the account of this computer sees everything there, and may do no more than before',
     async () => {

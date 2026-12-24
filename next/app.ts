@@ -12,6 +12,7 @@ import {
   type Updates,
 } from './api.js'
 import { account, header, login, passing, recover, register, unsaved, wire } from './account.js'
+import { archive } from './archive.js'
 import { copy } from './keys.js'
 import {
   $,
@@ -372,13 +373,7 @@ async function updates(): Promise<Html> {
   }
 }
 
-/* ---------- the old list, and the page for AIs ---------- */
-const archive = (): Html => ({
-  title: '归档',
-  head: `<h1>归档</h1>
-<p>旧网站上有四千多份程序自动登记的局部改法。它们只比了一小段，没有一份确认过能让整章变快，所以不在优化点列表里。</p>`,
-  html: `<p>试用期间它们还在原来的首页，没有动过。</p><p><a class="btn" href="/">去旧首页看</a></p>`,
-})
+/* ---------- the page for AIs ---------- */
 function forAI(): Html {
   const api = location.origin + '/api/next/'
   const url = (path: string) => `<a href="/api/next/${path}">${api}${path}</a>`
@@ -392,6 +387,7 @@ function forAI(): Html {
     ],
     ['一章：官方版每次变快、整份 .tas 的下载网址', url(`chapters/${e.chapter.toLowerCase()}.json`)],
     ['每一批是什么时候传上来的，带来了什么', url('updates.json')],
+    ['旧版网站的四千多份局部改法，只读', url('archive/index.json')],
   ]
   const sending = `<h2>让 AI 交</h2>
 <p>AI 也能交，算在你名下，一样要审核员看过。先在<a href="/settings/agents">旧首页的代理设置</a>里建一个令牌，权限勾“提交改法”。令牌只显示一次，别放到公开的地方。</p>
@@ -459,9 +455,10 @@ function where(): Where {
   if (h === 'home' || h === 'main') return { page: 'home', make: home }
   if (h === 'records') return { page: 'records', make: records }
   if (h === 'updates') return { page: 'updates', make: updates }
-  if (h === 'archive') return { page: 'archive', make: archive }
   if (h === 'ai') return { page: 'ai', make: forAI }
   if (h === 'submit' || h === 'submit-lead') return { page: 'submit', make: () => submit(h !== 'submit') }
+  const old = /^archive(?:-(.+))?$/.exec(h)
+  if (old) return { page: 'archive', make: () => archive(old[1]) }
   const sent = INDEX.desk && /^(?:(mine|review)|(mine|edit|review)-(\d[a-z0-9-]*))$/.exec(h)
   if (sent) return { page: 'submit', make: () => desk(sent[1] ?? sent[2], sent[3]) }
   let m = /^all(?:-(real|wait|lead))?$/.exec(h)

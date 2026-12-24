@@ -1,0 +1,174 @@
+/* The archive: tables and long lists on paper, without the colours of the list of today. */
+.olds {
+  width: auto;
+  min-width: min(100%, 560px);
+  padding: 4px 16px 10px;
+  border-spacing: 0;
+}
+:is(.olds, .oldps) {
+  background: var(--bg);
+  border-radius: 8px;
+  box-shadow: 0 2px 0 var(--line);
+}
+.olds tbody :is(th, td) {
+  border-top: 1px solid var(--line);
+  padding-block: 0;
+  height: 44px;
+  vertical-align: middle;
+}
+.olds :is(th, td):not(:first-child) {
+  text-align: end;
+}
+.olds :is(th, td):last-child {
+  padding-inline-end: 0;
+}
+.olds td {
+  font: 400 17px/1.2 var(--num);
+  font-stretch: 84%;
+  white-space: nowrap;
+}
+.olds td a {
+  display: inline-block;
+  padding-block: 11px;
+}
+@media (max-width: 420px) {
+  .olds {
+    padding-inline: 12px;
+  }
+  .olds :is(th, td) {
+    padding-inline-end: 10px;
+  }
+}
+[data-page='archive'] .do {
+  align-items: center;
+  gap: 8px 16px;
+  margin-bottom: 18px;
+}
+
+/* Rooms */
+.oldr {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 170px), 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.oldr .btn {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+.oldr .r {
+  font: 700 19px/1 var(--num);
+  font-stretch: 84%;
+}
+
+/* Places, and the changes in them */
+.oldps {
+  padding: 2px 16px;
+}
+.oldps details + details,
+.oldps blockquote + details {
+  border-top: 1px solid var(--line);
+}
+.oldps summary {
+  display: flex;
+  align-items: baseline;
+  gap: 2px 14px;
+  min-height: 44px;
+  padding-block: 10px;
+  cursor: pointer;
+}
+.oldp > summary .t {
+  margin-inline-end: 10px;
+}
+.oldp > summary .sub {
+  display: inline-block;
+}
+.oldps summary:hover .t {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.oldp > summary::before,
+.oldc > summary::before {
+  content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border: solid var(--edge);
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg) translate(-1px, -1px);
+}
+.oldps details[open] > summary::before {
+  transform: rotate(45deg) translate(-2px, -1px);
+}
+.oldp > summary .r {
+  flex: none;
+  font: 700 19px/1.25 var(--num);
+  font-stretch: 84%;
+}
+.oldp > div {
+  padding: 0 0 12px 20px;
+}
+.oldc > summary {
+  font-size: 15px;
+}
+.oldc > summary span {
+  flex: 1;
+}
+.oldc code {
+  font: 13px/1.5 var(--mono);
+  color: var(--sub);
+}
+.oldc > div {
+  padding: 0 0 16px 21px;
+}
+.oldc .facts {
+  display: grid;
+  gap: 4px;
+  border: 0;
+  padding-top: 0;
+}
+.oldc .facts dt {
+  width: 6em;
+}
+.oldc .two {
+  margin-bottom: 10px;
+}
+.oldps blockquote {
+  margin: 0 0 12px;
+  padding: 8px 12px 9px;
+  border-radius: 6px;
+  background: light-dark(#e6ebf7, #262c3f);
+}
+.oldps blockquote p {
+  margin: 0;
+  max-width: none;
+}
+.oldps blockquote small {
+  color: var(--sub);
+}
+@media (max-width: 699px) {
+  .oldps {
+    padding-inline: 12px;
+  }
+  .oldp > div {
+    padding-inline-start: 0;
+  }
+  .oldc > summary {
+    flex-wrap: wrap;
+  }
+  .oldc > summary span {
+    flex: 1 1 calc(100% - 24px);
+  }
+  .oldc > summary code {
+    margin-inline-start: 21px;
+  }
+  .oldc > div {
+    padding-inline-start: 0;
+  }
+  .oldc .facts div {
+    display: block;
+  }
+}

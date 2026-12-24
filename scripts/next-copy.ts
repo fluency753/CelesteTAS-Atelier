@@ -91,11 +91,16 @@ export async function follow(
     // Bytes in JSON are twice as long as they are, in base64 a third longer.
     const packed = bytes.map((c) => `'${c}',translate(encode(t.${c},'base64'),E'\\n','')`)
     const plain = bytes.map((c) => `'${c}','\\x'||encode(decode(line->>'${c}','base64'),'hex')`)
-    for (let i = 0; i < more.length; i += 200) {
+    // Two megabytes at a time, whatever a row weighs.
+    const [{ size }] = (
+      await there.query(`select avg(octet_length(row_to_json(t)::text))::float8 as size from ${table} t`)
+    ).rows
+    const step = Math.max(1, Math.min(200, Math.floor(2e6 / size)))
+    for (let i = 0; i < more.length; i += step) {
       const { rows } = await there.query(
         `select ((to_jsonb(t)-$2::text[])||jsonb_build_object(${packed}))::text as line
          from ${table} t where ${rowHash(of)}=any($1)`,
-        [more.slice(i, i + 200), bytes],
+        [more.slice(i, i + step), bytes],
       )
       await here.query(
         `insert into ${table}(${columns.map((c) => c.name)}) overriding system value

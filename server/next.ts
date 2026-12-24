@@ -7,6 +7,7 @@ import type { Batch, ChapterPage, HistoryPage, Index, TextPage, Updates } from '
 import { split, type Reads } from '../next/core.js'
 import type { Mode } from '../next/desk.js'
 import { check } from './core.js'
+import { archiveRoutes } from './next-archive.js'
 import { deskRoutes } from './next-desk.js'
 import {
   CHAPTERS,
@@ -46,7 +47,7 @@ const ABOUT =
   '是 atelier 时，date 是传到这里的时间；' +
   'game_check 是实机验证结果：pass 从头跑到尾、计时对得上，fail 跑过没对上，unknown 还没跑或者判不了。' +
   '每条 json 的 compare 里，每个版本的原文在 text/<章>/<text>.json，这间房的逐帧路线在 routes/<route>.json。' +
-  '每一批传了什么在 updates.json。时间都是 UTC。'
+  '每一批传了什么在 updates.json，旧版网站的归档在 archive/index.json。时间都是 UTC。'
 const ABOUT_DESK =
   '有 sender 的条目是访客交的，审核员看过才放进来：sender 是交的人的账号名，how 和 by 是他自己写的。' +
   '还没过实机的是 unverified。没并进收录版的不算进 chapters 里的 fastest。'
@@ -188,6 +189,7 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
     c.header('X-Robots-Tag', 'noindex')
     await next()
   })
+  archiveRoutes(app, db, origin)
   app.get('/api/next/index.json', async (c) => {
     // The page takes what is here and looks at GitHub afterwards. Anyone else gets a fresh answer.
     if (!c.req.query('quick')) await checkOfficial(pool, github)
