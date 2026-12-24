@@ -231,21 +231,6 @@ const DRAW: Record<string, Draw> = {
     else star(g, x, y, 4.5, 7, 6)
     g.stroke()
   },
-  AngryOshiro(g, { x, y }) {
-    const [a, b] = [x + 3, y + 4]
-    g.beginPath()
-    // Brows, eyes, and the mouth.
-    g.moveTo(a - 9, b - 7)
-    g.lineTo(a - 2, b - 3)
-    g.moveTo(a + 9, b - 7)
-    g.lineTo(a + 2, b - 3)
-    g.stroke()
-    g.beginPath()
-    ring(g, a - 5, b - 1, 1.6)
-    ring(g, a + 5, b - 1, 1.6)
-    g.ellipse(a, b + 6.5, 5.5, 3.6, 0, 0, 7)
-    g.fill()
-  },
   Snowball(g, { x, y }) {
     g.beginPath()
     ring(g, x + 1, y + 1.5, 6.5)
@@ -391,26 +376,8 @@ const DRAW: Record<string, Draw> = {
   },
   Strawberry(g, { x, y }) {
     g.beginPath()
-    g.moveTo(x - 5, y - 2.5)
-    g.quadraticCurveTo(x - 5, y + 3, x, y + 6.5)
-    g.quadraticCurveTo(x + 5, y + 3, x + 5, y - 2.5)
-    g.quadraticCurveTo(x, y - 5.5, x - 5, y - 2.5)
+    ring(g, x, y, 4.5)
     solid(g)
-    g.beginPath()
-    for (const [a, b] of [
-      [-2.2, -0.5],
-      [2.2, -0.5],
-      [0, 2.5],
-    ])
-      ring(g, x + a, y + b, 0.7)
-    g.fill()
-    g.beginPath()
-    g.moveTo(x - 3.5, y - 6.5)
-    g.lineTo(x, y - 4)
-    g.lineTo(x + 3.5, y - 6.5)
-    g.moveTo(x, y - 4)
-    g.lineTo(x, y - 8)
-    g.stroke()
   },
   StrawberrySeed(g, { x, y }) {
     g.beginPath()
