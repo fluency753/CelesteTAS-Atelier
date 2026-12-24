@@ -1,12 +1,13 @@
 // The public side of the new site (/next): everything here is the same for every visitor. It has its own
 // tables and reads only the rows it needs; the old tables, and the store that loads all of them, are not
-// involved. What depends on who is asking is in next-desk.ts.
+// involved. What depends on who is asking is in next-desk.ts and next-account.ts.
 import type { Context, Hono } from 'hono'
 import { gunzipSync } from 'node:zlib'
 import type { Batch, ChapterPage, HistoryPage, Index, TextPage, Updates } from '../next/api.js'
 import { split, type Reads } from '../next/core.js'
 import type { Mode } from '../next/desk.js'
 import { check } from './core.js'
+import { accountRoutes } from './next-account.js'
 import { archiveRoutes } from './next-archive.js'
 import { deskRoutes } from './next-desk.js'
 import {
@@ -407,7 +408,7 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
     return c.json(theirs?.video ? { ...answer, video: theirs.video } : answer)
   })
 
-  const on = deskRoutes(
+  const shared = deskRoutes(
     app,
     db,
     origin,
@@ -423,5 +424,6 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
     },
     tryOut,
   )
-  return { on }
+  accountRoutes(app, db, origin, shared)
+  return { on: shared.on }
 }

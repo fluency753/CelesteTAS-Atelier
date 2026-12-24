@@ -279,6 +279,11 @@ const PRIVATE = (id = '2b-r-03-x1y2', rev = 1): [method: string, path: string, b
   ['POST', 'submissions', lead()],
   ['GET', 'review.json'],
   ['POST', 'me', { name: 'Somebody' }],
+  ['GET', 'tokens.json'],
+  ['POST', 'tokens', { name: 'Opus', days: 30 }],
+  ['POST', 'tokens/a_0123456789ab/revoke', {}],
+  ['GET', 'admin.json'],
+  ['POST', 'admin/Mira', { action: 'admit', reason: '老朋友，放宽一点', rev: 1 }],
   ['GET', 'me.json'],
   ['GET', 'login?to=submit'],
 ]
@@ -1845,13 +1850,17 @@ test('a name of its own', async () => {
   const who = { ...NOBODY, cookie: sessionOf(res) }
   const first = await ok<Me>(ask(who, 'me.json'))
   assert.ok(first.signed_in)
-  only(first, ['signed_in', 'name', 'named', 'reviewer', 'password', 'suspended', 'returned'])
+  only(first, [
+    ...['signed_in', 'name', 'named', 'reviewer', 'password', 'discord', 'fresh', 'suspended', 'returned'],
+  ])
   assert.match(first.name, /^tas_/)
   const plain = {
     signed_in: true,
     named: false,
     reviewer: false,
     password: true,
+    discord: false,
+    fresh: false,
     suspended: false,
     returned: 0,
   }

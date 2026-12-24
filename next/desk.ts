@@ -28,6 +28,10 @@ export type Me =
       reviewer: boolean
       /** Has a user name and a password, so it can change the password. */
       password: boolean
+      /** Can be signed in to with Discord. */
+      discord: boolean
+      /** Did so in the last ten minutes: only then a password can be added, or another account joined to it. */
+      fresh: boolean
       /** Blocked by an administrator: can look, but not send. */
       suspended: boolean
       /** How many of their own came back and wait to be put right. */
@@ -104,6 +108,50 @@ export type Compared = Omit<RoomWays, 'versions'> & {
   versions: (Way & { raw?: string[]; first?: number })[]
 }
 
+/** GET tokens.json: the programs that may send things in for the reader, newest first. */
+export type Token = {
+  id: string
+  /** What the program is called. It stands beside what it sends in. */
+  name: string
+  /** The first letters of the token, to tell them apart. */
+  prefix: string
+  made: Time
+  expires: Time
+}
+export type Tokens = { items: Token[] }
+/** The answer to POST tokens. The token itself is told this once. */
+export type NewToken = { id: string; secret: string; expires: Time }
+
+/** An account, for administrators. */
+export type Account = {
+  id: string
+  name: string
+  since: Time
+  /** Goes up with every change. A change names the one it was made on. */
+  rev: number
+  reviewer: boolean
+  suspended: boolean
+  /** May send thirty a day instead of five. */
+  admitted: boolean
+  /** Was joined to another one and is empty since. */
+  retired: boolean
+  discord: boolean
+  password: boolean
+  /** How many of its submissions wait, came back, or are listed. */
+  sent: number
+  /** The reader's own: somebody else has to change it. */
+  mine: boolean
+}
+/** GET admin.json, for administrators at a browser. */
+export type Admin = {
+  accounts: Account[]
+  /** What went wrong on the server in the last seven days, by kind, the latest first. */
+  failures: { code: string; times: number; last: Time; request_id: string }[]
+  /** The last changes to accounts: who did what to whom. */
+  changes: { at: Time; action: string; by: string; account: string; reason: string }[]
+  database: { bytes: number; budget: number }
+}
+
 /* ---------- what the pages send ---------- */
 /** POST submissions, and PUT submissions/<id> with the `rev` that was changed. */
 export type Form = {
@@ -130,6 +178,15 @@ export type Form = {
 )
 /** POST submissions/<id>/decision. A reason is needed to send it back. */
 export type Decision = { rev: number; accept: boolean; reason?: string }
+/** POST tokens. */
+export type TokenForm = { name: string; days: number }
+/** POST admin/<account>. Making somebody a reviewer, or no longer one, has to be confirmed. */
+export type Change = {
+  action: 'suspend' | 'resume' | 'admit' | 'admin' | 'contributor'
+  reason: string
+  rev: number
+  confirm?: boolean
+}
 /** Every refusal: `say` is a sentence for the person, `field` the part of the form it is about. */
 export type Refusal = {
   error: { code: string; details: { say?: string; field?: string; ids?: string[]; retry_after?: number } }
@@ -154,6 +211,8 @@ export const LIMITS = {
   tried: [10, 200],
   reason: [4, 500],
   name: [2, 32],
+  token: [1, 40],
+  days: [1, 365],
 } as const
 
 /* ---------- what a file may hold ---------- */

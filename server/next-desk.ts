@@ -70,10 +70,10 @@ const ROOM = 60e6
 const WAITING = { own: 60, all: 500 }
 
 /* ---------- what is written into the form ---------- */
-const bad = (field: string, say: string): never => {
+export const bad = (field: string, say: string): never => {
   throw new Problem('BAD_FIELD', 422, { field, say })
 }
-function words(value: unknown, field: string, name: string, [min, max]: readonly [number, number]) {
+export function words(value: unknown, field: string, name: string, [min, max]: readonly [number, number]) {
   if (typeof value !== 'string') return bad(field, `${name}没写。`)
   const text = value.replace(/\r\n?/g, '\n')
   if (HIDDEN.test(text)) bad(field, `${name}里有看不见的字符，重新打一遍。`)
@@ -86,7 +86,7 @@ function words(value: unknown, field: string, name: string, [min, max]: readonly
 }
 const empty = (value: unknown) => value === undefined || value === null || value === ''
 /** The old site answers with a code only. Here every refusal says in a sentence what is wrong. */
-function inWords<T>(f: () => T, say: string): T {
+export function inWords<T>(f: () => T, say: string): T {
   try {
     return f()
   } catch (e) {
@@ -147,13 +147,16 @@ function readForm(body: any) {
 
 /* ---------- who may do what ---------- */
 /** `ids`: the account, and one that was merged into it. What that one sent belongs to the same person. */
-type Person = Actor & { ids: string[] }
+export type Person = Actor & { ids: string[] }
 /** A program sees and changes only what it sent itself. */
 const own = (r: Pick<Row, 'owner' | 'agent'>, a: Person) =>
   a.ids.includes(r.owner) && (!a.agent || r.agent === a.agent.id)
 /** Reviewers are the administrators, and only when they sit at a browser: a program never decides. */
 export const reviewer = (a?: Actor) => admin(a)
 const MADE_UP = /^tas_[\w-]{12}$/
+/** The first way in is `provider`. For an account that began with a password that is the user name. */
+export const withDiscord = (user: OldRow) =>
+  !!user.discord_provider || (!!user.provider && user.provider !== user.credentials?.login)
 
 export function deskRoutes(
   app: Hono,
@@ -260,6 +263,8 @@ export function deskRoutes(
       named: !MADE_UP.test(a.user.name),
       reviewer: reviewer(a),
       password: !!a.user.credentials,
+      discord: withDiscord(a.user),
+      fresh: a.token?.method === 'discord' && Date.parse(a.token.time) > Date.now() - 600e3,
       suspended: !!a.user.suspended,
       returned: n.returned,
       ...(reviewer(a) && { waiting: n.waiting }),
@@ -677,5 +682,7 @@ export function deskRoutes(
       return c.json({ id: c.req.param('id') })
     }),
   )
-  return on
+  return { on, person, writer, form }
 }
+/** What the other private addresses need as well. */
+export type Desk = ReturnType<typeof deskRoutes>

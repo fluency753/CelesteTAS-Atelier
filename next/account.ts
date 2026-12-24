@@ -21,6 +21,8 @@ let open = (_to?: string) => {}
 export const wire = (show: (to?: string) => void) => {
   open = show
 }
+/** Draws the page that is open anew. */
+export const again = () => open()
 /** Pages that ask for it show the form at their own address. */
 const goOn = () => open(DOOR.test(location.hash) ? back : undefined)
 
@@ -72,6 +74,10 @@ const WRONG: Record<string, (value: string, all: Values) => string | false> = {
     const fine = /^[\p{L}\p{N}_-]+$/u.test(name) && long(name) >= SHORTEST && long(name) <= LONGEST
     return !fine && `名字要 ${SHORTEST} 到 ${LONGEST} 个字，${LETTERS}。`
   },
+  token: (v) => {
+    const n = long(v.trim())
+    return !n ? '没写给谁用。' : n > LIMITS.token[1] && `最多 ${LIMITS.token[1]} 个字，现在有 ${n} 个。`
+  },
 }
 const AUTOCOMPLETE = {
   username: 'username',
@@ -80,10 +86,11 @@ const AUTOCOMPLETE = {
   again: 'new-password',
   recovery_code: 'off',
   name: 'nickname',
+  token: 'off',
 }
 /** Taken along from one form to the next. */
 let username = ''
-function field(name: keyof typeof AUTOCOMPLETE, label: string, hint = '', value = '') {
+export function field(name: keyof typeof AUTOCOMPLETE, label: string, hint = '', value = '') {
   const auto = AUTOCOMPLETE[name]
   const secret = auto.endsWith('password')
   const input = `<input id="f-${name}" name="${name}" autocomplete="${auto}" autocapitalize="none" spellcheck="false" aria-describedby="h-${name} e-${name}" ${secret ? 'type="password"' : `value="${esc(value)}"`}>`
@@ -92,12 +99,12 @@ ${secret ? `<div class="pw">${input}<button type="button"><span>显示</span><sp
 <p class="err" id="e-${name}" role="alert"></p></div>`
 }
 /** Without `post` a browser that sends it by itself would write the password into the address. */
-const form = (id: string, fields: string[], button: string, beside = '', above = '') =>
+export const form = (id: string, fields: string[], button: string, beside = '', above = '') =>
   `<form class="form acc" id="${id}" method="post" novalidate><div class="fs${fields.length > 2 ? ' pairs' : ''}">${fields.join('')}</div>${above}<p class="err whole" role="alert"></p>
 <p class="do"><button class="main">${button}</button>${beside}</p></form>`
 /** `send` gets what was typed, and says true when the form stays. `means`: what a code of the server says
  *  in this form, and under which field. */
-function onSend(
+export function onSend(
   id: string,
   send: (all: Values) => Promise<unknown>,
   means: Record<string, [field: string, say: string]> = {},
@@ -106,9 +113,10 @@ function onSend(
   const button = f.querySelector<HTMLButtonElement>('.main')!
   const label = button.textContent!
   const input = (name = '') => f.querySelector<HTMLInputElement>(`input[name="${name}"]`)
-  const say = (text: string, name?: string) => {
+  /** Under the field, or under all of them when it has no place of its own. */
+  const say = (text: string, name = '') => {
     input(name)?.setAttribute('aria-invalid', String(!!text))
-    f.querySelector(input(name) ? '#e-' + name : '.whole')!.textContent = text
+    ;(f.querySelector('#e-' + (name || 'none')) ?? f.querySelector('.whole')!).textContent = text
   }
   const show = (b: Element, open: boolean) => {
     b.firstElementChild!.textContent = open ? '隐藏' : '显示'
@@ -157,21 +165,25 @@ function onSend(
     }
   }
 }
-const password = (mode: string, all: Values) =>
-  ask<{ recovery_code: string }>('/api/auth/password', { mode, ...all })
+const password = (mode: string, all: Record<string, string | true>) =>
+  ask<{ recovery_code: string }>('/api/auth/password', { mode, ...all }).catch((e) => {
+    // Too long since the last sign-in with Discord: the page says how to go on.
+    if (e instanceof Refused && e.code === 'REAUTH_REQUIRED') open()
+    throw e
+  })
 
-/* ---------- the recovery code ---------- */
-/** The page with a code that was just handed out. Nobody can show it again, so it stands before every other
- *  page until the reader says that the code is kept. */
+/* ---------- what is shown only once ---------- */
+/** The page with a recovery code or a token that was just handed out. Nobody can show it again, so it stands
+ *  before every other page until the reader says that it is kept. */
 export let unsaved: (() => Html) | null = null
-function handOut(code: string, title: string, say: string, user = '') {
+export function handOut(code: string, title: string, say: string, what: string, about: string) {
   unsaved = () => ({
     title,
     head: `<h1 tabindex="-1">${title}</h1><p>${say}</p>`,
-    html: `<section class="form acc"><h2>先存好恢复码</h2>
-<p><b>只显示这一次。</b>忘了密码，只能靠它换新的。找回时还要填用户名${user && `（<b>${esc(user)}</b>）`}，一起存好。</p>
+    html: `<section class="form acc"><h2>先存好${what}</h2>
+<p><b>只显示这一次。</b>${about}</p>
 <p class="code" id="code">${esc(code)}</p>
-<p class="do"><button class="main" data-copytext="#code">复制恢复码</button><button id="kept">存好了</button><span class="sub" role="status" id="did"></span></p></section>`,
+<p class="do"><button class="main" data-copytext="#code">复制${what}</button><button id="kept">存好了</button><span class="sub" role="status" id="did"></span></p></section>`,
     after() {
       $('#kept').onclick = () => {
         unsaved = onbeforeunload = null
@@ -183,6 +195,14 @@ function handOut(code: string, title: string, say: string, user = '') {
   username = ''
   open()
 }
+const recovery = (code: string, title: string, say: string, user = '') =>
+  handOut(
+    code,
+    title,
+    say,
+    '恢复码',
+    `忘了密码，只能靠它换新的。找回时还要填用户名${user && `（<b>${esc(user)}</b>）`}，一起存好。`,
+  )
 
 /* ---------- the pages ---------- */
 const already = (name: string): Html => ({
@@ -202,7 +222,7 @@ export async function login(why?: string, to?: string): Promise<Html> {
   if (me.signed_in) return already(me.name)
   const failed = FAILED.get(why!) ?? 'Discord 登录现在用不了。过一会儿再试，或者用用户名和密码。'
   const discord = `<section class="form acc"><p class="do"><a class="btn main" href="/api/next/login?to=${encodeURIComponent(back.slice(1))}">用 Discord 登录</a></p>
-<p class="sub">第一次用会新建一个号，只存你的 Discord 编号的哈希，不存用户名和邮箱。已经有用户名和密码的，还是用用户名登录，不然会变成两个号，得去<a href="/me">旧首页的账号页</a>合并。</p></section>`
+<p class="sub">第一次用会新建一个号，只存你的 Discord 编号的哈希，不存用户名和邮箱。已经有用户名和密码的，还是用用户名登录，不然会变成两个号，要到账号页再并到一起。</p></section>`
   const example = (t: { id: string; is: string }) =>
     `<button data-try="${esc(t.id)}">${esc(t.id)} <small>${t.is === 'reviewer' ? '审核员' : '普通用户'}</small></button>`
   return {
@@ -272,7 +292,7 @@ export async function register(): Promise<Html> {
           await header()
           const now = `<b>${esc(ME?.signed_in ? ME.name : name)}</b>`
           const say = failed ? `${esc(failed)}，先叫 ${now}，去账号页能改。` : `别人看到的名字是 ${now}。`
-          handOut(recovery_code, '注册好了', say, username)
+          recovery(recovery_code, '注册好了', say, username)
         },
         { LOGIN_UNAVAILABLE: ['username', '这个用户名有人用了，换一个。'] },
       )
@@ -307,13 +327,107 @@ export async function recover(): Promise<Html> {
           })
           await header()
           const say = '旧的恢复码作废了，别处的登录都退出了，给程序用的令牌也作废了。'
-          handOut(recovery_code, '密码换好了', say, username)
+          recovery(recovery_code, '密码换好了', say, username)
         },
         { BAD_CREDENTIALS: ['recovery_code', '用户名或者恢复码不对。'] },
       )
     },
   }
 }
+
+/* ---------- a user name for somebody who came by Discord ---------- */
+const crumb = '<p class="crumb"><a href="#me">‹ 账号</a></p>'
+/** Adding a password, or joining the account to one that has a password already. Both need a sign-in with
+ *  Discord that is not older than ten minutes, to know that it is still the same person. */
+export async function second(join: boolean): Promise<Html> {
+  const me = await whoami()
+  if (!me?.signed_in) return login()
+  const title = join ? '两个号并到一起' : '加上用户名和密码'
+  const page = (say: string, html: string, after?: () => void): Html => ({
+    title,
+    head: `${crumb}<h1 tabindex="-1">${title}</h1><p>${say}</p>`,
+    html,
+    after,
+  })
+  if (me.password || me.suspended)
+    return page(
+      me.suspended
+        ? '这个账号停用了，不能改。'
+        : join
+          ? '现在用的是有用户名的号。要在用 Discord 登录的那个号里并：退出，用 Discord 登录，再到账号页来。'
+          : '这个号已经有用户名和密码了。',
+      '<p><a class="btn" href="#me">回账号页</a></p>',
+    )
+  if (!me.fresh)
+    return page(
+      '先用 Discord 再登录一次，确认是你本人。之后十分钟内能办。',
+      `<p><a class="btn main" href="/api/next/login?to=me-${join ? 'join' : 'password'}">用 Discord 再登录一次</a></p>`,
+    )
+  if (!join)
+    return page(
+      '以后用 Discord，或者用用户名和密码，都能登录。',
+      form(
+        'link',
+        [
+          field('username', '用户名', `只用来登录，别人看不到。3 到 32 个字，${LETTERS}。`, username),
+          field('password', '密码', '至少 12 位。'),
+          field('again', '再输一遍'),
+        ],
+        '加上',
+      ),
+      () =>
+        onSend(
+          'link',
+          async ({ username, password: secret }) => {
+            const { recovery_code } = await password('link', { username, password: secret })
+            await header()
+            recovery(recovery_code, '加好了', '用户名和密码也能登录了。', username)
+          },
+          {
+            LOGIN_UNAVAILABLE: [
+              'username',
+              '这个用户名有人用了。是你自己的号的话，回账号页，把两个号并到一起。',
+            ],
+          },
+        ),
+    )
+  const keep = (value: string, text: string, checked = '') =>
+    `<label><input type="radio" name="keep" value="${value}"${checked}> ${text}</label>`
+  return page(
+    `现在这个是 <b>${esc(me.name)}</b>。并完以后只剩一个号，用 Discord，或者用用户名和密码，都能登录。`,
+    form(
+      'merge',
+      [field('username', '另一个号的用户名'), field('current', '另一个号的密码')],
+      '并到一起',
+      '<span class="sub" role="status" id="did"></span>',
+      `<fieldset class="keep"><legend>留哪个号</legend>${keep('password', '用户名登录的那个', ' checked')}${keep('discord', '现在这个')}</fieldset>
+<p class="sub">不留的那个会停用。它要是空的：没建过令牌，没在旧版投过稿、评过价，审核员也没给它开过权限。在这里交过的东西会跟着走。</p>`,
+    ),
+    () => {
+      let asked = 0
+      onSend(
+        'merge',
+        async ({ username, current, keep }) => {
+          if (Date.now() - asked > 60e3) {
+            asked = Date.now()
+            did('不留的那个号会停用，以后不能再分开。再点一次就并。')
+            return true
+          }
+          asked = 0
+          await password('merge', { username, password: current, keep, confirm: true })
+          await header()
+          open('#me')
+        },
+        {
+          BAD_CREDENTIALS: ['current', '用户名或者密码不对。'],
+          ALREADY_LINKED: ['', '那个号已经连着另一个 Discord，或者停用了，并不了。'],
+          ACCOUNT_NOT_EMPTY: ['', '不留的那个号不是空的。换成留那个号，或者两个都留着。'],
+        },
+      )
+    },
+  )
+}
+
 export async function account(): Promise<Html> {
   const me = await whoami()
   if (!me?.signed_in) return login()
@@ -339,14 +453,20 @@ export async function account(): Promise<Html> {
     '换密码',
     '<span class="sub">会给一个新的恢复码，旧的作废，别处的登录都退出。</span>',
   )
+  const more = me.password
+    ? me.discord
+      ? ''
+      : '<p class="sub after">想用 Discord 也能登录：退出，用 Discord 登录一次，再到账号页把两个号并到一起。</p>'
+    : `<section class="form acc"><h2>用户名和密码</h2>
+<p class="sub">这个号只能用 Discord 登录。可以给它加上用户名和密码；已经另有一个号是用户名登录的，可以并到一起。</p>
+<p class="do"><a class="btn" href="#me-password">加上用户名和密码</a><a class="btn" href="#me-join">把两个号并到一起</a></p></section>`
   return {
     title: '账号',
     head: `<h1 tabindex="-1">账号</h1><p>现在是 <b id="now">${esc(me.name)}</b>${me.reviewer ? '，审核员' : ''}。</p>`,
     html: `${me.suspended ? '<p class="alert"><b>这个账号停用了。</b>只能看，不能交，也不能改名字和密码。</p>' : ''}
-<p class="ways">${way('#mine', '我交的', me.returned, '条被退回', '交过的都在这里')}${me.reviewer ? way('#review', '审核', me.waiting ?? 0, '条等着审', '没有等着审的') : ''}</p>
-${me.suspended ? '' : rename + (me.password ? change : '')}
-<p class="do after leave"><button id="out">退出登录</button><span class="err" role="alert"></span></p>
-${me.suspended ? '' : '<p class="sub after">合并账号、给 Discord 账号加密码，去<a href="/me">旧首页的账号页</a>办。</p>'}`,
+<p class="ways">${way('#mine', '我交的', me.returned, '条被退回', '交过的都在这里')}${me.reviewer ? way('#review', '审核', me.waiting ?? 0, '条等着审', '没有等着审的') : ''}${way('#tokens', '令牌', 0, '', '让 AI 拿你的名义交')}${me.reviewer ? way('#admin', '管理', 0, '', '账号、报错、数据库') : ''}</p>
+${me.suspended ? '' : rename + (me.password ? change : '') + more}
+<p class="do after leave"><button id="out">退出登录</button><span class="err" role="alert"></span></p>`,
     after() {
       const out = $<HTMLButtonElement>('#out')
       out.onclick = async () => {
@@ -379,7 +499,7 @@ ${me.suspended ? '' : '<p class="sub after">合并账号、给 Discord 账号加
         async ({ current, password: secret }) => {
           const { recovery_code } = await password('change', { current_password: current, password: secret })
           await header()
-          handOut(recovery_code, '密码换好了', '旧的恢复码作废了，别处的登录都退出了。')
+          recovery(recovery_code, '密码换好了', '旧的恢复码作废了，别处的登录都退出了。')
         },
         { BAD_CREDENTIALS: ['current', '现在的密码不对。'] },
       )

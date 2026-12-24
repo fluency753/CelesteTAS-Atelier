@@ -166,6 +166,87 @@
   border-radius: 0 6px 6px 0;
   box-shadow: none;
 }
+/* Which of two accounts stays */
+.keep {
+  display: grid;
+  gap: 2px;
+  margin: 14px 0 6px;
+}
+.keep legend {
+  padding: 0;
+  font-weight: 600;
+}
+.form .keep label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin: 0;
+  font-weight: 400;
+}
+.keep input {
+  width: 18px;
+  min-height: 0;
+  height: 18px;
+  margin: 0;
+}
+
+/* Tokens */
+.keys {
+  max-width: 760px;
+}
+.keys li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+}
+.keys li .sub {
+  flex: 1 1 200px;
+}
+:is(.keys, .who, [data-page='admin'] .tt) code {
+  font: 13px/1.5 var(--mono);
+  overflow-wrap: anywhere;
+}
+
+/* For administrators */
+.people {
+  max-width: 900px;
+  padding: 2px 16px;
+  background: var(--bg);
+  border-radius: 8px;
+  box-shadow: 0 2px 0 var(--line);
+}
+.who + .who {
+  border-top: 1px solid var(--line);
+}
+.who summary {
+  padding-block: 11px;
+  cursor: pointer;
+}
+.who summary > * {
+  margin-inline-end: 12px;
+}
+.who .facts {
+  border: 0;
+  padding: 0 0 10px;
+}
+.who label {
+  display: block;
+  max-width: 480px;
+  font-weight: 600;
+}
+.who label small {
+  font-weight: 400;
+  color: var(--sub);
+}
+.who .do {
+  margin: 10px 0 14px;
+}
+.who .said {
+  margin: -4px 0 14px;
+}
+
 /* On one line where there is room: it can hold hyphens, and a break after one looks like a hyphenated word. */
 #code {
   margin: 0;

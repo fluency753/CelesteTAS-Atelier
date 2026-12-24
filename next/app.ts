@@ -11,7 +11,8 @@ import {
   type Status,
   type Updates,
 } from './api.js'
-import { account, header, login, passing, recover, register, unsaved, wire } from './account.js'
+import { account, header, login, passing, recover, register, second, unsaved, wire } from './account.js'
+import { admin } from './admin.js'
 import { archive } from './archive.js'
 import { copy } from './keys.js'
 import {
@@ -58,6 +59,7 @@ import {
 import { clear, copies, place } from './place.js'
 import { desk } from './review.js'
 import { submit } from './send.js'
+import { tokens } from './tokens.js'
 
 const HOUR = 3600e3
 const main = $('#main')
@@ -390,7 +392,7 @@ function forAI(): Html {
     ['旧版网站的四千多份局部改法，只读', url('archive/index.json')],
   ]
   const sending = `<h2>让 AI 交</h2>
-<p>AI 也能交，算在你名下，一样要审核员看过。先在<a href="/settings/agents">旧首页的代理设置</a>里建一个令牌，权限勾“提交改法”。令牌只显示一次，别放到公开的地方。</p>
+<p>AI 也能交，算在你名下，一样要审核员看过。先<a href="#tokens">建一个令牌</a>给它。令牌只显示一次，别放到公开的地方。</p>
 <pre class="code">${esc(`POST ${api}submissions
 Authorization: Bearer <令牌>
 Content-Type: application/json
@@ -451,6 +453,10 @@ function where(): Where {
     if (h === 'register') return { page: 'door', nav: '', make: register }
     if (h === 'recover') return { page: 'door', nav: '', make: recover }
     if (h === 'me') return { page: 'me', nav: '', make: account }
+    if (h === 'me-password' || h === 'me-join')
+      return { page: 'me', nav: '', make: () => second(h === 'me-join') }
+    if (h === 'tokens') return { page: 'me', nav: '', make: tokens }
+    if (h === 'admin') return { page: 'admin', nav: '', make: admin }
   }
   if (h === 'home' || h === 'main') return { page: 'home', make: home }
   if (h === 'records') return { page: 'records', make: records }
