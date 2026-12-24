@@ -1,6 +1,7 @@
 // Cuts an exported route (one whole chapter, frame by frame) and a chapter's room maps into rooms.
 // Runs on the maintainer's machine only: the site stores and serves the finished pieces.
 // The keys pressed are not copied into a piece. It says which line of the .tas each frame comes from.
+import { areaOf } from '../next/areas.js'
 import { frames, rooms, type Line } from '../next/core.js'
 import { check } from '../server/core.js'
 
@@ -33,7 +34,25 @@ export type Track = {
   boxes: number[][]
   bx: [number, number][]
   pn: Record<string, string | Runs<unknown[]>>
-  mv: Record<string, Record<string, { s: [number, number, number, number?][]; e?: number }>>
+  mv: Record<string, Record<string, Thing>>
+}
+type Box = (string | number)[]
+/** What moves, or can be taken, from the row on which it is first there to the last one, `e`. */
+type Thing = {
+  s: [row: number, x: number, y: number, touchable?: number][]
+  e?: number
+  /** Only for what the map of the room does not have. */
+  t?: string
+  k?: string
+  d?: unknown
+  b?: Box[]
+  b2?: Box[]
+  bs?: [row: number, boxes: Box[]][]
+  /** The row it was taken on, and the one it counted on. */
+  拿?: [number, number | null]
+  线?: [row: number, x: number, y: number, angle: number, phase: number][]
+  冰?: [row: number, is: number][]
+  火?: [row: number, is: number][]
 }
 export type RoomMap = {
   name: string
@@ -49,7 +68,8 @@ export type RoomMap = {
     y: number
     k: string
     d?: unknown
-    b: (string | number)[][] | null
+    b: Box[] | null
+    b2?: Box[]
   }[]
 }
 export type Entity = {
@@ -59,11 +79,13 @@ export type Entity = {
   y: number
   k: string
   d?: unknown
-  b: (string | number)[][]
+  b: Box[]
+  b2?: Box[]
 }
 /** Things a player neither touches nor sees. Drawing them would only hide the route. */
 const HIDDEN =
-  /Trigger$|^(NPC|SummitCheckpoint$|Checkpoint$|Lookout|Door$|Torch$|TheoCrystalPedestal$|Trapdoor$|BlockField$|DreamMirror$|Gondola$|FloatingDebris$)/
+  /Trigger$|^(NPC|(SummitCheckpoint|Checkpoint|Lookout|Door|Torch|Trapdoor|DreamMirror|FloatingDebris|ClutterBlock|WaterSurface|BadelineDummy)$)/
+const hidden = (type: string) => HIDDEN.test(type) && !areaOf(type)
 
 /** The entry of a [row, …] list in force on a row. */
 function at<T extends [number, ...unknown[]]>(runs: T[], row: number) {
@@ -89,6 +111,13 @@ const sums = (deltas: number[]) => {
   return deltas.map((d) => (v += d))
 }
 
+/** Squares are the most, so they do without a name. */
+const shape = (b: Box) => (b[0] === '方' ? b.slice(1) : b)
+const boxes = (e: { b?: Box[] | null; b2?: Box[] }) => ({
+  b: (e.b ?? []).map(shape),
+  ...(e.b2?.length ? { b2: e.b2.map(([use, ...b]) => [use, ...shape(b)]) } : {}),
+})
+
 export function mapOf(room: RoomMap) {
   return {
     name: room.name,
@@ -98,7 +127,7 @@ export function mapOf(room: RoomMap) {
     h: room.h,
     solids: room.solids,
     ents: room.ents
-      .filter((e) => e.b?.length && !HIDDEN.test(e.t))
+      .filter((e) => e.b?.length && !hidden(e.t))
       .map((e): Entity => ({
         t: e.t,
         id: `${e.t}#${e.id}`,
@@ -106,7 +135,7 @@ export function mapOf(room: RoomMap) {
         y: e.y,
         k: e.k,
         ...('d' in e ? { d: e.d } : {}),
-        b: e.b!.map((b) => (b[0] === '方' ? b.slice(1) : b)),
+        ...boxes(e),
       })),
   }
 }
@@ -120,6 +149,28 @@ export function cut(track: Track, lines: Line[], maps: Map<string, RoomMap>) {
   const enters = track.事件.filter((e) => e[1] === 'room').map((e) => e[0])
   const segment = (row: number) => track.段.find(({ 行: [a, b] }) => a <= row && row <= b)!.行
   const starts = track.房间.map((r) => r[1])
+  /** What can be in a room without being on its map: it came later, or was taken along from another room. */
+  const guests = Object.entries(track.mv).flatMap(([room, things]) =>
+    Object.entries(things).flatMap(
+      ([id, v]): { room: string; id: string; e: Omit<Entity, 'id'>; v: Thing }[] => {
+        const type = id.split(/[#~]/)[0]
+        if (hidden(type) || !(v.t || v.拿)) return []
+        const e = v.t
+          ? { t: v.t, k: v.k!, d: v.d, b: v.b, b2: v.b2 }
+          : maps.get(room)?.ents.find((e) => `${e.t}#${e.id}` === id)
+        if (!e) return []
+        const at = {
+          t: e.t,
+          x: v.s[0][1],
+          y: v.s[0][2],
+          k: e.k,
+          ...(e.d === undefined ? {} : { d: e.d }),
+          ...boxes(e),
+        }
+        return [{ room, id, e: at, v }]
+      },
+    ),
+  )
   /** The flat line pressed on a row, or -1 for a frame the pause command adds by itself. */
   const lineOf = (row: number) => {
     if (track.插入.some(([from, n]) => from <= row && row < from + n)) return -1
@@ -154,17 +205,46 @@ export function cut(track: Track, lines: Line[], maps: Map<string, RoomMap>) {
     const mv: Record<string, number[][]> = {}
     const on: Record<string, number[][]> = {}
     const gone: Record<string, number> = {}
-    for (const [id, { s, e = Infinity }] of Object.entries(track.mv[name] ?? {})) {
-      if (HIDDEN.test(id.split('#')[0])) continue
+    const got: Record<string, number> = {}
+    const more: Record<'bs' | 'beam' | 'ice' | 'fire', Record<string, unknown[]>> = {
+      bs: {},
+      beam: {},
+      ice: {},
+      fire: {},
+    }
+    const add = (id: string, v: Thing) => {
+      // Once it counted, only the picture of that is left of it.
+      const e = Math.min(v.e ?? Infinity, v.拿?.[1] ?? Infinity)
       if (from <= e && e < to - 1) gone[id] = e - from
-      const seen = part(s, from, to)
-      if (!seen.length || s[0][0] > to || e < from) continue
+      const seen = part(v.s, from, to)
+      if (!seen.length || v.s[0][0] > to || e < from) return
       const moves = seen.filter((v, i) => !i || v[1] !== seen[i - 1][1] || v[2] !== seen[i - 1][2])
       const live = seen.filter((v, i) => v.length > 3 && (!i || v[3] !== seen[i - 1][3]))
       const start = home.get(id)
       if (moves.length > 1 || !start || start[0] !== moves[0][1] || start[1] !== moves[0][2])
         mv[id] = moves.map((v) => v.slice(0, 3) as number[])
       if (live.some((v) => !v[3])) on[id] = live.map((v) => [v[0], v[3]!])
+      if (v.拿 && v.拿[0] <= to) got[id] = Math.max(0, v.拿[0] - from)
+      if (v.bs) more.bs[id] = part(v.bs, from, to).map(([row, b]) => [row, b.map(shape)])
+      if (v.线) more.beam[id] = part(v.线, from, to)
+      if (v.冰) more.ice[id] = part(v.冰, from, to)
+      if (v.火) more.fire[id] = part(v.火, from, to)
+    }
+    for (const [id, v] of Object.entries(track.mv[name] ?? {}))
+      if (!v.t && !hidden(id.split('#')[0])) add(id, v)
+    const own: Entity[] = []
+    const plan = maps.get(name)
+    for (const { room, id, e, v } of guests) {
+      const last = Math.min(v.e ?? Infinity, v.拿?.[1] ?? Infinity)
+      if ((!v.t && room === name) || v.s[0][0] > to || last < from) continue
+      // Something the game made while the player was on the way here is noted down under the room before.
+      const way: [row: number, x: number, y: number, ...unknown[]][] = v.线 ?? v.s
+      const inside = ([, x, y]: (typeof way)[number]) =>
+        !plan || (x > plan.x - 48 && x < plan.x + plan.w + 48 && y > plan.y - 48 && y < plan.y + plan.h + 48)
+      if (!part(way, from, to).some(inside)) continue
+      const key = v.t ? id : `${id}@${room}`
+      add(key, v)
+      own.push({ ...e, id: key } as Entity)
     }
     // Row r shows what was pressed on row r-1, so the first line belongs to row 1.
     const runs: [frames: number, line: number][] = []
@@ -202,6 +282,9 @@ export function cut(track: Track, lines: Line[], maps: Map<string, RoomMap>) {
         on,
         gone,
         runs,
+        ...(own.length ? { own } : {}),
+        ...(Object.keys(got).length ? { got } : {}),
+        ...Object.fromEntries(Object.entries(more).filter(([, of]) => Object.keys(of).length)),
       },
     }
   })

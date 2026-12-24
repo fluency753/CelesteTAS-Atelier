@@ -22,6 +22,7 @@ import {
   type Official,
   type Step,
 } from './next-official.js'
+import { hash } from './core.js'
 import type { Brief, Chapter, Detail, Ours, TrackInfo } from './next-data.js'
 
 export const GITHUB = 'https://github.com/' + REPOSITORY
@@ -215,7 +216,7 @@ export function page(
   const official = tracks.find((t) => t.sha === now.text.split('-')[0])
   const compare = e.before.map(([room]): RoomWays => {
     const versions = ways(room, e, o, ours, tracks)
-    const [sha, n] = versions.find((v) => v.route)?.route?.split('/') ?? []
+    const [sha, , n] = versions.find((v) => v.route)?.route?.split(/[-/]/) ?? []
     const name = sha && tracks.find((t) => t.sha === sha)!.rooms[+n]
     return {
       room,
@@ -272,9 +273,10 @@ export function ways(
 ): Way[] {
   const { h, v } = o.history
   const routeOf = (text: string) => {
-    const sha = text.split('-')[0]
-    const n = tracks.find((t) => t.sha === sha)?.labels[room]
-    return n === undefined ? undefined : `${sha}/${n}`
+    const track = tracks.find((t) => t.sha === text.split('-')[0])
+    const n = track?.labels[room]
+    // Browsers keep a route for good. The same file can be drawn anew, and then it has another address.
+    return n === undefined ? undefined : `${track!.sha}-${hash(track!.made).slice(0, 6)}/${n}`
   }
   /** The same keys can be in many versions: the first one tells who did it, the shown one is drawn. */
   type Seen = { hash: string; first: number; shown: number }

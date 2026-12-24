@@ -413,9 +413,9 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
     c.header('Content-Type', 'application/json; charset=utf-8')
     return c.body(gunzipSync(found.body).toString())
   }
-  app.get('/api/next/routes/:sha{[0-9a-f]{12}}/:n{[0-9]{1,4}\\.json}', (c) =>
+  app.get('/api/next/routes/:sha{[0-9a-f]{12}(?:-[0-9a-f]{6})?}/:n{[0-9]{1,4}\\.json}', (c) =>
     piece(c, 'select body from atelier_next.track_rooms where sha=$1 and n=$2', [
-      c.req.param('sha'),
+      c.req.param('sha').slice(0, 12),
       parseInt(c.req.param('n')),
     ]),
   )

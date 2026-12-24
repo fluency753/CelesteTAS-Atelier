@@ -214,6 +214,7 @@ const map = (name: string) => ({
   ents: [
     { t: 'Spikes', id: 1, x: 120, y: 56, k: '伤害', d: 'Up', b: [['方', 8, 3, 0, -3]] },
     { t: 'EventTrigger', id: 2, x: 0, y: 0, k: '触发', b: [['方', 8, 8, 0, 0]] },
+    { t: 'musicFadeTrigger', id: 3, x: 0, y: 0, k: '触发', b: [['方', 8, 8, 0, 0]] },
   ],
 })
 

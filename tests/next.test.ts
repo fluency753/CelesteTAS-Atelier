@@ -426,8 +426,8 @@ test('the new site: sync, pages and the official repository', async (t) => {
     const map = await get<RoomMap>(`maps/${place.map}.json`)
     eq(
       map.ents.map((x) => x.id),
-      ['Spikes#1'],
-      'triggers nobody sees are left out',
+      ['Spikes#1', 'EventTrigger#2'],
+      'areas that only change the music are left out',
     )
     for (const way of place.versions) {
       const text = await get<TextPage>(`text/2b/${way.text}.json`)

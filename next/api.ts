@@ -275,7 +275,18 @@ export type Updates = { rev: number; batches: Batch[]; official: OfficialBatch[]
 
 /** A room as the comparer draws it. Shapes are [width, height, x, y] or ['圆', radius, radius, x, y]. */
 export type Shape = (string | number)[]
-export type Entity = { t: string; id: string; x: number; y: number; k: string; d?: string; b: Shape[] }
+export type Entity = {
+  t: string
+  id: string
+  x: number
+  y: number
+  k: string
+  d?: string
+  b: Shape[]
+  /** More boxes of its own: what each is for, then its shape. 弹 throws up whoever comes from above, 伤 kills (and
+   *  then `b` does not), 抓 is as far as a hand reaches, 炸 sets it off. */
+  b2?: [use: string, ...Shape][]
+}
 export type RoomMap = {
   name: string
   x: number
@@ -309,6 +320,18 @@ export type Piece = {
   on: Record<string, [row: number, awake: number][]>
   gone: Record<string, number>
   runs: [frames: number, line: number][]
+  /** Things the map does not have: they came later, or came along from another room. `mv` says from when on. */
+  own?: Entity[]
+  /** The row it was taken on. From there it follows the player, until it is `gone`. */
+  got?: Record<string, number>
+  /** Boxes that change on the way. */
+  bs?: Record<string, [row: number, boxes: Shape[]][]>
+  /** A laser starts 12 pixels from here, in this direction, and is 4 wide. Phases: 0 it aims, 1 it stands still,
+   *  2 it kills, 3 it fades. */
+  beam?: Record<string, [row: number, x: number, y: number, angle: number, phase: number][]>
+  /** A ball of fire that is one of ice, and a bumper that burns: from this row on, or no more. */
+  ice?: Record<string, [row: number, is: number][]>
+  fire?: Record<string, [row: number, is: number][]>
 }
 
 /* ---------- what the old site held ---------- */

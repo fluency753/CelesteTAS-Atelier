@@ -46,7 +46,7 @@ import { cut, mapOf, type RoomMap, type Track } from './next-routes.js'
 import { wholeRuns } from './next-whole.js'
 
 /** Raise this when the way routes are cut changes, so that a sync replaces the pieces. */
-const CUTTER = 2
+const CUTTER = 3
 /** Words of the list for which the site has its own. */
 const WORDS: [theirs: RegExp, ours: string][] = [
   [/照[搬抄](?:官方版?)?/g, '接续官方版'],

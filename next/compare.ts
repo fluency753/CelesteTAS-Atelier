@@ -1,6 +1,16 @@
 // Two versions of one room side by side: the routes drawn frame by frame, the status panel, and the
 // keys. Drawing, panel and wording follow the sample they were approved with.
-import { get, type Entity, type Piece, type RoomMap, type RoomWays, type TextPage, type Way } from './api.js'
+import {
+  get,
+  type Entity,
+  type Piece,
+  type RoomMap,
+  type RoomWays,
+  type Shape,
+  type TextPage,
+  type Way,
+} from './api.js'
+import { VEILS, areaOf, areas, type Areas } from './areas.js'
 import { flat, rooms, type Line } from './core.js'
 import { entity } from './entities.js'
 import { copy, fromText, list, match, pad, type Book, type Match } from './keys.js'
@@ -34,7 +44,21 @@ export type Options = {
 }
 type View = [x: number, y: number, w: number, h: number]
 type Context = CanvasRenderingContext2D
-const COLOURS = ['bg', 'ink', 'sub', 'line', 'wall', 'edge', 'same', 'red', 'grid', 'dot', 'mid'] as const
+const COLOURS = [
+  'collect',
+  'bg',
+  'ink',
+  'sub',
+  'line',
+  'wall',
+  'edge',
+  'same',
+  'red',
+  'grid',
+  'dot',
+  'mid',
+  ...VEILS,
+] as const
 
 const HTML = `
 <div class="seg rooms" id="rms" role="group" aria-label="房间" hidden></div>
@@ -51,7 +75,7 @@ const HTML = `
 <div class="ctl"><button id="jump">跳到不同处</button><button id="nj">下一次起跳</button><button id="nd">下一次冲刺</button>
 <div class="seg" id="spd" role="group" aria-label="速度"><button data-v="1">原速</button><button data-v=".5">½</button><button data-v=".25">¼</button><button data-v=".1">⅒</button></div>
 <div class="seg" id="zm" role="group" aria-label="放大"><button data-v="1">整屏</button><button data-v="2">2×</button><button data-v="4">4×</button><button data-v="8">8×</button></div></div>
-<ul class="key"><li><i></i>碰撞箱</li><li><i class="h"></i>伤害箱</li><li><i class="t"></i>触发范围</li>
+<ul class="key"><li><i></i>碰撞箱</li><li><i class="h"></i>伤害箱</li><li><i class="t"></i>触发范围</li><li><i class="c"></i>能拿的</li>
 <li id="kz" hidden><i class="z"></i>淡的刺球这一帧还没醒，碰到不会死</li>
 <li><i class="p"></i>角色坐标 Pos，含亚像素，8× 看得最清楚</li><li><i class="j"></i>起跳</li>
 <li>方格 8×8 像素，数字是坐标</li>
@@ -155,6 +179,7 @@ export function mount(el: HTMLElement, compared: Compared[], o: Options) {
   let A: Side
   let B: Side
   let map: RoomMap | null = null
+  let veils: Areas = []
   /** The routes there are. With only one, the picture shows that one. */
   let routes: [a: Route | null, b: Route | null] | null = null
   let m: Match | null = null
@@ -321,6 +346,56 @@ export function mount(el: HTMLElement, compared: Compared[], o: Options) {
       }
     g.stroke()
   }
+  /** What does something to whoever is in it: under everything else, and light enough not to be in the way.
+   *  Those for the camera are the most, and some fill the room. */
+  function under(g: Context) {
+    for (const { veil, all } of veils) {
+      g.globalAlpha = veil === 'camera' ? 0.075 : 0.15
+      g.fillStyle = colour[veil]
+      g.fill(all)
+    }
+    g.globalAlpha = 1
+  }
+  /** What they are, in the upper left corner of what can be seen of them. */
+  function names(g: Context, s: number, d: number, from: number, [x, y, w, h]: View) {
+    const { solids } = map!
+    // The numbers of the grid stand along the edges of the picture.
+    const [left, top] = [x + (32 * d) / s, y + (17 * d) / s]
+    const taken: View[] = []
+    g.setTransform(1, 0, 0, 1, 0, 0)
+    for (const { veil, named } of veils)
+      for (const { name, boxes } of named) {
+        const [wide, tall] = [(name.length * 11 * d) / s, (14 * d) / s]
+        /** Not on a wall, where the veil does not show, nor on another name. */
+        const free = ([a, b]: number[]) =>
+          a + wide < x + w &&
+          b + tall < y + h &&
+          solids[Math.floor((b - map!.y + 1) / 8)]?.[Math.floor((a - map!.x + 1) / 8)] !== '#' &&
+          !taken.some(([p, q, r]) => p < a + wide && a < p + r && Math.abs(q - b) < tall)
+        const spots = boxes.flatMap(([a, b, c, e]) => {
+          const [l, t] = [Math.max(a, left), Math.max(b, top)]
+          const [across, down] = [a + c - l, b + e - t].map((n) => Math.max(0, Math.ceil(n / 8)))
+          return Array.from({ length: across * down }, (_, i) => [
+            l + (i % across) * 8,
+            t + Math.floor(i / across) * 8,
+          ])
+        })
+        const spot = spots.sort((p, q) => p[1] - q[1] || p[0] - q[0]).find(free)
+        if (!spot) continue
+        taken.push([spot[0], spot[1], wide, tall])
+        write(
+          g,
+          d,
+          name,
+          from + (spot[0] - x) * s + 3 * d,
+          (spot[1] - y) * s + 2 * d,
+          colour[veil],
+          11,
+          'left',
+          'top',
+        )
+      }
+  }
   /** Slanted lines: a hurtbox. The two players slant the other way, so they can be told apart. */
   function hatch(
     g: Context,
@@ -347,65 +422,113 @@ export function mount(el: HTMLElement, compared: Compared[], o: Options) {
     g.stroke()
     g.restore()
   }
-  const where = (v: Route, r: number, e: Entity): [number, number] => {
+  /** Where a thing is on a row. What came later than the map is not there before that. */
+  const where = (v: Route, r: number, e: Entity): [number, number] | null => {
     const move = v.mv[e.id] && last(v.mv[e.id], r)
-    return move ? [move[1], move[2]] : [e.x, e.y]
+    return move ? [move[1], move[2]] : v.own?.includes(e) ? null : [e.x, e.y]
   }
-  const awake = (v: Route, r: number, e: Entity) => {
-    const on = v.on[e.id] && last(v.on[e.id], r)
-    return on ? !!on[1] : true
+  /** A thing can be switched on and off on the way. */
+  const is = (runs: Record<string, [number, number][]> | undefined, e: Entity, r: number) => {
+    const now = runs?.[e.id] && last(runs[e.id], r)
+    return now ? !!now[1] : null
+  }
+  type Placed = { at: View; round: boolean }
+  const placed = (q: Shape, x: number, y: number): Placed => {
+    const round = q[0] === '圆'
+    const [w, h, ox, oy] = (round ? q.slice(1) : q) as number[]
+    return { at: round ? [x + ox - w, y + oy - w, w * 2, w * 2] : [x + ox, y + oy, w, h], round }
+  }
+  /** A laser: a dashed line while it aims, a full one once it stands still, and as wide as it kills. */
+  function laser(g: Context, u: number, [, x, y, angle, phase]: [number, number, number, number, number]) {
+    const [a, b] = [Math.cos(angle), Math.sin(angle)]
+    g.strokeStyle = colour.ink
+    g.beginPath()
+    g.moveTo(x + a * 12, y + b * 12)
+    g.lineTo(x + a * 2000, y + b * 2000)
+    if (phase === 2) {
+      g.globalAlpha = 0.35
+      g.lineWidth = 4
+      g.stroke()
+      g.globalAlpha = 1
+    }
+    g.globalAlpha = phase === 3 ? 0.3 : 1
+    g.lineWidth = u
+    g.setLineDash(phase ? [] : [5 * u, 4 * u])
+    g.stroke()
+    g.setLineDash([])
+    g.globalAlpha = 1
   }
   /** Things: the ground of the box, the thing itself, then a thin edge. With `than`, only those that
    *  are somewhere else than in the other route. */
   function things(g: Context, v: Route, r: number, s: number, d: number, see: View, than?: [Route, number]) {
     const u = d / s
-    for (const e of map!.ents) {
-      if (r > (v.gone[e.id] ?? Infinity)) continue
-      const [x0, y0] = where(v, r, e)
-      const [w0, h0, ox, oy] = e.b[0][0] === '圆' ? [16, 16, -8, -8] : (e.b[0] as number[])
-      if (x0 + ox - 12 > see[0] + see[2] || x0 + ox + w0 + 12 < see[0]) continue
-      if (y0 + oy - 12 > see[1] + see[3] || y0 + oy + h0 + 12 < see[1]) continue
-      if (than) {
-        const [x, y] = where(than[0], than[1], e)
-        if (x === x0 && y === y0) continue
+    const line = ({ at, round }: Placed, half = false) => {
+      g.beginPath()
+      if (round) g.arc(at[0] + at[2] / 2, at[1] + at[3] / 2, at[2] / 2, 0, half ? Math.PI : 7)
+      else g.rect(...at)
+      g.stroke()
+    }
+    for (const e of v.own ? [...map!.ents, ...v.own] : map!.ents) {
+      if (r > (v.gone[e.id] ?? Infinity) || areaOf(e.t)) continue
+      const spot = where(v, r, e)
+      if (!spot) continue
+      const beam = v.beam?.[e.id] && last(v.beam[e.id], r)
+      if (beam) {
+        if (!than) laser(g, u, beam)
+        continue
       }
-      const live = awake(v, r, e)
-      const boxes = e.b.map((q): { at: View; round: boolean } => {
-        if (q[0] !== '圆') {
-          const [w, h, x, y] = q as number[]
-          return { at: [x0 + x, y0 + y, w, h], round: false }
-        }
-        const [, radius, , x, y] = q as number[]
-        return { at: [x0 + x - radius, y0 + y - radius, radius * 2, radius * 2], round: true }
-      })
+      const [x0, y0] = spot
+      const boxes = ((v.bs?.[e.id] && last(v.bs[e.id], r)?.[1]) || e.b).map((q) => placed(q, x0, y0))
+      const ice = !!is(v.ice, e, r)
+      const more = (e.b2 ?? [])
+        .filter(([use]) => use !== '弹' || e.t !== 'FireBall' || ice)
+        .map(([use, ...q]) => ({ use, ...placed(q, x0, y0) }))
+      const near = ({ at: [x, y, w, h] }: Placed) =>
+        x - 12 < see[0] + see[2] && x + w + 12 > see[0] && y - 12 < see[1] + see[3] && y + h + 12 > see[1]
+      if (![...boxes, ...more].some(near)) continue
+      if (than) {
+        const other = where(than[0], than[1], e)
+        if (other && other[0] === x0 && other[1] === y0) continue
+      }
+      const live = is(v.on, e, r) ?? true
+      const taken = r >= (v.got?.[e.id] ?? Infinity)
+      // Some have a box of their own for that. With `b` they only bump into walls.
+      const own = more.filter(({ use }) => use === '伤')
+      const bumps = own.length > 0 || e.t === 'Puffer'
+      const kills = own.length ? own : e.k === '伤害' || is(v.fire, e, r) ? boxes : []
       if (!than) {
-        g.globalAlpha = live ? 1 : 0.3
-        for (const { at, round } of boxes) {
-          if (e.k === '碰撞' && live) {
-            g.fillStyle = colour.wall
-            g.fillRect(...at)
-          }
-          if (e.k === '伤害' && live) {
+        g.globalAlpha = live || taken ? 1 : 0.3
+        if (e.k === '碰撞' && live) {
+          g.fillStyle = colour.wall
+          for (const { at } of boxes) g.fillRect(...at)
+        }
+        if (live)
+          for (const { at, round } of kills) {
             g.globalAlpha = 0.6
             hatch(g, at, colour.ink, s, d, { round })
             g.globalAlpha = 1
           }
-        }
-        g.fillStyle = g.strokeStyle = colour.edge
+        g.fillStyle = g.strokeStyle = e.k === '收集' ? colour.collect : colour.edge
         g.lineWidth = 1.2 * u
-        entity(g, e, x0, y0)
+        entity(g, e, x0, y0, ice)
         g.globalAlpha = 1
       }
-      if (!live && e.k === '伤害') continue
-      g.strokeStyle = than ? colour.red : e.k === '碰撞' || e.k === '单向' ? colour.edge : colour.ink
+      if (taken || (!live && e.k === '伤害')) continue
       g.lineWidth = u
-      g.setLineDash(e.k === '触发' || !live ? [3 * u, 2.5 * u] : [])
-      for (const { at, round } of boxes)
-        if (round) {
-          g.beginPath()
-          g.arc(at[0] + at[2] / 2, at[1] + at[3] / 2, at[2] / 2, 0, 7)
-          g.stroke()
-        } else g.strokeRect(...at)
+      g.strokeStyle = than
+        ? colour.red
+        : e.k === '碰撞' || e.k === '单向'
+          ? colour.edge
+          : e.k === '收集'
+            ? colour.collect
+            : colour.ink
+      g.setLineDash(e.k === '触发' || e.k === '收集' || !live ? [3 * u, 2.5 * u] : [])
+      if (!bumps) for (const box of boxes) line(box)
+      for (const { use, ...box } of more) {
+        g.setLineDash(use === '伤' ? [] : [3 * u, 2.5 * u])
+        if (!than && (use === '抓' || use === '炸')) g.strokeStyle = colour.edge
+        line(box, use === '炸')
+      }
       g.setLineDash([])
     }
   }
@@ -617,9 +740,13 @@ export function mount(el: HTMLElement, compared: Compared[], o: Options) {
       g.fillStyle = colour.bg
       g.fillRect(from, 0, wide, h)
       g.setTransform(s, 0, 0, s, from - x * s, -y * s)
+      under(g)
       walls(g, s, d, see)
       things(g, p.v, p.r, s, d, see)
       if (q) things(g, q.v, q.r, s, d, see, [p.v, p.r])
+      g.save()
+      names(g, s, d, from, see)
+      g.restore()
       people.forEach((one, i) =>
         path(g, one.v, one.same, one.ink, d / s, {
           marks: zoom > 1 && who.includes(one),
@@ -673,6 +800,7 @@ export function mount(el: HTMLElement, compared: Compared[], o: Options) {
       q.fillStyle = colour.bg
       q.fillRect(0, 0, w, h)
       q.setTransform(s, 0, 0, s, -x * s, -y * s)
+      under(q)
       walls(q, s, d)
       for (const one of people) path(q, one.v, one.same, one.ink, d / s)
       small = { key, picture }
@@ -849,6 +977,7 @@ export function mount(el: HTMLElement, compared: Compared[], o: Options) {
     if (mine !== turn) return
     small = null
     map = ground
+    veils = areas(map?.ents ?? [])
     routes = map && (A.route || B.route) ? [A.route, B.route] : null
     const [a, b] = books()
     m = match(a.keys, b.keys)

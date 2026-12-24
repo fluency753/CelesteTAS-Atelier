@@ -1,0 +1,187 @@
+// What a route brings into a room besides the player: things that come later, follow, change or fire.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { areaOf, areas } from '../next/areas.js'
+import type { Entity, Piece } from '../next/api.js'
+import { flat, frames, split } from '../next/core.js'
+import { cut, mapOf, type RoomMap, type Track } from '../scripts/next-routes.js'
+
+const eq: (a: unknown, b: unknown, why?: string) => void = assert.deepEqual
+const text =
+  '#Start\n  10,R\n\n#lvl_a\n  10,R\n  10,R,J\n\n#lvl_b\n  20,R\n  10,R,X\nChapterTime: 0:01.020(60)\n'
+const room = (name: string, x: number, ents: RoomMap['ents']): RoomMap => ({
+  ...{ name, x, y: 0, w: 320, h: 184 },
+  solids: Array(23).fill('.'.repeat(40)),
+  ents,
+})
+const berry = { t: 'Strawberry', id: 5, x: 40, y: 80, k: '收集', b: [['方', 14, 14, -7, -7]] }
+const maps = new Map(
+  [
+    room('a', 0, [
+      berry,
+      {
+        t: 'Seeker',
+        id: 6,
+        x: 90,
+        y: 60,
+        k: '伤害',
+        b: [['方', 6, 6, -3, -3]],
+        b2: [['伤', '方', 12, 8, -6, -2]],
+      },
+      { t: 'WindTrigger', id: 7, x: 16, y: 0, k: '区', b: [['方', 64, 184, 0, 0]] },
+      { t: 'musicFadeTrigger', id: 8, x: 16, y: 0, k: '区', b: [['方', 64, 184, 0, 0]] },
+      { t: 'Torch', id: 9, x: 16, y: 0, k: '触发', b: [['方', 8, 8, 0, 0]] },
+      { t: 'Bonfire', id: 10, x: 16, y: 0, k: '触发', b: [] },
+    ]),
+    room('b', 320, [{ t: 'FireBall', id: 1, x: 400, y: 60, k: '伤害', b: [['圆', 6, 6, 0, 0]] }]),
+  ].map((r) => [r.name, r]),
+)
+/** Rows 0 to 29 are in room a, the others in b. */
+function route(mv: Track['mv']): Track {
+  const n = 60
+  const row = (c: string) => c.repeat(n)
+  const zero = Array<number>(n).fill(0)
+  const keys = Object.fromEntries([...'jcdmrlzaw'].map((k) => [k, row('0')]))
+  return {
+    ...{ 章: '1A', sha256: '', n, 总计时: n, 计时种类: '章节计时', 没放的: 0, tas展开后行数: n },
+    ...{ 段: [{ 行: [0, n - 1] }], 行号: [[0, 0]], 插入: [], 事件: [[29, 'room', 'b']] },
+    ...{ 房间: [['a', 0, 29], ['b', 30, 59]] as Track['房间'] }, // prettier-ignore
+    ...{
+      t: row('1'),
+      px: zero.map((_, i) => (i ? 8 : 16)),
+      py: zero,
+      sx: zero,
+      sy: zero,
+      vx: zero,
+      vy: zero,
+    },
+    ...{ st: [[0, 'Normal']], d: row('1'), g: row('1'), f: row('1'), boxes: [], bx: [[0, 0]] },
+    pn: { ...keys, jk: [] },
+    mv,
+  }
+}
+const pieces = (mv: Track['mv']) => {
+  const lines = flat(split(text), {}, '1A.tas')
+  eq(frames(lines).length, 60)
+  return cut(route(mv), lines, maps).visits.map((v) => v.body as unknown as Piece)
+}
+
+test('the map has what touches the player, and areas that change how a room is played', () => {
+  const map = mapOf(maps.get('a')!)
+  eq(
+    map.ents.map((e) => e.id),
+    ['Strawberry#5', 'Seeker#6', 'WindTrigger#7'],
+  )
+  eq([map.ents[1].b, map.ents[1].b2], [[[6, 6, -3, -3]], [['伤', 12, 8, -6, -2]]])
+})
+
+test('a berry follows into the next room until it counts, and one that lies there still does not', () => {
+  const [a, b] = pieces({
+    a: {
+      'Strawberry#5': { s: [[0, 40, 80, 1], [12, 44, 78, 1], [31, 330, 70, 1], [40, 400, 70, 1]], e: 55, 拿: [10, 45] }, // prettier-ignore
+      'Torch#9': { s: [[0, 16, 0, 1]], e: 20 },
+    },
+  })
+  eq([a.got, a.gone, a.own], [{ 'Strawberry#5': 10 }, {}, undefined])
+  eq(a.mv['Strawberry#5'].slice(0, 2), [
+    [0, 40, 80],
+    [12, 44, 78],
+  ])
+  const id = 'Strawberry#5@a'
+  eq([b.own!.map((e) => [e.id, e.k, e.b]), b.got], [[[id, '收集', [[14, 14, -7, -7]]]], { [id]: 0 }])
+  // Rows count from the one on which the room begins. After 45 only the picture of its counting is left.
+  eq([b.mv[id].map((m) => m[0]), b.gone[id]], [[0, 1, 10], 15])
+  const [, none] = pieces({ a: { 'Strawberry#5': { s: [[0, 40, 80, 1]], e: 29 } } })
+  eq(none.own, undefined)
+})
+
+test('what the map does not have is in the room where it is, not where it was noted down', () => {
+  const ball = { t: 'Snowball', k: '伤害', b: [['方', 12, 9, -5, -2]], b2: [['弹', '方', 16, 6, -6, -8]] }
+  const [a, b] = pieces({
+    a: {
+      'Snowball~new1': { ...ball, s: [[20, 300, 50, 1], [21, 290, 50, 1]], e: 26 }, // prettier-ignore
+      'Curtain~new2': {
+        t: 'Curtain',
+        k: '碰撞',
+        b: [['方', 140, 12, -70, 33]],
+        s: [[28, 500, 90, 1]],
+        e: 59,
+      },
+      'ClutterBlock~new3': {
+        t: 'ClutterBlock',
+        k: '碰撞',
+        b: [['方', 8, 8, 0, 0]],
+        s: [[0, 100, 90, 1]],
+        e: 59,
+      },
+    },
+  })
+  eq(
+    a.own!.map((e) => [e.id, e.b2]),
+    [['Snowball~new1', [['弹', 16, 6, -6, -8]]]],
+  )
+  // It is not there before the first row of its way, nor after the last.
+  eq([a.mv['Snowball~new1'][0], a.gone['Snowball~new1']], [[20, 300, 50], 26])
+  eq(
+    b.own!.map((e) => e.id),
+    ['Curtain~new2'],
+  )
+})
+
+test('lasers, ice, fire and boxes that change begin with what was so when the room began', () => {
+  const [a, b] = pieces({
+    a: {
+      'FinalBossBeam~new1': {
+        ...{ t: 'FinalBossBeam', k: '伤害', b: [], s: [[25, 0, 0, 1]], e: 40 },
+        线: [[25, 330, 50, 1, 0], [35, 330, 50, 1, 2]], // prettier-ignore
+      },
+    },
+    b: {
+      'FireBall#1': {
+        s: [[30, 400, 60, 1]],
+        e: 59,
+        冰: [[30, 0], [50, 1]], // prettier-ignore
+        bs: [[30, [['圆', 6, 6, 0, 0]]], [44, [['圆', 6, 6, 0, 2]]]], // prettier-ignore
+      },
+    },
+  })
+  eq(a.beam, { 'FinalBossBeam~new1': [[25, 330, 50, 1, 0]] })
+  eq(b.beam!['FinalBossBeam~new1'], [
+    [0, 330, 50, 1, 0],
+    [5, 330, 50, 1, 2],
+  ])
+  eq([b.gone['FinalBossBeam~new1'], b.ice, b.fire], [10, { 'FireBall#1': [[0, 0], [20, 1]] }, undefined]) // prettier-ignore
+  eq(b.bs!['FireBall#1'][1], [14, [['圆', 6, 6, 0, 2]]])
+  assert.ok(!('own' in pieces({})[0]), 'nothing is said about what is not there')
+})
+
+test('areas of one kind are one shape, and those that touch have one name', () => {
+  /** Notes down what is drawn. */
+  class Path {
+    boxes: number[][] = []
+    rect = (...box: number[]) => void this.boxes.push(box)
+  }
+  Object.assign(globalThis, { Path2D: Path })
+  const at = (t: string, x: number, y: number, w: number, h: number): Entity => ({
+    ...{ t, id: t + x, x, y, k: '区' },
+    b: [[w, h, 0, 0]],
+  })
+  const [camera, wind, ...others] = areas([
+    at('CameraTargetTrigger', 0, 0, 16, 16),
+    at('CameraOffsetTrigger', 8, 8, 16, 16),
+    at('cameraOffsetTrigger', 100, 0, 8, 8),
+    at('WindTrigger', 0, 0, 8, 8),
+    at('WindAttackTrigger', 8, 0, 8, 8),
+    at('Spikes', 0, 0, 8, 8),
+  ])
+  eq(others, [])
+  eq([camera.veil, camera.named.map((n) => n.boxes.length)], ['camera', [2, 1]])
+  // Filled at once, so where two lie on each other it is no darker.
+  eq((camera.all as unknown as Path).boxes, [
+    [0, 0, 16, 16],
+    [8, 8, 16, 16],
+    [100, 0, 8, 8],
+  ])
+  eq([wind.veil, wind.named.map((n) => n.name)], ['wind', ['风', '雪球']])
+  eq([areaOf('lightFadeTrigger'), areaOf('NoRefillTrigger')], [undefined, ['story', '不补冲刺']])
+})

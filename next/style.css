@@ -29,6 +29,12 @@
   --grid: light-dark(#1a255017, #ffffff1c);
   --dot: light-dark(#1a25500b, #ffffff0d);
   --mid: light-dark(#1a25504d, #ffffff57);
+  /* What can be taken, and areas in a room: see next/areas.ts */
+  --collect: light-dark(#b3189a, #ff8fe3);
+  --camera: light-dark(#4263cc, #9db2ff);
+  --wind: light-dark(#007f8c, #56d4dd);
+  --spawn: light-dark(#2b7f3a, #7ee08f);
+  --story: light-dark(#9a5b00, #f3b95f);
   --sans: system-ui, 'PingFang SC', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
   --num: Archivo, 'Arial Narrow', system-ui, 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
   --mono: ui-monospace, Consolas, Menlo, monospace;
@@ -951,6 +957,9 @@ footer p {
 }
 .key .t {
   border: 1.5px dashed var(--ink);
+}
+.key .c {
+  border: 1.5px dashed var(--collect);
 }
 .key .z {
   width: 14px;
