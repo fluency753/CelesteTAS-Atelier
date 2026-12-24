@@ -137,12 +137,14 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
           ),
     ])
     const order = (e: Brief) => CHAPTERS.indexOf(e.chapter) * 1e6 + e.order
+    // Two at the same spot stay in the same order, however the database holds them.
+    const inOrder = (a: Brief, b: Brief) => order(a) - order(b) || (a.id < b.id ? -1 : 1)
     const came = new Map([
       ...uploads.map((r) => [r.what, r.time] as const),
       ...sent.map((r) => [r.id, r.listed] as const),
     ])
     return {
-      entries: [...entries.map((r) => r.brief), ...sent.map(visitor)].sort((a, b) => order(a) - order(b)),
+      entries: [...entries.map((r) => r.brief), ...sent.map(visitor)].sort(inOrder),
       chapters: new Map(chapters.flatMap(({ d }) => ('ours' in d ? [[d.id, d]] : []))),
       others: new Map(chapters.flatMap(({ d }) => ('ours' in d ? [] : [[d.id, d]]))),
       today: new Map(official.map((r) => [r.chapter, { ...r.now, last: r.last }])),

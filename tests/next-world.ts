@@ -111,6 +111,7 @@ const time = (n: number) => `FileTime: ${clock(n)}(${n})\n`
  *  together from all of them. One does not say how long it takes, and one reads 2B. */
 export const OTHERS: Record<string, string> = {
   '0 - Prologue.tas': timed([['p-01', filler('p', 10)]]),
+  '1D.tas': timed([['d-01', filler('1d', 10)]]),
   '1SH1.tas': '#lvl_1\n  10,R\n',
   '3HC.tas': `Read,3A,lvl_r-01,lvl_r-03\n\n#lvl_h-01\n  40,R\n   1,R,J\n${time(300)}`,
   '202/2BG.tas': `#Start\n  60\n\nRead,../2B,lvl_r-01,lvl_r-03\n${time(150)}`,

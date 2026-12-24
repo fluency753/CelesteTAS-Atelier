@@ -166,10 +166,26 @@ try {
   for (const width of [1280, 390]) {
     const p = await open('', width)
     await go(p, '/')
-    // The first page has the chapters and nothing of the others but the way to them.
-    eq(await p.locator('.chs .ch').count(), 25)
-    eq(await p.locator('main .tabs a').allInnerTexts(), ['单章', '无冲', '收集', '金草莓', '整局'])
+    // The first page has the chapters, under them the few files that stand with them, and the way to the others.
+    eq(await p.locator('.chs:not(.under) .ch').count(), 25)
+    const few = p.locator('.under')
+    await few.locator('.nil').nth(1).waitFor()
+    const said = (await few.innerText()).split(/\s+/)
+    eq(said, ['无冲', '1D', '暂无线索', '序章和尾声', 'Prologue', '暂无线索'])
+    const [nine, below] = [p.locator('.chs .ch').nth(24), few.locator('.ch').first()]
+    eq((await nine.boundingBox())!.x, (await below.boundingBox())!.x)
+    eq((await nine.boundingBox())!.width, (await below.boundingBox())!.width)
+    eq(await p.locator('main .tabs a').allInnerTexts(), ['单章', '收集', '金草莓', '整局'])
     eq(await p.locator('main .tabs a[aria-current]').innerText(), '单章')
+    await below.click()
+    await p.locator('main[data-page=file]').waitFor()
+    assert.match(await p.locator('.hero').innerText(), /全部章节\s+1D\s+1A 无冲/)
+    await p.locator('.crumb a').click()
+    await p.locator('main[data-page=home]').waitFor()
+    // It is there at once the second time, and where the list of the one was before.
+    eq((await few.innerText()).split(/\s+/), said)
+    await go(p, '/#dashless')
+    eq([await h1(p), await few.locator('.ch').count()], ['《蔚蓝》TAS 优化点', 2])
     await p.getByRole('link', { name: '金草莓' }).click()
     await p.getByRole('heading', { name: '金草莓', exact: true }).waitFor()
     eq(p.url(), origin + '/#golden')
@@ -209,7 +225,7 @@ try {
 
     await p.getByRole('link', { name: '整局' }).click()
     await p.getByRole('heading', { name: '整局', exact: true }).waitFor()
-    eq(await p.locator('.files .nm > .n').allInnerTexts(), ['Any%', 'Prologue'])
+    eq(await p.locator('.files .nm > .n').allInnerTexts(), ['Any%'])
     await p.getByRole('link', { name: 'Any%' }).click()
     await p.locator('.pieces').waitFor()
     eq(

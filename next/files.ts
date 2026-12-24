@@ -19,10 +19,12 @@ import {
   type Html,
 } from './parts.js'
 
-/** Those with a page. The few files of the last kind stand with the whole runs, which are what they are for. */
-const TABS: Category[] = ['side', 'dashless', 'collect', 'golden', 'full']
-const address = (kind: Category) =>
-  kind === 'side' ? '#home' : '#' + (TABS.includes(kind) ? kind : TABS.at(-1))
+/** Those with a page. */
+const TABS: Category[] = ['side', 'collect', 'golden', 'full']
+/** These few stand on the first page, under the chapters. */
+const UNDER: Category[] = ['dashless', 'other']
+const onFirst = (kind: Category) => kind === 'side' || UNDER.includes(kind)
+const address = (kind: Category) => '#' + (onFirst(kind) ? 'home' : kind)
 export const isKind = (h: string): h is Category => TABS.slice(1).includes(h as Category)
 export const kinds = (now: Category) =>
   `<ul class="tabs" aria-label="按种类看">${TABS.map((k) => {
@@ -76,33 +78,60 @@ function ruler(all: number[]) {
   return { from, at: (frames: number) => ((100 * (frames - from)) / (hi - from)).toFixed(2) + '%' }
 }
 
-/** All of one kind, as tiles like those of the chapters. Times are on the page of each. */
+/** A tile like those of the chapters. Times are on the page of each. */
+function one({ id, name, trip, ours }: FileHead) {
+  const { state, faster_by, done, waiting, stuck, leads } = ours!
+  return tile({
+    ...{ name: name + (trip ? ` <small>${trip}</small>` : ''), to: to(id) },
+    ...{ state: colourOf(state), ahead: faster_by },
+    ...{ done: done.length, waiting: waiting.length, leads: stuck.length + leads.length },
+  })
+}
+let last: FileHead[] = []
+/** Until the list has come, a tile says no more than what it is called. A long name may take two lines. */
+function under() {
+  const tiles = (k: Category) =>
+    BASELINES.filter((b) => b.kind === k).map(({ id, short }) => {
+      const name = short.replace(/([a-z])([A-Z])/, '$1<wbr>$2')
+      const f = last.find((x) => x.id === id)
+      if (f) return one({ ...f, name })
+      if (last.length) return ''
+      return `<a class="ch" data-s="out" ${to(id)}><span class="nm"><span class="n">${name}</span></span><span>&nbsp;</span></a>`
+    })
+  return UNDER.map((k) => {
+    const { title, about } = CATEGORIES[k]
+    const all = tiles(k).join('')
+    return all && `<li class="side"><span title="${about}">${title}</span></li><li>${all}</li>`
+  }).join('')
+}
+/** What stands under the chapters on the first page, each kind with its name over it. */
+export const rest = () => `<ol class="chs under">${under()}</ol>`
+/** Nobody waits for the list: the chapters are there without it. */
+export async function fill() {
+  const before = under()
+  last = (await get<FileList>('official.json' + rev()).catch(() => ({ files: last }))).files
+  const now = under()
+  const at = document.querySelector('.under')
+  if (at && now !== before) at.innerHTML = now
+}
+
+/** All of one kind. */
 export async function kind(k: Category): Promise<Html> {
   const { files } = await get<FileList>('official.json' + rev())
-  const one = ({ id, name, trip, ours }: FileHead) => {
-    const { state, faster_by, done, waiting, stuck, leads } = ours!
-    return tile({
-      ...{ name: name + (trip ? ` <small>${trip}</small>` : ''), to: to(id) },
-      ...{ state: colourOf(state), ahead: faster_by },
-      ...{ done: done.length, waiting: waiting.length, leads: stuck.length + leads.length },
-    })
-  }
-  /** A chapter begins on a line of its own, a little apart from the one before. */
-  const tiles = (list: FileHead[]) => {
-    const chapters = [...new Set(list.map((f) => f.chapter?.[0]))]
-    const group = (n?: string) => list.filter((f) => f.chapter?.[0] === n).map(one)
-    return `<ol class="chs files${k === 'full' ? ' long' : ''}">${chapters.map((n) => `<li>${group(n).join('')}</li>`).join('')}</ol>`
-  }
   const mine = files.filter((f) => f.kind === k)
-  const rest = k === TABS.at(-1) ? files.filter((f) => f.kind === 'other') : []
+  /** A chapter begins on a line of its own, a little apart from the one before. */
+  const chapters = [...new Set(mine.map((f) => f.chapter?.[0]))]
+  const tiles = chapters.map((n) => {
+    const group = mine.filter((f) => f.chapter?.[0] === n)
+    return `<li>${group.map(one).join('')}</li>`
+  })
   return {
     title: CATEGORIES[k].title,
     head: `<h1 tabindex="-1">${CATEGORIES[k].title}</h1><p>${CATEGORIES[k].about}下面数的是单章里找到、这里也用得上的，<span class="n">-几f</span> 是整份在真实游戏里跑出来的。</p>`,
     html: `${kinds(k)}
 ${key({ ...SAY, fast: '比官方版快' })}
-${mine.length ? tiles(mine) : empty('还没有数据', '过一阵再来。')}
-${mine.some((f) => f.trip) ? '<p class="sub after">1/3 是三趟里的第一趟，几趟合起来才拿得全。</p>' : ''}
-${rest.length ? `<h2>${CATEGORIES.other.title}</h2>${tiles(rest)}` : ''}`,
+${mine.length ? `<ol class="chs files${k === 'full' ? ' long' : ''}">${tiles.join('')}</ol>` : empty('还没有数据', '过一阵再来。')}
+${mine.some((f) => f.trip) ? '<p class="sub after">1/3 是三趟里的第一趟，几趟合起来才拿得全。</p>' : ''}`,
   }
 }
 
@@ -144,7 +173,7 @@ export async function file(b: Baseline, whole: boolean, list: (es: Head[]) => st
     : '提交里没写是谁省的，就写提交的人。'
   return {
     title: b.name === b.short ? b.name : `${b.short} ${b.name}`,
-    head: `<p class="crumb"><a href="${address(b.kind)}">‹ ${CATEGORIES[isKind(b.kind) ? b.kind : 'full'].title}</a></p>
+    head: `<p class="crumb"><a href="${address(b.kind)}">‹ ${onFirst(b.kind) ? '全部章节' : CATEGORIES[b.kind].title}</a></p>
 <div class="chead"><h1 class="n chn" data-s="${colourOf(state)}" tabindex="-1">${b.short}</h1>
 <p class="times">${b.name === b.short ? '' : `<span class="zh">${b.name}</span>`}${run ? `<span>换上我们的<b class="n">${run.time}</b><small>${run.frames} 帧</small></span>` : ''}${f.time ? `<span>官方版<b class="n">${f.time}</b><small>${f.frames} 帧</small></span>` : ''}${run ? `<span class="n up">-${faster_by}f<span class="vh">，比官方版快 ${faster_by} 帧</span></span>` : ''}</p></div>`,
     html: `<p class="note">${about.join('')} ${ext(f.url, `去看 ${esc(b.path)}`)}</p>

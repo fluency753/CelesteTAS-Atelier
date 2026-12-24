@@ -16,7 +16,7 @@ import { admin } from './admin.js'
 import { archive } from './archive.js'
 import { baseline } from './baselines.js'
 import type { Timing } from './core.js'
-import { file, isKind, kind as ofKind, kinds, others, updates } from './files.js'
+import { file, fill, isKind, kind as ofKind, kinds, others, rest, updates } from './files.js'
 import { copy } from './keys.js'
 import {
   $,
@@ -125,7 +125,7 @@ const order = (a: Head, b: Head) =>
 const sorted = (tab: Tab) =>
   `<p class="found">${tab === 'lead' ? '差得最少的在前，不按像素算的排最后。' : '新的在前。'}</p>`
 
-/* ---------- home: chapters only. The changes are listed once a chapter is opened ---------- */
+/* ---------- home: the chapters, and the few files that stand with them. The changes are listed once one is opened ---------- */
 function home(): Html {
   const cell = (c: string) => {
     const es = of(c)
@@ -147,7 +147,9 @@ function home(): Html {
     html: `${moved}${kinds('side')}
 ${key(SAY)}
 <ol class="chs"><li class="side" aria-hidden="true"><span>A 面</span><span>B 面</span><span>C 面</span></li>${[...'123456789'].map(row).join('')}</ol>
+${rest()}
 <p class="found">不分章看：<a href="#all">全部 ${all().length} 处</a>，<a href="#all-lead">只看线索 ${leads} 条</a></p>`,
+    after: () => void fill(),
   }
 }
 function everything(tab: Tab): Html {
@@ -480,7 +482,8 @@ function where(): Where {
     if (h === 'tokens') return { page: 'me', nav: '', make: tokens }
     if (h === 'admin') return { page: 'admin', nav: '', make: admin }
   }
-  if (h === 'home' || h === 'main') return { page: 'home', make: home }
+  // The one of its kind had a page of its own for an hour.
+  if (h === 'home' || h === 'main' || h === 'dashless') return { page: 'home', make: home }
   if (h === 'records') return { page: 'records', make: records }
   if (h === 'updates') return { page: 'updates', make: news }
   if (h === 'ai') return { page: 'ai', make: forAI }

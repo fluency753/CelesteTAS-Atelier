@@ -416,6 +416,23 @@ test('the new site: sync, pages and the official repository', async (t) => {
     ])
       eq((await call(bad)).status, 404, bad)
   })
+  await t.test('two at the same spot stay in the same order, however the database holds them', async () => {
+    const brief =
+      "update atelier_next.entries set brief=jsonb_set(brief,'{order}',to_jsonb($2::int)) where id=$1"
+    const put = async (id: string, order: number) => {
+      await db.query(brief, [id, order])
+      await db.query('update atelier_next.state set rev=rev+1')
+      return (await get<Index>('index.json?quick=1')).entries.slice(0, 2).map((e) => e.id)
+    }
+    const both =
+      "select (brief->>'order')::int as n from atelier_next.entries where id like '2b-r-0_' order by id"
+    const [{ n: one }, { n: two }] = (await db.query(both)).rows
+    const order = ['2b-r-01', '2b-r-02']
+    eq(await put('2b-r-02', one), order)
+    // A row that is written anew comes last when all of them are read.
+    eq(await put('2b-r-01', one), order)
+    eq(await put('2b-r-02', two), order)
+  })
   await t.test('a room can be drawn from three small answers', async () => {
     const e = await get<Page>('2b-r-02.json')
     const [place] = e.compare
@@ -681,6 +698,7 @@ test('the new site: sync, pages and the official repository', async (t) => {
     eq(
       files.filter((f) => f.kind !== 'side').map((f) => [f.id, f.kind, f.name, f.chapter, f.trip, f.frames]),
       [
+        ['1D', 'dashless', '1D', '1A', undefined, short('1D').frames],
         ['1SH1', 'collect', '1SH1', '1A', '2/3', null],
         ['3HC', 'collect', '3HC', '3A', undefined, 300],
         ['5S', 'collect', '5S', '5A', undefined, null],
@@ -690,7 +708,7 @@ test('the new site: sync, pages and the official repository', async (t) => {
         ['prologue', 'other', 'Prologue', undefined, undefined, short('prologue').frames],
       ],
     )
-    eq(files.length, CHAPTERS.length + 7)
+    eq(files.length, CHAPTERS.length + 8)
     eq([short('1SH1').time, short('1SH1').timing, short('1SH1').date], [null, null, null])
     eq([short('3HC').name_zh, short('3HC').by, short('3HC').date], ['3A 心＋磁带', 'Founder', at(1)])
     assert.match(short('any').url, /\/blob\/HEAD\/0%20-%20Any%25\.tas$/)

@@ -1780,6 +1780,13 @@ fieldset:disabled :is(input, textarea) {
 .chs .side span {
   padding-inline: 10px;
 }
+/* What stands under the chapters: longer names, which may take two lines. */
+.under .nm {
+  white-space: normal;
+}
+.under .side ~ .side {
+  margin-top: 9px;
+}
 /* Files of the other kinds. Those of a chapter are together. */
 .chs.files {
   gap: 20px;
@@ -1866,6 +1873,13 @@ fieldset:disabled :is(input, textarea) {
   }
   .chs .side span {
     padding-inline: 14px;
+  }
+  .under .ch {
+    grid-template-columns: minmax(90px, max-content) 94px 1fr;
+  }
+  .under .nm {
+    white-space: nowrap;
+    padding-inline-end: 14px;
   }
 }
 
