@@ -1,7 +1,7 @@
 /* A mountain at dawn, put together from squares like the game's own tiles: the title of a page stands in the
    night sky, what it lists lies in the snow, and buttons are keys. Green is played in the real game, gold is
    where ours is faster, blue is done and waits for the real game, purple is a lead; a chapter and its entries
-   use the same set. Red is only for the second route and for mistakes. */
+   use the same set. Red is for the second route, for mistakes, and for frames that were lost. */
 @font-face {
   font-family: Archivo;
   src: url(./font/archivo.woff2) format('woff2');
@@ -511,6 +511,13 @@ footer p {
   border-radius: 4px;
   padding: 0 6px;
   justify-self: start;
+}
+.fr.slow,
+.batch .fr.slow {
+  color: var(--red);
+}
+.batch .fr.slow {
+  background: light-dark(#fff1f0, #401a18);
 }
 .how {
   grid-column: 1/-1;
@@ -1393,9 +1400,6 @@ pre.code {
 .files .c {
   white-space: normal;
 }
-.files .slow {
-  color: var(--sub);
-}
 .others {
   display: flex;
   flex-wrap: wrap;
@@ -1607,9 +1611,6 @@ pre.code {
 .stairs .n,
 .stairs .fr {
   font-size: 16px;
-}
-.stairs .slow {
-  color: var(--sub);
 }
 .bar {
   display: flex;

@@ -92,6 +92,9 @@ export function saves(e: Head) {
   const kind = e.official.state === 'already_has_it' ? ' out' : e.status === 'verified' ? '' : ' wait'
   return `<span class="fr${kind}">-${e.frames}f</span>`
 }
+/** How a time changed: "-3f" is green, "+3f" is slower than before, and red. */
+export const change = (frames: number) =>
+  `<span class="fr${frames > 0 ? ' slow' : ''}">${frames > 0 ? '+' : '-'}${Math.abs(frames)}f</span>`
 /** Told apart by shape as well as by colour. */
 export const CHECK = {
   pass: ['yes', '对', '从头跑到尾，计时对得上', 'm5.6 10.4 3 3 5.9-6.5'],

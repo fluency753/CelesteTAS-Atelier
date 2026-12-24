@@ -207,6 +207,12 @@ try {
     await p.locator('.others a').first().click()
     await p.locator('main[data-page=file]').waitFor()
     assert.match(await p.locator('.note').innerText(), /官方文件里没写计时/)
+    // One that got slower says so in red.
+    for (const page of ['collect', 'c-3hc']) {
+      await go(p, '/#' + page)
+      const slower = p.locator('.fr', { hasText: '+2f' })
+      eq(await slower.evaluate((e) => getComputedStyle(e).color), 'rgb(217, 33, 28)', page)
+    }
     await go(p, '/#c-1SH1')
     assert.match(await h1(p), /没有这一页/)
     await go(p, '/#c-1sh1')

@@ -3,19 +3,21 @@
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { split } from '../next/core.js'
+import { clock, split } from '../next/core.js'
 import { archive } from '../scripts/next-archive.js'
 import { build, type Extra } from '../scripts/next-build.js'
 import { load, missing, plan, write } from '../scripts/next-sync.js'
 import { seed } from '../scripts/fixtures.js'
 import type { DB } from '../server/store.js'
-import { EXTRA, ROOMS, change, folder, world, type Mine } from './next-world.js'
+import { EXTRA, ROOMS, at, change, folder, world, type Mine } from './next-world.js'
 
 /** The same keys, some frames shorter. */
 const shorter = (line: string, by = 1) => `${parseInt(line) - by},${line.split(/,(.*)/)[1]}`
 export async function fill(db: DB) {
   const repo = world()
   const official = (chapter: string) => repo.at(repo.head, chapter + '.tas')!
+  const longer = official('3HC').replace(/FileTime.*/, `FileTime: ${clock(302)}(302)`)
+  repo.commit('+2f 3HC.tas from Ada', { '3HC.tas': longer }, at(3), 'Bot')
   const line = (chapter: string, room = 0) => ROOMS[chapter][room][1][0]
   const faster = (chapter: string, room = 0, by = 1) =>
     change(official(chapter), [[line(chapter, room), [shorter(line(chapter, room), by)]]], by)

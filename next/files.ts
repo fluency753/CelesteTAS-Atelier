@@ -2,7 +2,7 @@
 // what the official repository calls them, and a page for each file, which says it in Chinese as well.
 import { get, type FileHead, type FileList, type FilePage, type FileStep } from './api.js'
 import { BASELINES, CATEGORIES, baseline, type Baseline, type Category } from './baselines.js'
-import { date, empty, esc, ext, moment, rev, signed, type Html } from './parts.js'
+import { change, date, empty, esc, ext, moment, rev, signed, type Html } from './parts.js'
 
 /** Those with a page. The few files of the last kind stand with the whole runs, which are what they are for. */
 const TABS: Category[] = ['side', 'dashless', 'collect', 'golden', 'full']
@@ -32,10 +32,6 @@ export function others(id: string) {
 /** Who made it faster, and for a whole run in which of its files. */
 const who = ({ by, through }: { by: string; through?: string[] }) =>
   signed(by) + (through ? ` 的 ${through.map((id) => esc(baseline(id)!.short)).join('、')}` : '')
-const gained = (change: number | null) =>
-  change
-    ? `<span class="fr${change > 0 ? ' slow' : ''}">${change < 0 ? '-' : '+'}${Math.abs(change)}f</span>`
-    : ''
 
 /** Every time the timing of a file changed, the newest first. */
 export function updates(steps: FileStep[], whole: boolean, history: string, note: string) {
@@ -48,7 +44,7 @@ export function updates(steps: FileStep[], whole: boolean, history: string, note
 <ol class="stairs">${shown
     .map((s) => {
       const saved = Math.max(0, -s.change)
-      return `<li>${date(s.date)}<span>${who(s)}</span>${gained(s.change) || '<span></span>'}<span class="n">${s.frames}</span><i class="bar"><i style="width:${scale.at(s.frames)}"></i>${saved ? `<i style="width:${scale.at(scale.from + saved)}"></i>` : ''}</i></li>`
+      return `<li>${date(s.date)}<span>${who(s)}</span>${s.change ? change(s.change) : '<span></span>'}<span class="n">${s.frames}</span><i class="bar"><i style="width:${scale.at(s.frames)}"></i>${saved ? `<i style="width:${scale.at(scale.from + saved)}"></i>` : ''}</i></li>`
     })
     .join('')}</ol>
 ${all.length > shown.length ? `<p class="after"><button data-act="more">显示全部 ${all.length} 次</button></p>` : ''}
@@ -71,7 +67,7 @@ export async function kind(k: Category): Promise<Html> {
   const row = (f: FileHead) => `<tr>
 <th scope="row">${link(f.id)}${f.trip ? ` <small>${f.trip}</small>` : ''}</th>
 <td class="a">${f.time ? `<span class="n">${f.time}</span> <span class="sub r">${f.frames} 帧</span>` : '<span class="sub">官方没写计时</span>'}</td>
-<td class="b">${gained(f.change)}</td>
+<td class="b">${f.change ? change(f.change) : ''}</td>
 <td class="c">${f.date ? `${date(f.date)}${f.by ? `，${who(f)}` : ''}` : ''}</td></tr>`
   const table = (list: FileHead[]) => {
     // A little room between two chapters.

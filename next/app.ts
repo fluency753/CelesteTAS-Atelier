@@ -27,6 +27,7 @@ import {
   TONE,
   all,
   byId,
+  change,
   checked,
   date,
   day,
@@ -307,7 +308,7 @@ function batch(b: Batch) {
     const text = `[${esc(e.rooms.join(', ') + spot)}]`
     return byId(e.id) ? `<a href="#${e.id}">${text}</a>` : text
   }
-  const saves = (n: number) => `<span class="fr">${n < 0 ? '+' : '-'}${Math.abs(n)}f</span>`
+  const saves = (n: number) => change(-n)
   const each = (list: Spot[], text: (e: Spot) => string) => list.map((e) => `<li>${text(e)}</li>`).join('')
   const line = (color: State | 'out', head: string, places: string) =>
     `<section data-s="${color}"><h3>${head}</h3><ul>${places}</ul></section>`
