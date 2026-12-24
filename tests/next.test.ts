@@ -161,6 +161,29 @@ test('the new site: sync, pages and the official repository', async (t) => {
     await migrate(env.db)
     eq((await sync()).n, 0, 'running the migration again changes nothing')
   })
+  await t.test(
+    'histories that are missing are put in, if they end at the commit the site knows',
+    async () => {
+      const lost = ['3HC', 'any']
+      await db.query('delete from atelier_next.official where chapter=any($1)', [lost])
+      const known = (sha: string) => db.query('update atelier_next.state set head=$1', [sha])
+      const no = (e: unknown) =>
+        e instanceof Refused && /official\.json 记到官方的 \w{7}，库里查到 \w{7}/.test(e.message)
+      await known(repo.commits[0].sha)
+      await assert.rejects(sync(), no)
+      await known(repo.head)
+      const next = await sync()
+      eq(next.p.official, lost)
+      assert.match(next.lines.join('\n'), /官方历史：放进 2 份稿子的/)
+      // Somebody opened the site between the list and the writing, and it looked at GitHub.
+      await known(repo.commits[0].sha)
+      await assert.rejects(next.go(), no)
+      eq((await load(db)).official.has('any'), false)
+      await known(repo.head)
+      await next.go()
+      eq((await sync()).n, 0)
+    },
+  )
   await t.test('a sync refuses a folder that does not add up', async () => {
     const file = join(dir, '2B.tas')
     const text = readFileSync(file, 'utf8')
@@ -462,6 +485,7 @@ test('the new site: sync, pages and the official repository', async (t) => {
     await late(61)
     await Promise.all([checkOfficial(db, repo.fetch), checkOfficial(db, repo.fetch)])
     eq(repo.asked.length, 2, 'two visitors at once: one look')
+    eq([await checkOfficial(db, repo.fetch, true), repo.asked.length], [false, 3], 'unless it has to be now')
   })
   await t.test('an update of the same room marks the change', async () => {
     // Somebody else saves two frames in r-02 of 2B, by other means, and one in r-01 of 1A.

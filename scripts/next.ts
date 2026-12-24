@@ -1,6 +1,7 @@
 // Puts the verified files into the new site's tables, or builds the history of the official repository.
 //
-//   npm run next -- sync <folder>            lists what would change, writes nothing
+//   npm run next -- sync <folder>            has the site look at the official repository, lists what would
+//                                            change, writes nothing of it
 //   npm run next -- sync <folder> --write    writes it
 //   npm run next -- history <clone>          reads a clone of the official repository, needed once
 //   npm run next -- account <ref> <region>   makes this computer an account on the public site's database
@@ -32,7 +33,7 @@ import { dirname, join, resolve } from 'node:path'
 import type { Pool } from 'pg'
 import type { Mode } from '../next/desk.js'
 import { pool } from '../server/store.js'
-import { CHAPTERS, checkOfficial, gather, officialFile, type Text } from '../server/next-official.js'
+import { CHAPTERS, gather, officialFile, type Text } from '../server/next-official.js'
 import { archive, archiveOf } from './next-archive.js'
 import { Refused, build, type Extra } from './next-build.js'
 import { inWords } from './next-copy.js'
@@ -40,7 +41,7 @@ import { MODES, NOT_YET, desk, failed, played, turn, waiting } from './next-desk
 import { history } from './next-history.js'
 import { account, addTables, byUrl, fill, keep, online, putBack } from './next-online.js'
 import * as sim from './next-sim.js'
-import { describe, load, missing, plan, total, write, type Seeds } from './next-sync.js'
+import { describe, load, look, missing, plan, started, total, write, type Seeds } from './next-sync.js'
 import { PORT, local } from './local.js'
 
 const args = process.argv.slice(2)
@@ -135,6 +136,8 @@ async function sync() {
   const { db, where, took, close } = await database()
   try {
     say(`库：${where}`)
+    const old = await started(db)
+    if (old) say(await look(db, true))
     const have = await load(db, flag('online') ? join(extraAt, 'seen') : undefined)
     const official = Object.fromEntries(
       CHAPTERS.map((id) => [id, have.official.get(id) ?? seeds.chapters[id]]),
@@ -158,15 +161,8 @@ async function sync() {
       await write(db, p, rows, have, seeds, remove)
       say('写好了。')
     }
-    if (flag('write')) {
-      const changed = await checkOfficial(db)
-      const { checked, error } = (await db.query('select checked,error from atelier_next.state')).rows[0]
-      say(
-        error
-          ? `没查成官方仓库：${error}`
-          : `官方仓库查到 ${checked.toLocaleString('zh-CN')}${changed ? '，有更新' : ''}`,
-      )
-    }
+    // What official.json brought into a new database can be some days old.
+    if (flag('write') && !old) say(await look(db))
   } finally {
     await close()
     if (took) say(`库：一共取了 ${inWords(took())}`)

@@ -281,14 +281,15 @@ async function catchUp(
 
 /* ---------- once an hour, when somebody opens the site ---------- */
 export type State = { rev: number; checked: string | null; head: string | null; error: string | null }
-/** Looks at GitHub if the last look is an hour old. Returns whether anything on the site changed. */
-export async function checkOfficial(pool: Pool, fetcher: Fetch = fetch) {
+/** Looks at GitHub if the last look is an hour old, or if it has to be `now`. Returns whether anything on the
+ *  site changed. */
+export async function checkOfficial(pool: Pool, fetcher: Fetch = fetch, now = false) {
   const turn = (
     await pool.query(
-      `update atelier_next.state set tried=now()
-       where (checked is null or checked<now()-$1*interval '1 ms') and (tried is null or tried<now()-interval '5 minutes')
+      `update atelier_next.state set tried=now() where $2 or
+       (checked is null or checked<now()-$1*interval '1 ms') and (tried is null or tried<now()-interval '5 minutes')
        returning head`,
-      [HOUR],
+      [HOUR, now],
     )
   ).rows[0] as { head: string | null } | undefined
   if (!turn) return false
@@ -332,6 +333,12 @@ export async function checkOfficial(pool: Pool, fetcher: Fetch = fetch) {
     const db = await pool.connect()
     try {
       await db.query('begin')
+      const { rows } = await db.query('select head from atelier_next.state for update')
+      if (rows[0].head !== turn.head) {
+        // Somebody else looked in the meantime, and may have seen more.
+        await db.query('rollback')
+        return true
+      }
       for (const [chapter, o] of changed) await saveOfficial(db, chapter, o)
       await db.query('update atelier_next.state set rev=rev+$1', [changed.length ? 1 : 0])
       if (!failed) await db.query('update atelier_next.state set checked=now(),head=$1,error=null', [at])

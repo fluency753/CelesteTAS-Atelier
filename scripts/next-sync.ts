@@ -3,7 +3,7 @@ import type { Pool } from 'pg'
 import type { Spot } from '../next/api.js'
 import { BASELINES } from '../next/baselines.js'
 import { visitor, type Brief, type Chapter, type Detail, type Entry, type Log } from '../server/next-data.js'
-import { CHAPTERS, saveOfficial, type Official } from '../server/next-official.js'
+import { CHAPTERS, checkOfficial, saveOfficial, type Fetch, type Official } from '../server/next-official.js'
 import { Refused, type Rows } from './next-build.js'
 import { known } from './next-copy.js'
 import { hasDesk } from './next-desk.js'
@@ -65,10 +65,24 @@ const differ = (a: object, b: object) => {
   return [...new Set(keys.filter((k) => at(a, k) !== at(b, k)).map((k) => NAMES[k] ?? k))].join('、')
 }
 
-/** What the database has. `folder`: where the long rows are kept for the next time. */
-export async function load(db: Pool, folder?: string) {
+/** Has the site look at the official repository. Nobody may have opened it for a while, and a list that was made
+ *  with the official version of today has to be held against that one. */
+export async function look(db: Pool, now = false, fetcher?: Fetch) {
+  const changed = await checkOfficial(db, fetcher, now)
+  const { checked, error } = (await db.query('select checked,error from atelier_next.state')).rows[0]
+  return error
+    ? `没查成官方仓库：${error}`
+    : `官方仓库查到 ${checked.toLocaleString('zh-CN')}${changed ? '，有更新' : ''}`
+}
+/** Whether the database knows the official repository. A new one gets that from official.json. */
+export async function started(db: Pool) {
   const ready = (await db.query("select to_regclass('atelier_next.state') is not null as ok")).rows[0].ok
   if (!ready) throw new Refused('库里还没有新表。先跑 migrations/002-next.sql')
+  return (await db.query('select exists(select from atelier_next.official) as ok')).rows[0].ok as boolean
+}
+
+/** What the database has. `folder`: where the long rows are kept for the next time. */
+export async function load(db: Pool, folder?: string) {
   const sql = await db.connect()
   try {
     await sql.query('begin isolation level repeatable read read only')
@@ -80,6 +94,7 @@ export async function load(db: Pool, folder?: string) {
     const files = await rows('select sha,name from atelier_next.files')
     const tracks = await rows("select sha,d->>'made' as made from atelier_next.tracks")
     const maps = await rows('select chapter,room,sha from atelier_next.maps')
+    const [{ head }] = await rows('select head from atelier_next.state')
     const sent = (await hasDesk(sql))
       ? await rows("select id,entry,sender,played from atelier_desk.listed where kind='tas'")
       : []
@@ -90,6 +105,8 @@ export async function load(db: Pool, folder?: string) {
       files: new Map<string, string>(files.map((r) => [r.sha, r.name])),
       tracks: new Map<string, string>(tracks.map((r) => [r.sha, r.made])),
       maps: new Map<string, string>(maps.map((r) => [`${r.chapter} ${r.room}`, r.sha])),
+      /** The commit of the official repository that it has been followed up to. */
+      head: head as string | null,
       /** Only read here: what visitors sent in and is on the site. */
       sent: new Map<string, Entry>(sent.map((r) => [r.id, visitor<Entry>(r)])),
     }
@@ -99,9 +116,22 @@ export async function load(db: Pool, folder?: string) {
   }
 }
 export type Stored = Awaited<ReturnType<typeof load>>
+/** The site looks only at what comes after the commit it knows. If the histories that are put in end at another
+ *  one, what lies between the two would be missing for good. */
+function fits(seeds: Seeds, head: string | null) {
+  if (!head || seeds.head === head) return
+  const [made, known] = [seeds.head, head].map((sha) => sha.slice(0, 7))
+  throw new Refused(
+    `official.json 记到官方的 ${made}，库里查到 ${known}，对不上，放进去会漏掉中间的更新。` +
+      '先更新官方仓库的副本，再跑一遍 history',
+  )
+}
 /** The files of the official repository that the database has nothing about yet. */
-export const missing = (have: Stored, seeds: Seeds) =>
-  BASELINES.map((b) => b.id).filter((id) => !have.official.has(id) && seeds.chapters[id])
+export function missing(have: Stored, seeds: Seeds) {
+  const ids = BASELINES.map((b) => b.id).filter((id) => !have.official.has(id) && seeds.chapters[id])
+  if (ids.length && have.official.size) fits(seeds, have.head)
+  return ids
+}
 
 /** New, changed and gone rows of one kind. */
 function compare<T>(want: Map<string, T>, have: Map<string, unknown>, same: (a: T, b: any) => boolean) {
@@ -264,6 +294,8 @@ export async function write(db: Pool, p: Plan, rows: Rows, have: Stored, seeds: 
   }
   try {
     await sql.query('begin')
+    if (p.official.length && have.official.size)
+      fits(seeds, (await sql.query('select head from atelier_next.state for update')).rows[0].head)
     for (const id of p.official) await saveOfficial(sql, id, seeds.chapters[id])
     if (p.official.length && !have.official.size)
       await sql.query('update atelier_next.state set head=$1,checked=$2,tried=null', [seeds.head, seeds.at])
