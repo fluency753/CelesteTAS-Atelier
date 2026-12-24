@@ -1,6 +1,6 @@
 // Who is asking, from where, and what they sent. Shared by the old site and the new one.
 import type { Context } from 'hono'
-import { getCookie } from 'hono/cookie'
+import { getCookie, setCookie } from 'hono/cookie'
 import { Problem, check, hash } from './core.js'
 import type { Actor } from './domain.js'
 import type { Store } from './store.js'
@@ -24,6 +24,16 @@ export function authenticate(db: Pick<Store, 'find' | 'get'>, ctx: Context): Act
   const agent = token.agent ? db.get('agents', token.agent) : undefined
   check(!agent?.revoked && (!agent || agent.owner === token.owner), 'TOKEN_REVOKED', 401)
   return { user: db.get('accounts', token.owner), token, agent }
+}
+/** A marker beside the HttpOnly session cookie, for the page to read: whether it is worth asking who is signed
+ *  in. It holds no secret and grants nothing. */
+export function markSignedIn(ctx: Context) {
+  setCookie(ctx, 'atelier_signed', '1', {
+    secure: ctx.req.url.startsWith('https:') || !!process.env.VERCEL,
+    sameSite: 'Lax',
+    path: '/',
+    maxAge: 604800,
+  })
 }
 export function source(c: Context) {
   return process.env.VERCEL

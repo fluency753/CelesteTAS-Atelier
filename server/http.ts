@@ -2,16 +2,13 @@ import { Hono, type Context } from 'hono'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
 import { randomBytes } from 'node:crypto'
 import { ZodError } from 'zod'
-import { byteLength, check, hash, now, Problem, uid } from './core.js'
-import { admin, write, type Actor } from './domain.js'
-import { join, meta, openapi } from './docs.js'
-import { FileResult, read } from './read.js'
-import { DB, stats, type Store } from './store.js'
+import { check, hash, now, Problem, uid } from './core.js'
+import { DB, type Store } from './store.js'
 import { DiscordFailure, discordOAuth } from './discord.js'
 import { passwordAuth } from './password.js'
-import { intake } from './intake.js'
 import { nextRoutes } from './next.js'
-import { authenticate, requestBody, source } from './session.js'
+import { oldRoutes } from './old.js'
+import { authenticate, markSignedIn, requestBody, source } from './session.js'
 import type { Fetch } from './next-official.js'
 
 /** Somebody who signs in from a page of the new site goes back there. The page travels with the state: what
@@ -21,16 +18,6 @@ const placeOf = (state = '') => {
   const at = state.indexOf('.')
   const to = state.slice(at + 1)
   return at < 0 ? undefined : PLACE.test(to) ? to : 'home'
-}
-// A readable marker beside the HttpOnly session cookie. It holds no secret and grants nothing: the
-// page reads it to decide whether to ask for /me at all, so signed-out visitors no longer get a 401.
-function markSignedIn(ctx: Context) {
-  setCookie(ctx, 'atelier_signed', '1', {
-    secure: ctx.req.url.startsWith('https:') || !!process.env.VERCEL,
-    sameSite: 'Lax',
-    path: '/',
-    maxAge: 604800,
-  })
 }
 function issueSession(db: Store, ctx: Context, userId: string, method: 'demo' | 'discord' | 'password') {
   const secret = randomBytes(32).toString('base64url')
@@ -121,12 +108,7 @@ export function makeApp(db: DB, origin: string, devUsers?: string[], github?: Fe
       err.status as 400,
     )
   })
-  app.get('/join.txt', (c) => c.text(join(origin, false, demo)))
-  app.get('/join.zh.txt', (c) => c.text(join(origin, true, demo)))
-  app.get('/openapi.json', (c) => c.json(openapi(origin)))
-  app.get('/api/v1/meta', (c) =>
-    c.json({ ...meta(origin, demo), dev_users: devUsers, request_id: c.res.headers.get('X-Request-ID') }),
-  )
+  oldRoutes(app, db, origin, devUsers)
   if (demo)
     app.post('/api/auth/local', async (c) => {
       check(c.req.header('origin') === origin)
@@ -199,123 +181,6 @@ export function makeApp(db: DB, origin: string, devUsers?: string[], github?: Fe
     })
     const to = placeOf(state)
     return c.redirect(origin + (to === undefined ? '/me' : '/next#' + to))
-  })
-  app.all('/api/v1/*', async (c) => {
-    const req = c.req,
-      path = req.path.slice(8),
-      q = new URL(req.url).searchParams,
-      method = req.method
-    const request_id = c.res.headers.get('X-Request-ID')!
-    const ip = source(c)
-    const preview = ['admin/preview', 'candidates/preview', 'admin/import/preview'].includes(path),
-      isGet = method === 'GET'
-    const data = isGet ? null : await requestBody(c, path.startsWith('admin/') ? 3200000 : 131072)
-    if (!isGet) check(data && typeof data === 'object' && !Array.isArray(data))
-    let readerId: string | undefined
-    if (isGet) {
-      const kind = path.endsWith('/context') ? 'context' : path.endsWith('.tas') ? 'download' : 'read'
-      if (kind !== 'read') await db.quota(ip, kind, 30)
-    }
-    if (
-      isGet &&
-      !req.header('authorization') &&
-      !getCookie(c, 'atelier') &&
-      !path.endsWith('.tas') &&
-      !path.endsWith('/context')
-    )
-      await db.quota(ip, 'read', 120)
-    const result = await db.tx(!isGet && path !== 'admin/import/preview', async (d, sql) => {
-      const a = authenticate(d, c)
-      readerId = a?.user.id
-      if (isGet) {
-        if (path === 'admin/stats') {
-          check(admin(a), 'SCOPE_DENIED', 403)
-          return { status: 200, body: await stats(sql) }
-        }
-        return { status: 200, body: read(d, a, path, q, origin, request_id) }
-      }
-      check(a, 'AUTH_REQUIRED', 401)
-      const bulk = method === 'POST' && (path === 'admin/import' || path === 'admin/import/preview')
-      if (bulk) check(admin(a), 'SCOPE_DENIED', 403)
-      const key = req.header('Idempotency-Key')
-      const id = hash(JSON.stringify([a.agent?.id || a.user.id, method, path, key])),
-        digest = hash(JSON.stringify([q.toString(), data]))
-      if (!preview) {
-        check(key && key.length <= 160, 'IDEMPOTENCY_REQUIRED', 400)
-        const prior = (
-          await sql.query('select digest,reply from atelier.requests where id=$1 and expires>now()', [id])
-        ).rows[0]
-        if (prior) {
-          check(prior.digest === digest, 'IDEMPOTENCY_CONFLICT', 409)
-          return prior.reply
-        }
-        if (!admin(a) && !path.startsWith('moderation') && method !== 'DELETE')
-          check((await stats(sql)).percent < 95, 'CAPACITY_LIMIT', 503)
-      }
-      if (bulk && !preview) check((await stats(sql)).percent < 85, 'CAPACITY_LIMIT', 503)
-      const reply = bulk
-        ? { status: 200, body: intake(d, a, data, preview) }
-        : write(d, a, path, method, data, q, req.header('if-match') || null, origin)
-      const bucket = preview
-        ? 'preview'
-        : path === 'candidates'
-          ? 'candidate'
-          : path.includes('reviews')
-            ? 'review'
-            : path.endsWith('/attempts') || path.endsWith('/evidence')
-              ? 'attempt'
-              : path === 'flags' || path === 'appeals'
-                ? 'flag'
-                : 'reply'
-      const limits = {
-        preview: 20,
-        candidate: a.user.admitted ? 30 : 5,
-        review: 60,
-        attempt: 30,
-        flag: 10,
-        reply: 60,
-      }
-      if (!admin(a) && !reply.body?.deduplicated)
-        await db.quota(a.user.id, bucket, limits[bucket], preview ? 60 : 86400, 1, sql)
-      if (!preview) {
-        const { secret, ...fields } = reply.body
-        const safe = fields.kind ? { id: fields.id, rev: fields.rev } : fields
-        await sql.query(
-          `insert into atelier.requests(id,digest,reply) values ($1,$2,$3)
-          on conflict(id) do update set digest=$2,reply=$3,expires=now()+interval '24 hours'`,
-          [id, digest, { status: reply.status, body: safe }],
-        )
-      }
-      return reply
-    })
-    if (
-      isGet &&
-      (req.header('authorization') || getCookie(c, 'atelier')) &&
-      !path.endsWith('.tas') &&
-      !path.endsWith('/context')
-    )
-      await db.quota(readerId ? 'user:' + readerId : ip, 'read', readerId ? 300 : 120)
-    // Sessions issued before the marker existed get it with their next reply.
-    if (readerId && !req.header('authorization') && !getCookie(c, 'atelier_signed')) markSignedIn(c)
-    const body = result.body
-    if (result.status === 204) return c.body(null, 204)
-    if (body instanceof FileResult) {
-      const etag = `"${body.digest}"`
-      c.header('ETag', etag)
-      c.header('X-SHA256', body.digest)
-      c.header('X-Result-SHA256', body.resultHash)
-      c.header('X-Baseline-SHA256', body.baseHash)
-      c.header(
-        'Content-Type',
-        body.name.endsWith('.tas') ? 'text/plain; charset=utf-8' : 'application/json; charset=utf-8',
-      )
-      c.header('Content-Disposition', `attachment; filename="${body.name}"`)
-      if (!readerId) c.header('Cache-Control', 'private, no-cache, must-revalidate')
-      if (req.header('if-none-match') === etag) return c.body(null, 304)
-      await db.quota(ip, 'transfer', +(process.env.DAILY_BYTES || 1073741824), 86400, byteLength(body.body))
-      return c.body(body.body)
-    }
-    return c.json({ ...body, request_id }, result.status)
   })
   return app
 }
