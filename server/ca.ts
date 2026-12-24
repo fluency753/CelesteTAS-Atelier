@@ -1,3 +1,28 @@
-/** Who signs the certificate of the database, when that is not one of the usual authorities. It is no secret:
- *  whoever connects gets to see it. */
-export const CA = ''
+/** Who signs the certificate of the database: its host does that itself, with an authority for this project
+ *  only. It is no secret, whoever connects gets to see it. Valid until 2036-12-21. */
+export const CA = `-----BEGIN CERTIFICATE-----
+MIIERDCCAqygAwIBAgIUHbftKEeNPZRHqvpT7GftnlRSq44wDQYJKoZIhvcNAQEM
+BQAwOjE4MDYGA1UEAwwvNmI2MTc2YjctMDMxYS00ZWI4LTg4N2EtOWI4NDkxOWE2
+NjVhIFByb2plY3QgQ0EwHhcNMjYxMjI0MTkxNDE5WhcNMzYxMjIxMTkxNDE5WjA6
+MTgwNgYDVQQDDC82YjYxNzZiNy0wMzFhLTRlYjgtODg3YS05Yjg0OTE5YTY2NWEg
+UHJvamVjdCBDQTCCAaIwDQYJKoZIhvcNAQEBBQADggGPADCCAYoCggGBAMCmwyBQ
+5k7acC74iZDb6pbqT/hbtDx2w5xsKdrH29INbplLdBbFbUPI4AAYio96JnJxWNja
+3B7wfOEtXVt5lAOWc14ehTx9qXrSBSI88VPCIUbxkibiQMnf0HZx/TY1X0b4YxXK
+mlFleldjmhdWsvjZYQbJsFWDhG9qCKgXPRwqG2NT2xMzzJULMcGGXPuqHqFyE2S9
+Q1j70feSi4xjvLYhmwXLq9tNmVMhRblo0e9P6Hm/cM89ludytM+KsmBgZR1n6mmq
+ds7pcd3FdNj1K6vmk2k8F96lPyAS41FVxcunDkdB4q13+ifZynU5dcjwkJigjsgg
+hJaVGw14l/9JOInXs5zeDoZ05fd9SYYyfe0IzpoDS9R1RyR9g91cCcRJgqI/2U+f
+MMvgj/9Jxf7js8tOshuNF4MUaDH0adYPQp/R8s39zghe9LIgQv6akSCg76Dlqy01
+93shVtChT5lYsmof8dthFxeIzvXsLHNH9EntO7g6dx5TkR/9yAYT6two7wIDAQAB
+o0IwQDAdBgNVHQ4EFgQUXZIwtZt/n6HFQOGwo2krJR4X5EQwEgYDVR0TAQH/BAgw
+BgEB/wIBADALBgNVHQ8EBAMCAQYwDQYJKoZIhvcNAQEMBQADggGBAAm/tgG70jtH
+u58LXiSmSzbq7fIoW1rbPxq+Uc9wRb9XFqRst91iPdqmuaiVOCq4bd+F6yv89d9a
+UZ7Z4H0MQl8BK+iZ36LbFNdmAxUiRUXMvaIH9QlYgn+5oQwcmWYIHZxUvWElnJLc
+Yj3ELdpyLScCsh9/N8H13+Ep7ufYnMSF0DkIe0ZqwEw4E5ez2s3aXYddMAS+iw9Q
+tca2gc/GrOrSL4+TIvR2wgadQpWbJyeUPMo9CgpFVJ2r2YLkOhZx2KqyX1CLb89b
+P7s6/3Xoy2j1ypUxnD+r8kXZQssowVprLNa45czEBA/0qgYZ68q55goo9GCXmz5z
+nlZUs4ZvqOCQNFoT/iVG6/JBDpqqg0w6ljY8Yr/zzdui/HKYVV0oNwohGJB+gdPi
+z+0QcTS0u0lrPU8s1IKop6+Rw5CNnnvCzuM7b01+P/kJCZZHZ6QMEZzr2FS2bUJT
+EJSbSaKkSN6MdxHwbboaFEzZeeFqwSCMguI4MGeqTno6ZXfFDMb+xg==
+-----END CERTIFICATE-----
+`

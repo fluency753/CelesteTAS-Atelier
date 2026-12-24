@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { X509Certificate } from 'node:crypto'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -10,6 +11,7 @@ import { Refused, build } from '../scripts/next-build.js'
 import { asAccount, move } from '../scripts/next-move.js'
 import { byUrl, keep } from '../scripts/next-online.js'
 import { load, plan, write } from '../scripts/next-sync.js'
+import { CA } from '../server/ca.js'
 import { hash } from '../server/core.js'
 import { makeApp } from '../server/http.js'
 import { CHAPTERS } from '../server/next-official.js'
@@ -30,6 +32,13 @@ test('sslmode in an address does not switch off whose certificates are trusted',
   eq(reach(at('?sslmode=require'), 'CA'), { connectionString: at(''), ssl: { ca: 'CA' } })
   const many = reach(at('?sslmode=no-verify&application_name=y&sslrootcert=/x'), 'CA')
   eq(many, { connectionString: at('?application_name=y'), ssl: { ca: 'CA' } })
+})
+
+test('the certificate that the site trusts is one that signs others, and lasts', () => {
+  const own = new X509Certificate(CA)
+  assert.ok(own.ca && own.checkIssued(own))
+  assert.ok(Date.parse(own.validTo) > Date.now() + 90 * 86400e3, 'time for a new one')
+  eq(reach('postgres://db.example/x?sslmode=require').ssl, { ca: CA })
 })
 
 test('the site moves to an empty database at another host', async (t) => {
