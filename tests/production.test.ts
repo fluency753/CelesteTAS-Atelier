@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync, existsSync } from 'node:fs'
 import { local, migrate } from '../scripts/local.js'
-import handler from '../server/production.js'
+import handler from '../api/index.js'
 import { makeApp } from '../server/http.js'
 
 test('AT28 production function: clean catalogue, trusted origin, rewrites, demo excluded', async (t) => {
