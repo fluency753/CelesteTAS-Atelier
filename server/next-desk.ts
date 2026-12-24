@@ -677,5 +677,5 @@ export function deskRoutes(
       return c.json({ id: c.req.param('id') })
     }),
   )
-  return { on, writer }
+  return on
 }

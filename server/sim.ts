@@ -1,6 +1,6 @@
 // Plays a .tas file on a simulator of the game and says whether it does what it claims: from the start of the
 // chapter to its end, alive, in the time that is written in it. The simulator is a program of its own that
-// is not in this repository, and nobody can fetch it from the site (see sim-store.ts). What it prints stays
+// is neither in this repository nor on the site: this runs on the computer that has it. What it prints stays
 // in here. Only a Verdict leaves.
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { times, type Kind, type Reads } from '../next/core.js'

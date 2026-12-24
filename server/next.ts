@@ -32,7 +32,6 @@ import {
   type Today,
   type Track,
 } from './next-view.js'
-import { probeRoute } from './sim-probe.js'
 import type { DB } from './store.js'
 
 const DAY = 86400e3
@@ -406,7 +405,7 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
     return c.json(theirs?.video ? { ...answer, video: theirs.video } : answer)
   })
 
-  const { on, writer } = deskRoutes(
+  const on = deskRoutes(
     app,
     db,
     origin,
@@ -422,9 +421,5 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
     },
     tryOut,
   )
-  probeRoute(app, db, writer, async (chapter) => {
-    const o = await (await site()).history(chapter)
-    return officialText(github, o, o.now.commit)
-  })
   return { on }
 }

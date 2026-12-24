@@ -47,10 +47,7 @@ grant select, insert, update, delete on all tables in schema atelier_next to ${A
 -- 3. What visitors send in. This comes after the account, because it also says what that may do here.
 ${beside('../migrations/003-desk.sql').trim()}
 
--- 4. The simulator, for the same reason.
-${beside('../migrations/005-sim.sql').trim()}
-
--- 5. What came of it. old_tables is 16 and can_write_old is 0.
+-- 4. What came of it. old_tables is 16 and can_write_old is 0.
 select count(*) filter (where schemaname='atelier') as old_tables,
   count(*) filter (where schemaname='atelier' and
     has_table_privilege('${ACCOUNT}', schemaname||'.'||tablename, 'insert,update,delete,truncate')) as can_write_old,

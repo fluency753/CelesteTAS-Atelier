@@ -19,12 +19,10 @@
 | `scripts/next-online.ts`                            | 线上库的账号和备份                                                                                                                    |
 | `scripts/next-copy.ts`                              | 从线上库只取这里没有的行，备份和同步都用它                                                                                            |
 | `scripts/next-desk.ts`                              | 别人交来的东西：总开关、给实机测试的文件、过没过                                                                                      |
+| `server/sim.ts`、`server/sim-input.ts`              | 用模拟器跑一份 `.tas`，说它死没死、放没放到结尾、计时对不对；把 `.tas` 换成逐帧按键。只在自己电脑上用                                 |
+| `scripts/next-sim.ts`、`scripts/sim-compare.ts`     | 跑模拟器的命令；换算和 Python 版逐帧比                                                                                                |
 | `migrations/002-next.sql`                           | 新表，在 `atelier_next` 里，可以重复执行                                                                                              |
 | `migrations/003-desk.sql`                           | 别人交来的东西和总开关，在 `atelier_desk` 里，可以重复执行                                                                            |
-| `server/sim.ts`、`server/sim-input.ts`              | 用模拟器跑一份 `.tas`，说它死没死、放没放到结尾、计时对不对；把 `.tas` 换成逐帧按键                                                   |
-| `server/sim-store.ts`、`server/sim-probe.ts`        | 从库里取模拟器放到服务器的临时目录；只有管理员能用的测速接口                                                                          |
-| `scripts/next-sim.ts`、`scripts/sim-compare.ts`     | 把模拟器放进库的命令；换算和 Python 版逐帧比                                                                                          |
-| `migrations/005-sim.sql`                            | 模拟器，在 `atelier_sim` 里，可以重复执行                                                                                             |
 
 官方的 `.tas` 不存进库，只存提交号、日期、作者、帧数和每间房按键的指纹。页面要看原文时，服务端按提交号从 GitHub 现取。
 
@@ -109,29 +107,20 @@ npm run next -- restore <备份> --desk      # 换成那份备份里的样子，
 
 ## 模拟器
 
-用来自动跑别人交来的 `.tas`。现在只有测速，还没有接到交稿上。模拟器、地图和起点不在仓库里，也没有接口能下载，`backup`、`restore`、`sync` 都不带它，换了库要重新放一次。
+用来自动跑别人交来的 `.tas`，只在自己电脑上跑，还没有接到交稿上。模拟器、地图和起点不在仓库里，网站上也没有。
 
-`.local/next/sim.json` 写着它们在这台电脑的哪里：版本名、程序和旁边的文件、地图和起点两个文件夹、对照用的官方提交、每章从哪个起点的第几行接、用哪个 Docker 镜像跑。
+`.local/next/sim.json` 写着它们在哪里：版本名、程序和旁边的文件、地图和起点两个文件夹、对照用的官方提交、每章从哪个起点的第几行接、用哪个 Docker 镜像跑。
 
 ```sh
-npm run next -- sim refer <官方仓库副本>              # 在这台电脑上把官方版跑一遍，记下对照，不碰库
-npm run next -- sim judge <官方仓库副本> <文件>…      # 在这台电脑上试几份文件，不碰库
-npm run next -- sim                                   # 开关在哪一档，放了哪几版
-npm run next -- sim put                               # 放进库
-npm run next -- sim probe <版本>                      # 打开测速，换版本也用它
-npm run next -- sim off                               # 关掉
+npm run next -- sim refer <官方仓库副本>              # 把官方版跑一遍，记下对照
+npm run next -- sim judge <官方仓库副本> <文件>…      # 试几份文件
 npx tsx scripts/sim-compare.ts <Finder 副本> <官方仓库副本> <文件夹>…    # 换算和 Python 版比，一帧不差才算过
 ```
 
-- 头一次先在 SQL Editor 跑 `migrations/005-sim.sql`，最后一行应该是 `16 / 4 / off / false`。
-- 后四条里前面那条只看，后面三条不加 `--write` 只说会做什么。线上的加 `--online`。
-- 放进去的一版不会再改，有新的就换个版本名再放。加 `--remove` 会删掉没在用的旧版。一版压缩后约 25 MB。
-- `atelier_sync` 能放、能换版本，读不出内容。网站只跑 `server/sim-store.ts` 的 `KNOWN` 里写着指纹的版本，`sim put` 会说指纹是多少；所以换一版模拟器要多推一行代码。取出来以后再逐个核对 SHA-256，对不上就不跑。
 - 官方版更新以后，对照不用马上重做：只有没法重放的那几段（片头、出图再进）改了才要。
-- 不要了：先 `sim off --online --write`，再在 SQL Editor 跑 `drop schema atelier_sim cascade`。
 
 ## 撤下来
 
 - 只停收稿：`npm run next -- desk off --online --write`。登录、提交、审核和别人交来的条目一起收起来，页面回到只能看。东西都还在库里，再开就回来。
 - 整个新版：回退合并 `/next` 的提交，页面和接口就没了，旧站不变。
-- 新表留着不碍事。真要清掉，先备份，再执行 `drop schema atelier_desk cascade`、`drop schema atelier_next cascade` 和 `drop schema atelier_sim cascade`。旧数据在另一个 schema 里，不受影响。
+- 新表留着不碍事。真要清掉，先备份，再执行 `drop schema atelier_desk cascade` 和 `drop schema atelier_next cascade`。旧数据在另一个 schema 里，不受影响。
