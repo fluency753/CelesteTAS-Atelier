@@ -69,7 +69,9 @@ export const split = (text: string) =>
 export function clock(frames: number) {
   const ms = frames * 17
   const pad = (n: number, width: number) => String(n).padStart(width, '0')
-  return `${Math.floor(ms / 60000)}:${pad(Math.floor(ms / 1000) % 60, 2)}.${pad(ms % 1000, 3)}`
+  const [hours, minutes] = [Math.floor(ms / 3600000), Math.floor(ms / 60000) % 60]
+  const start = hours ? `${hours}:${pad(minutes, 2)}` : minutes
+  return `${start}:${pad(Math.floor(ms / 1000) % 60, 2)}.${pad(ms % 1000, 3)}`
 }
 const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 /** The same keys in another order are the same input. An angle belongs to the F before it. */

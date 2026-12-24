@@ -174,12 +174,15 @@ try {
     await p.getByRole('heading', { name: '金草莓', exact: true }).waitFor()
     eq(p.url(), origin + '/#golden')
     // Short names in the list, and what they mean only when somebody points at them.
-    const golden = p.locator('.files th a')
-    eq(await golden.allInnerTexts(), ['3AG'])
-    eq(await golden.getAttribute('title'), '3A 金草莓')
+    const golden = p.locator('.files a')
+    eq(await golden.locator('.n').first().innerText(), '3AG')
+    eq([await golden.count(), await golden.getAttribute('title')], [1, '3A 金草莓'])
     assert.doesNotMatch(await p.locator('.files').innerText(), /3A 金草莓/)
     await fits(p, 'the golden ones')
-    await golden.click()
+    // It has a colour, and leads to its page wherever it is clicked.
+    eq(await golden.evaluate((e) => getComputedStyle(e).backgroundColor), 'rgb(207, 238, 216)')
+    const strip = (await golden.boundingBox())!
+    await golden.click({ position: { x: strip.width - 4, y: strip.height - 6 } })
     await p.locator('main[data-page=file]').waitFor()
     eq([p.url(), await h1(p)], [origin + '/#c-3ag', '3AG'])
     assert.match(await p.locator('.hero').innerText(), /3A 金草莓[^]*0:03\.400/)
@@ -191,7 +194,7 @@ try {
 
     await p.getByRole('link', { name: '整局' }).click()
     await p.getByRole('heading', { name: '整局', exact: true }).waitFor()
-    eq(await p.locator('.files th a').allInnerTexts(), ['Any%', 'Prologue'])
+    eq(await p.locator('.files a > .n').allInnerTexts(), ['Any%', 'Prologue'])
     await p.getByRole('link', { name: 'Any%' }).click()
     await p.locator('.pieces').waitFor()
     eq(
@@ -208,11 +211,18 @@ try {
     await p.locator('main[data-page=file]').waitFor()
     assert.match(await p.locator('.note').innerText(), /官方文件里没写计时/)
     // One that got slower says so in red.
-    for (const page of ['collect', 'c-3hc']) {
+    for (const page of ['collect', 'c-3hc', 'updates']) {
       await go(p, '/#' + page)
-      const slower = p.locator('.fr', { hasText: '+2f' })
+      const slower = p.locator('.fr', { hasText: '+2f' }).first()
       eq(await slower.evaluate((e) => getComputedStyle(e).color), 'rgb(217, 33, 28)', page)
     }
+    // What the official version did stands among the batches, and is green.
+    const theirs = p.locator('.batch').filter({ hasText: '官方更新 作者 Ada' })
+    assert.match(await theirs.last().innerText(), /-11f 1A 0:0[^]*->[^]*\[r-02\]/)
+    const green = theirs.last().locator('.came section')
+    eq(await green.evaluate((e) => getComputedStyle(e).backgroundColor), 'rgb(207, 238, 216)')
+    eq(await p.locator('.batch').count(), 3)
+    await fits(p, 'the updates')
     await go(p, '/#c-1SH1')
     assert.match(await h1(p), /没有这一页/)
     await go(p, '/#c-1sh1')

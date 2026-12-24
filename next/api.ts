@@ -236,7 +236,26 @@ export type Batch = {
    *  one that a visitor sent in: what it did to our file, once it is in there. */
   files: { chapter: string; was: Timing; now: Timing }[]
 }
-export type Updates = { rev: number; batches: Batch[] }
+/** What one commit to the official repository did to its files. */
+export type OfficialBatch = {
+  at: Time
+  /** Who made them faster. Empty where a program wrote down the new times of files that play other ones. */
+  by: string
+  commit: string
+  url: string
+  files: {
+    /** Its page is #c- and this in lower case, and its answer is official/<id>.json. */
+    id: string
+    name: string
+    /** The same twice: other keys for the same time. */
+    was: Timing
+    now: Timing
+    /** The rooms that are played with other keys since. A whole run plays the rooms of other files. */
+    rooms: string[]
+  }[]
+}
+/** `official`: since the first batch, the newest first like the batches. */
+export type Updates = { rev: number; batches: Batch[]; official: OfficialBatch[] }
 
 /** A room as the comparer draws it. Shapes are [width, height, x, y] or ['圆', radius, radius, x, y]. */
 export type Shape = (string | number)[]

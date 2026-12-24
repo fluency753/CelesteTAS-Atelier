@@ -513,10 +513,10 @@ footer p {
   justify-self: start;
 }
 .fr.slow,
-.batch .fr.slow {
+:is(.row, .batch) .fr.slow {
   color: var(--red);
 }
-.batch .fr.slow {
+:is(.row, .batch) .fr.slow {
   background: light-dark(#fff1f0, #401a18);
 }
 .how {
@@ -1385,20 +1385,30 @@ pre.code {
   }
 }
 
-/* Files of the other kinds. Nothing was found there yet, so they are paper and have no colour. */
-.recs.files {
-  --tb: var(--bg);
-  --te: var(--line);
-  --tc: var(--ink);
-  --sub: light-dark(#565e76, #a7afc6);
+/* Files of the other kinds: a strip each, in the colours of the chapters. */
+.files {
   max-width: 940px;
+}
+.files .list + .list {
+  margin-top: 14px;
+}
+.files .row {
+  align-items: baseline;
+}
+.files .row > .n {
+  font-size: 23px;
+  font-weight: 700;
+  color: var(--tc);
+}
+.files .fr:empty {
+  visibility: hidden;
+}
+.files .a {
+  white-space: nowrap;
 }
 .files small {
   font: 400 14px/1 var(--sans);
   color: var(--sub);
-}
-.files .c {
-  white-space: normal;
 }
 .others {
   display: flex;
@@ -1435,31 +1445,30 @@ pre.code {
   color: var(--sub);
 }
 @media (min-width: 900px) {
-  .files th:first-child {
-    width: 190px;
+  .files :is(.lh, .row) {
+    grid-template-columns: 176px 200px 84px minmax(0, 1fr);
   }
-  .files .a {
-    width: 230px;
+  .files .lh span {
+    text-align: start;
   }
-  .files .b {
-    width: 100px;
+  .files .row .fr {
+    order: 0;
   }
 }
 @media (max-width: 899px) {
-  /* The name and the time, and below them the rest, which takes the room it needs. */
-  .recs.files tr {
+  /* The name and the time, and below them who made it faster and by how much. */
+  .files .row {
     display: flex;
     flex-wrap: wrap;
-    align-items: baseline;
   }
-  .files th {
+  .files .row > .n {
     flex: 1 1 40%;
   }
-  .files .b {
-    order: 1;
-  }
-  .files .c {
+  .files .row > .sub {
     flex: 1 1 60%;
+  }
+  .files .row .fr {
+    order: 1;
   }
 }
 

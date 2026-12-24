@@ -2,9 +2,10 @@
 // that last changed, and what a whole run is put together from. Only the official side: what was found here
 // is in next.ts, for the 25 chapters.
 import type { Pool } from 'pg'
-import type { FileHead, FilePage, FileStep } from '../next/api.js'
+import type { FileHead, FilePage, FileStep, OfficialBatch } from '../next/api.js'
 import { BASELINES, baseline, type Baseline } from '../next/baselines.js'
-import { moment, type Now, type Step } from './next-official.js'
+import { clock, roomOf } from '../next/core.js'
+import { REPOSITORY, moment, type Now, type Step } from './next-official.js'
 import { there } from './next-view.js'
 
 type File = { b: Baseline; now: Omit<Now, 'rooms'>; steps: FileStep[]; updated: string }
@@ -117,6 +118,53 @@ export function fileHead(origin: string, { b, now, steps, updated }: File): File
     ...there(b.path),
     json: `${origin}/api/next/official/${b.id.toLowerCase()}.json`,
   }
+}
+/** What the official repository did after a moment: a batch for each commit that changed how long a file takes,
+ *  or how it is played in the same time. */
+export async function since(pool: Pool, all: Files, from: string): Promise<OfficialBatch[]> {
+  // `own`: the file itself is another one, and not only one that it reads. Days without an offset are not in
+  // the time of the database, so what is on the edge is looked at again below.
+  const { rows } = await pool.query<{
+    id: string
+    commit: string
+    date: string
+    who: string
+    frames: number | null
+    own: boolean
+    rooms: string[] | null
+  }>(
+    `with o as materialized
+       (select chapter as id,history->'h' as h,history->'v' as v from atelier_next.official where chapter=any($1)),
+     x as (select id,h,e.v,o.v->(n::int-2) as was from o,jsonb_array_elements(o.v) with ordinality e(v,n)
+       where n>1 and (e.v->>0)::timestamptz>$2::timestamptz-interval '1 day')
+     select id,v->>3 as commit,v->>0 as date,v->>1 as who,(v->>2)::int as frames,
+       split_part(v->>6,'-',1)<>split_part(was->>6,'-',1) as own,
+       (select jsonb_agg(h->k::int order by i) from jsonb_array_elements_text(v->5) with ordinality r(k,i)
+         where not was->5 @> k::jsonb) as rooms from x`,
+    [[...all.keys()], from],
+  )
+  const order = [...all.keys()]
+  const time = (frames: number) => ({ time: clock(frames), frames })
+  const out = new Map<string, OfficialBatch>()
+  for (const row of rows.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id))) {
+    const { id, commit, who, own, rooms } = row
+    const at = moment(row.date)
+    const { b, steps } = all.get(id)!
+    const step = steps.find((s, i) => i && s.commit === commit)
+    const frames = step?.frames ?? row.frames
+    if (at <= from || !frames || !(step?.change || (own && rooms))) continue
+    const url = `https://github.com/${REPOSITORY}/commit/${commit}`
+    const batch = out.get(commit) ?? { at, by: who, commit, url, files: [] }
+    batch.files.push({
+      id,
+      name: b.short,
+      was: time(frames - (step?.change ?? 0)),
+      now: time(frames),
+      rooms: b.kind === 'full' ? [] : (rooms ?? []).map((key) => roomOf(key)[0]),
+    })
+    out.set(commit, batch)
+  }
+  return [...out.values()].sort((x, y) => y.at.localeCompare(x.at))
 }
 export const filePage = (origin: string, f: File): FilePage => ({
   ...fileHead(origin, f),

@@ -15,12 +15,12 @@ export const kinds = (now: Category) =>
     return `<li><a href="${address(k)}"${at}>${CATEGORIES[k].title}</a></li>`
   }).join('')}</ul>`
 
-/** The short name. What it means comes up under the mouse. */
-function link(id: string) {
+/** Lists have the short name. What it means comes up under the mouse. */
+function to(id: string) {
   const { short, name } = baseline(id)!
-  const means = name === short ? '' : ` title="${name}" aria-label="${short}，${name}"`
-  return `<a class="n" href="#c-${id.toLowerCase()}"${means}>${short}</a>`
+  return `href="#c-${id.toLowerCase()}"${name === short ? '' : ` title="${name}"`}`
 }
+const link = (id: string) => `<a class="n" ${to(id)}>${baseline(id)!.short}</a>`
 /** The other files of the same chapter. */
 export function others(id: string) {
   const { of, kind } = baseline(id)!
@@ -64,18 +64,19 @@ function ruler(all: number[]) {
 /** All of one kind. */
 export async function kind(k: Category): Promise<Html> {
   const { files } = await get<FileList>('official.json' + rev())
-  const row = (f: FileHead) => `<tr>
-<th scope="row">${link(f.id)}${f.trip ? ` <small>${f.trip}</small>` : ''}</th>
-<td class="a">${f.time ? `<span class="n">${f.time}</span> <span class="sub r">${f.frames} 帧</span>` : '<span class="sub">官方没写计时</span>'}</td>
-<td class="b">${f.change ? change(f.change) : ''}</td>
-<td class="c">${f.date ? `${date(f.date)}${f.by ? `，${who(f)}` : ''}` : ''}</td></tr>`
+  // Green like a chapter nobody found anything in, and the whole strip leads to its page.
+  const row = (f: FileHead) => `<li><a class="row" data-s="none" ${to(f.id)}>
+<span class="n">${f.name}${f.trip ? ` <small>${f.trip}</small>` : ''}</span>
+<span class="a">${f.time ? `<span class="n">${f.time}</span> <span class="sub">${f.frames} 帧</span>` : '<span class="sub">官方没写计时</span>'}</span>
+${f.change ? change(f.change) : '<span class="fr"></span>'}
+<span class="sub">${f.date ? `${date(f.date)}${f.by ? `，${who(f)}` : ''}` : ''}</span></a></li>`
   const table = (list: FileHead[]) => {
     // A little room between two chapters.
     const groups = [...new Set(list.map((f) => f.chapter?.[0]))].map((n) =>
       list.filter((f) => f.chapter?.[0] === n),
     )
-    const titles = ['稿子', '官方计时', '上次变化', '日期和作者']
-    return `<table class="tt recs files"><thead><tr>${titles.map((t) => `<th scope="col">${t}</th>`).join('')}</tr></thead>${groups.map((g) => `<tbody>${g.map(row).join('')}</tbody>`).join('')}</table>`
+    const titles = ['稿子', '官方计时', '上次变化', '日期和作者'].map((t) => `<span>${t}</span>`).join('')
+    return `<div class="files"><div class="lh" aria-hidden="true">${titles}</div>${groups.map((g) => `<ul class="list">${g.map(row).join('')}</ul>`).join('')}</div>`
   }
   const of = (x: Category) => files.filter((f) => f.kind === x)
   const mine = of(k)
@@ -123,7 +124,7 @@ export async function file(b: Baseline, whole: boolean): Promise<Html> {
   return {
     title: b.name === b.short ? b.name : `${b.short} ${b.name}`,
     head: `<p class="crumb"><a href="${address(b.kind)}">‹ ${CATEGORIES[isKind(b.kind) ? b.kind : 'full'].title}</a></p>
-<div class="chead"><h1 class="n chn" data-s="out" tabindex="-1">${b.short}</h1>
+<div class="chead"><h1 class="n chn" data-s="none" tabindex="-1">${b.short}</h1>
 <p class="times">${b.name === b.short ? '' : `<span class="zh">${b.name}</span>`}${f.time ? `<span>官方版<b class="n">${f.time}</b><small>${f.frames} 帧</small></span>` : ''}</p></div>`,
     html: `<p class="note">${about.join('')} ${ext(f.url, `去看 ${esc(b.path)}`)}</p>
 ${others(b.id)}

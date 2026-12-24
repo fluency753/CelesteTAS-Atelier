@@ -15,6 +15,7 @@ import { account, header, login, passing, recover, register, second, unsaved, wi
 import { admin } from './admin.js'
 import { archive } from './archive.js'
 import { baseline } from './baselines.js'
+import type { Timing } from './core.js'
 import { file, isKind, kind as ofKind, kinds, others, updates } from './files.js'
 import { copy } from './keys.js'
 import {
@@ -300,6 +301,16 @@ function records(): Html {
 
 /* ---------- what came when ---------- */
 type Batch = Updates['batches'][number]
+const came = (color: State | 'out', head: string, places: string) =>
+  `<section data-s="${color}"><h3>${head}</h3><ul>${places}</ul></section>`
+const page = (id: string, name = id) => `<a href="#c-${id.toLowerCase()}">${name}</a>`
+const times = ({ was, now }: { was: Timing; now: Timing }) =>
+  (was.frames === now.frames ? [now] : [was, now]).map((t) => `${t.time}(${t.frames})`).join(' -> ')
+const lost = (f: { was: Timing; now: Timing }) => f.now.frames - f.was.frames
+const total = (frames: number) => `<p class="sum">总 ${change(frames)}</p>`
+const box = (at: string, left: string, right: string) =>
+  `<section class="batch"><div><h2>${moment(at)}</h2>${left}</div><div class="came">${right}</div></section>`
+
 /** Written the way optimizers write to each other: the chapter with its time before and after, then each place. */
 function batch(b: Batch) {
   const lead = (e: Spot) => e.status === 'lead'
@@ -310,9 +321,6 @@ function batch(b: Batch) {
   }
   const saves = (n: number) => change(-n)
   const each = (list: Spot[], text: (e: Spot) => string) => list.map((e) => `<li>${text(e)}</li>`).join('')
-  const line = (color: State | 'out', head: string, places: string) =>
-    `<section data-s="${color}"><h3>${head}</h3><ul>${places}</ul></section>`
-  const name = (c: string) => `<a href="#c-${c.toLowerCase()}">${c}</a>`
 
   const done = b.add.filter((e) => !lead(e))
   const leads = b.add.filter(lead)
@@ -333,16 +341,15 @@ function batch(b: Batch) {
     ].join('')
     const [f] = of(b.files)
     // One a visitor sent in has the colour it has in its chapter by now.
-    if (!f) return places && line(b.sent ? TONE[of(done)[0].status] : 'out', name(c), places)
-    const times = [f.was, f.now].map((t) => `${t.time}(${t.frames})`).join(' -> ')
-    return line('fast', `${saves(f.was.frames - f.now.frames)} ${name(c)} ${times}`, places)
+    if (!f) return places && came(b.sent ? TONE[of(done)[0].status] : 'out', page(c), places)
+    return came('fast', `${change(lost(f))} ${page(c)} ${times(f)}`, places)
   })
   const open = CHAPTERS.map((c) => {
     const mine = leads.filter((e) => e.chapter === c)
     return mine.length
-      ? line(
+      ? came(
           'lead',
-          name(c),
+          page(c),
           each(
             mine,
             (e) => `${b.sent ? '线索 ' : ''}${e.frames ? `可能省 ${e.frames}f ` : ''}${at(e)}${who(e)}`,
@@ -350,22 +357,48 @@ function batch(b: Batch) {
         )
       : ''
   })
-  const total = b.files.reduce((n, f) => n + f.was.frames - f.now.frames, 0)
   // One a visitor sent in changes no time before it goes into our file, so there is nothing to add up.
-  const sum = b.sent && !b.files.length ? '' : `<p class="sum">总 ${saves(total)}</p>`
+  const sum = b.sent && !b.files.length ? '' : total(b.files.reduce((n, f) => n + lost(f), 0))
   const found = b.sent
     ? open.join('')
     : leads.length
       ? `<details><summary>线索 ${leads.length} 条</summary>${open.join('')}</details>`
       : ''
-  return `<section class="batch"><div><h2>${moment(b.at)}</h2>${sum}<p>上传者 ${signed(b.by)}</p></div><div class="came">${news.join('')}${found}</div></section>`
+  return box(b.at, `${sum}<p>上传者 ${signed(b.by)}</p>`, news.join('') + found)
+}
+/** What the official version did itself is green, like a chapter where it is the fastest. */
+function official(b: Updates['official'][number]) {
+  // Files that play others get their new times from a program, and what they gained was told already.
+  const own = b.files.filter((f) => b.by || CHAPTERS.includes(f.id))
+  const after = b.files.filter((f) => !own.includes(f))
+  const rows = own.map((f) => {
+    const places = f.rooms.map((r) => `<li>[${esc(r)}]</li>`)
+    const more = places.length > 12 ? `<li>等 ${places.length} 间</li>` : ''
+    return came(
+      'none',
+      `${change(lost(f))} ${page(f.id, f.name)} ${times(f)}`,
+      places.slice(0, 12).join('') + more,
+    )
+  })
+  if (after.length) {
+    const each = after.map((f) => `<li>${change(lost(f))} ${page(f.id, f.name)}</li>`)
+    rows.push(came('none', `跟着更新 ${after.length} 份`, each.join('')))
+  }
+  const by = b.by ? ` 作者 ${esc(b.by.replaceAll('、', ', '))}` : ''
+  const sum = own.length === 1 ? total(lost(own[0])) : ''
+  return box(b.at, `${sum}<p>${ext(b.url, '官方更新')}${by}</p>`, rows.join(''))
 }
 async function news(): Promise<Html> {
-  const { batches } = await get<Updates>('updates.json' + rev())
+  const { batches, official: theirs } = await get<Updates>('updates.json' + rev())
+  const all = [...batches.map((b) => [b.at, batch(b)]), ...theirs.map((b) => [b.at, official(b)])]
   return {
     title: '更新记录',
-    head: `<h1>更新记录</h1><p>每一批的上传时间和内容。${zoned().replace('，', ' ')}。</p>`,
-    html: batches.map(batch).join('') || empty('还没有记录', '下一批传上来以后，这里会写。'),
+    head: `<h1>更新记录</h1><p>每一批的时间和内容。绿色是官方更新。${zoned().replace('，', ' ')}。</p>`,
+    html:
+      all
+        .sort(([a], [b]) => b.localeCompare(a))
+        .map(([, html]) => html)
+        .join('') || empty('还没有记录', '下一批传上来以后，这里会写。'),
   }
 }
 
@@ -382,7 +415,7 @@ function forAI(): Html {
       url(`${e.id}.json`),
     ],
     ['一章：官方版每次变快、整份 .tas 的下载网址', url(`chapters/${e.chapter.toLowerCase()}.json`)],
-    ['每一批是什么时候传上来的，带来了什么', url('updates.json')],
+    ['每一批是什么时候传上来的，带来了什么，这段时间官方更新了什么', url('updates.json')],
     ['官方仓库里各种类的稿子：无冲、收集、金草莓、整局，各要多久', url('official.json')],
     ['旧版网站的四千多份局部改法，只读', url('archive/index.json')],
   ]

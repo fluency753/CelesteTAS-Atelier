@@ -669,6 +669,40 @@ test('the new site: sync, pages and the official repository', async (t) => {
     )
     eq((await get<Index>('index.json?quick=1')).chapters['3A'].official.by.split(',')[0], 'Xu')
   })
+  await t.test('what the official version did since the first batch', async () => {
+    const theirs = async () => {
+      const { batches, official } = await get<Updates>('updates.json')
+      assert.ok(official.every((b) => b.at > batches.at(-1)!.at))
+      return official.map((b) => [
+        b.at.slice(0, 10),
+        b.by.split(',')[0],
+        b.files.map((f) => [f.name, f.now.frames - f.was.frames, ...f.rooms].join(' ')),
+      ])
+    }
+    const all = await theirs()
+    // Files that read 3A are other ones too then, but nobody touched them. Their times come with the program.
+    eq(all.slice(0, 6), [
+      ['2030-02-03', '', ['3AG -1', 'Any% -7']],
+      ['2030-02-03', 'Xu', ['3A -1 r-03']],
+      ['2030-02-02', '', ['3AG -1', 'Any% -1']],
+      ['2030-02-02', 'Yan', ['3A -1 r-03']],
+      ['2030-02-01', '', ['3AG -2', 'Any% -4']],
+      ['2030-02-01', 'Zoë_2', ['3A -2 r-03']],
+    ])
+    eq(all.at(-1), ['2030-01-02', 'Ada & Bo', ['1A -11 r-02']])
+    // The same time with other keys is told, words beside the keys are not.
+    const four = repo.at(repo.head, '4C.tas')!
+    const line = split(four)[3].trim()
+    const other = change(four, [[line, ['1,D', ...shorter(line, 1)]]], 0)
+    repo.commit('Words', { '4C.tas': '# Hello\n' + four }, '2030-02-04T10:00:00Z', 'Yan')
+    repo.commit('-0f 4C.tas from Yan', { '4C.tas': '# Hello\n' + other }, '2030-02-05T10:00:00Z', 'Bot')
+    // Two that must look now, at the same moment, do not write it down twice.
+    const { rev } = await get<Index>('index.json?quick=1')
+    eq(await Promise.all([1, 2].map(() => checkOfficial(db, repo.fetch, true))), [true, true])
+    eq((await get<Index>('index.json?quick=1')).rev, rev + 1)
+    const [first, ...rest] = await theirs()
+    eq([first, rest], [['2030-02-05', 'Yan', ['4C 0 r-01']], all])
+  })
 
   /* ---------- the list moves on ---------- */
   // It was made against the version before the last two updates.

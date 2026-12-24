@@ -20,7 +20,7 @@ import { check } from './core.js'
 import { accountRoutes } from './next-account.js'
 import { archiveRoutes } from './next-archive.js'
 import { deskRoutes } from './next-desk.js'
-import { dates, fileHead, filePage, files, type Files } from './next-files.js'
+import { dates, fileHead, filePage, files, since, type Files } from './next-files.js'
 import {
   CHAPTERS,
   checkOfficial,
@@ -59,7 +59,8 @@ const ABOUT =
   '是 atelier 时，date 是传到这里的时间；' +
   'game_check 是实机验证结果：pass 从头跑到尾、计时对得上，fail 跑过没对上，unknown 还没跑或者判不了。' +
   '每条 json 的 compare 里，每个版本的原文在 text/<章>/<text>.json，这间房的逐帧路线在 routes/<route>.json。' +
-  '每一批传了什么在 updates.json，官方仓库里各种类的稿子（无冲、收集、金草莓、整局）在 official.json，' +
+  '每一批传了什么在 updates.json，里面的 official 是官方版那边同一段时间的更新，' +
+  '官方仓库里各种类的稿子（无冲、收集、金草莓、整局）在 official.json，' +
   '旧版网站的归档在 archive/index.json。时间都是 UTC。'
 const ABOUT_FILES =
   `官方仓库里算成绩的 ${BASELINES.length} 份稿子，每一份现在的计时、上一次变是什么时候、谁做的。稿子本身在 url，这里不转存。` +
@@ -305,7 +306,7 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
         .map((e) => ({ id: e.id, before: e.before, after: e.after! })),
     } satisfies HistoryPage)
   })
-  /** What was uploaded, batch by batch, the newest first. */
+  /** What was uploaded, batch by batch, the newest first, and what the official version did since the first. */
   app.get('/api/next/updates.json', async (c) => {
     const s = await site()
     const told = await rows<{ time: Date; log: Log }>(
@@ -317,14 +318,11 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
       const add = [{ id, chapter, rooms, frames, status, by }]
       return [{ at: s.at.upload(id), by: sender, sent: true, add, change: [], gone: [], files: [] }]
     })
+    const ours = told.map(({ time, log }) => ({ at: moment(time.toISOString()), ...log }))
+    const first = ours.at(-1)
+    const official = first ? await since(pool, await s.official(), first.at) : []
     keep(c, s)
-    return c.json({
-      rev: s.rev,
-      batches: credited(
-        told.map(({ time, log }) => ({ at: moment(time.toISOString()), ...log })),
-        sent,
-      ),
-    } satisfies Updates)
+    return c.json({ rev: s.rev, batches: credited(ours, sent), official } satisfies Updates)
   })
   app.get('/api/next/rooms.json', async (c) => {
     const s = await site()
