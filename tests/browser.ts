@@ -253,6 +253,7 @@ try {
     const green = theirs.last().locator('.came section')
     eq(await green.evaluate((e) => getComputedStyle(e).backgroundColor), 'rgb(207, 238, 216)')
     eq(await p.locator('.batch').count(), 3)
+    eq(await p.locator('.batch summary').allInnerTexts(), ['线索新增 1 条'])
     await fits(p, 'the updates')
     await go(p, '/#c-1SH1')
     assert.match(await h1(p), /没有这一页/)

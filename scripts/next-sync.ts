@@ -61,7 +61,9 @@ const NAMES: Record<string, string> = {
   detail: '说明',
   starts: '从哪一行开始',
   gap: '还差多少',
+  gap_size: '还差多少',
   tried: '试过什么',
+  sure: '怎么量的',
   done_by: '已做成，见哪一处',
   ours: '收录版',
   tested: '实机验证',
@@ -195,6 +197,9 @@ const joined = (rows: Rows, have: Stored) =>
     return (file?.sent ?? []).filter((e) => !was.includes(e))
   })
 const keysOf = (e: Entry) => e.blocks?.map((b) => b.new) ?? []
+/** What somebody wrote down about a lead. Where it is comes from the official file. */
+const told = ({ rooms, frames, how, by, gap, gap_size, tried, sure, done_by, base }: Entry) =>
+  plain([rooms, frames, how, by, gap, gap_size, tried, sure, done_by, base.commit])
 /** What visitors are told about a sync. */
 export function log(p: Plan, rows: Rows, have: Stored, remove = false): Log {
   const entries = new Map(rows.entries.map((e) => [e.id, e]))
@@ -207,10 +212,12 @@ export function log(p: Plan, rows: Rows, have: Stored, remove = false): Log {
         const apart = status !== 'lead' && !sender && base.text !== files.get(chapter)?.ours[0]?.base.text
         return { id, chapter, rooms, part, flag, frames, status, by, ...(apart && { apart }) }
       })
-  /** Not when the same keys are only written down in other lines, or a label was moved. */
+  /** Not when the same keys are only written down in other lines, or a label was moved. A lead has no keys: there
+   *  it is what is said about it. */
   const other = (id: string) => {
     if (rows.relabelled.includes(id)) return false
     const [was, is] = [have.entries.get(id)!, entries.get(id)!]
+    if (is.status === 'lead') return told(was) !== told(is)
     return plain(keysOf(was)) !== plain(keysOf(is)) && plain(was.after) !== plain(is.after)
   }
   return {
@@ -243,10 +250,12 @@ export function describe(p: Plan, rows: Rows, have: Stored, remove = false) {
   const { add, change, gone } = p.entries
   const left = remove ? '删掉' : '清单里没有了'
   out.push(`优化点：新增 ${add.length}，改 ${change.length}，${left} ${gone.length}`)
-  if (add.length > 12) {
-    const done = add.filter((id) => entry.get(id)!.status !== 'lead').length
-    out.push(`  新增的里面，做成的 ${done} 处，线索 ${add.length - done} 条`)
-  } else for (const id of add) out.push(`  + ${id}：${line(entry.get(id)!)}`)
+  const [more, other] = [add, change].map(
+    (ids) => ids.filter((id) => entry.get(id)!.status === 'lead').length,
+  )
+  if (more || other) out.push(`  其中线索：新增 ${more} 条，改 ${other} 条`)
+  if (add.length > 12) out.push(`  新增的里面，做成的 ${add.length - more} 处`)
+  else for (const id of add) out.push(`  + ${id}：${line(entry.get(id)!)}`)
   if (change.length) out.push('  改的都是原来那几处，网址不变：')
   for (const id of change) {
     const [was, e] = [have.entries.get(id)!, entry.get(id)!]
@@ -295,6 +304,16 @@ export function describe(p: Plan, rows: Rows, have: Stored, remove = false) {
     out.push(`别的种类的实机结果：新增 ${first.length} 份，改 ${again.length} 份`)
   if (p.official.length) out.push(`官方历史：放进 ${p.official.length} 份稿子的，以后由网站自己更新`)
   return out
+}
+/** A lead is never taken off by a sync, also not with --remove. When some are missing in the file, somebody has to
+ *  look first: what came true says so, and what went nowhere is there so that nobody tries it again. */
+export function keepLeads(p: Plan, have: Stored, file: string) {
+  const lost = p.entries.gone.filter((id) => have.entries.get(id)!.status === 'lead')
+  if (!lost.length) return
+  const those = lost.slice(0, 12).join('、') + (lost.length > 12 ? ' 等' : '')
+  throw new Refused(
+    `${file} 里少了 ${lost.length} 条线索：${those}。线索不自动删：做成了的填 done_by，走不通的写进 tried，都留着`,
+  )
 }
 /** How many rows the plan would change. */
 export const total = (p: Plan, remove = false) =>
@@ -371,7 +390,7 @@ export async function write(db: Pool, p: Plan, rows: Rows, have: Stored, seeds: 
     await sql.query('update atelier_next.state set rev=rev+1,synced=now()')
     const { entries, chapters, files, tracks, maps: m } = p
     const news = log(p, rows, have, remove)
-    const told = [news.add, news.change, news.gone, news.files].some((list) => list.length)
+    const any = [news.add, news.change, news.gone, news.files].some((list) => list.length)
     const note = {
       entries,
       chapters,
@@ -379,7 +398,7 @@ export async function write(db: Pool, p: Plan, rows: Rows, have: Stored, seeds: 
       tracks: tracks.add,
       maps: m.add.length,
       remove,
-      ...(told && { log: news }),
+      ...(any && { log: news }),
     }
     await sql.query('insert into atelier_next.syncs(d) values ($1)', [JSON.stringify(note)])
     await sql.query('commit')

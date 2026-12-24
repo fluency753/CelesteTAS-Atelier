@@ -21,7 +21,7 @@ import { unpack } from '../next/route.js'
 import { Refused, build, type Extra } from '../scripts/next-build.js'
 import { counter } from '../scripts/next-copy.js'
 import { fill, keep } from '../scripts/next-online.js'
-import { describe, load, missing, plan, total, write } from '../scripts/next-sync.js'
+import { describe, keepLeads, load, missing, plan, total, write } from '../scripts/next-sync.js'
 import { seed, users } from '../scripts/fixtures.js'
 import { local, migrate } from '../scripts/local.js'
 import { hash } from '../server/core.js'
@@ -128,16 +128,16 @@ test('the new site: sync, pages and the official repository', async (t) => {
   const sync = async (more: Partial<Extra> = {}, remove = false, to = db) => {
     const have = await load(to, seen)
     eq(have, await load(to), 'the same with what was read before')
-    const official = Object.fromEntries(
-      CHAPTERS.map((id) => [id, have.official.get(id) ?? seeds.chapters[id]]),
-    )
+    const official = { ...seeds.chapters, ...Object.fromEntries(have.official) }
     const known = { entries: [...have.entries.values()], tracks: have.tracks }
     const rows = await build(dir, { ...extra, ...more }, official, known, repo.textAt)
     const p = plan(rows, have, missing(have, seeds))
     return {
       p,
+      rows,
       n: total(p, remove),
-      lines: describe(p, rows, have),
+      lines: describe(p, rows, have, remove),
+      keep: () => keepLeads(p, have, 'leads.json'),
       go: () => write(to, p, rows, have, seeds, remove),
     }
   }
@@ -842,9 +842,104 @@ test('the new site: sync, pages and the official repository', async (t) => {
     const { entries, chapters } = await get<Index>('index.json')
     eq([entries.find((e) => e.id === lead.id)!.done_by, chapters['3A'].state], ['2b-r-01', 'nothing_yet'])
     eq((await get<Page>(lead.id + '.json')).done_by, '2b-r-01')
-    eq((await get<Updates>('updates.json')).batches, batches, 'no news of its own')
+    const [news, ...rest] = (await get<Updates>('updates.json')).batches
+    eq([news.add, news.change.map((e) => [e.id, e.status]), rest], [[], [[lead.id, 'lead']], batches])
     await (await sync()).go()
     eq((await get<Index>('index.json')).chapters['3A'].state, 'leads_only')
+  })
+  await t.test('leads in a file of their own: new ones, changed ones, and none goes by itself', async () => {
+    const file = join(dir, 'leads.json')
+    const [lead] = extra.leads
+    const put = (list: unknown) => writeFileSync(file, typeof list === 'string' ? list : JSON.stringify(list))
+    const own = (more = false) => sync({ leadsIn: file }, more)
+    const uploaded = async () =>
+      Object.fromEntries((await get<Index>('index.json')).entries.map((e) => [e.id, e.uploaded]))
+    // Everything that was in extra.json, in the same words, with the commit only as long as people write it.
+    put([{ ...lead, at: lead.at.slice(0, 7), date: '2030-01-01', done_by: null }])
+    eq((await own()).n, 0)
+    const was = await uploaded()
+
+    // Times on the site are full seconds.
+    await db.query("update atelier_next.syncs set time=time-interval '1 minute'")
+    await db.query('update atelier_next.state set rev=rev+1')
+    const before = await uploaded()
+    eq(before[lead.id] < was[lead.id], true)
+    const other = { ...lead, id: '4a-r-01-lead', chapter: '4A', rooms: ['r-01'], how: '后面照搬官方版' }
+    const closer = { ...lead, gap: '高度差 0.26 像素', gap_size: 0.26 }
+    put([closer, other])
+    const next = await own(true)
+    eq([next.p.entries.add, next.p.entries.change, next.p.entries.gone], [[other.id], [lead.id], []])
+    assert.match(next.lines.join('\n'), /^优化点：新增 1，改 1，删掉 0\n  其中线索：新增 1 条，改 1 条\n/)
+    assert.match(next.lines.join('\n'), /~ 3a-r-02-lead：还差多少\n/)
+    await next.go()
+    eq((await own(true)).n, 0)
+    const [news] = (await get<Updates>('updates.json')).batches
+    eq([news.add, news.change].map((l) => l.map((e) => [e.id, e.status])), [[[other.id, 'lead']], [[lead.id, 'lead']]]) // prettier-ignore
+    eq((await get<Page>(other.id + '.json')).how, '后面接续官方版', 'in the words of the site')
+    // A changed one has the time of the change. What did not change keeps its own.
+    const { [lead.id]: again, [other.id]: first, ...rest } = await uploaded()
+    eq([again, first, again > before[lead.id]], [news.at, news.at, true])
+    const { [lead.id]: _, ...same } = before
+    eq(rest, same)
+
+    // The commit can be one that changed other files. Then it is the version there was at that time.
+    const changed = repo.commits.filter((c) => '4A.tas' in c.files).map((c) => c.sha)
+    const next4 = repo.commits.findIndex((c) => c.sha === changed[1])
+    const before4 = repo.commits[next4 - 1].sha
+    eq([changed[0], changed.includes(before4)], [lead.at, false])
+    put([closer, { ...other, at: before4 }])
+    eq((await own(true)).n, 0)
+    put([closer, { ...other, at: repo.commits[next4 + 1].sha }])
+    const { rows } = await own(true)
+    eq(rows.entries.find((e) => e.id === other.id)!.base.commit, changed[1])
+
+    // One that is not right stays as it is on the site, and nothing else waits for it.
+    const third = { ...lead, id: '3a-r-01-lead', rooms: ['r-01'] }
+    const wrong: [string, unknown, RegExp, string[]][] = [
+      ['cut off', '[{"id": "3a-r-0', /^没放上去的线索：leads\.json 读不了，/, []],
+      ['no list', { leads: [] }, /^没放上去的线索：leads\.json 要写成一个列表$/, []],
+      [
+        'a room',
+        [closer, { ...other, rooms: ['r-01', 'r-09'] }, third],
+        /4a-r-01-lead：官方文件里找不到 r-09$/,
+        [third.id],
+      ],
+      [
+        'a commit',
+        [closer, { ...other, at: '1234567' }],
+        /4a-r-01-lead：.*没有提交 1234567，4A 最新的一版是 [0-9a-f]{7}$/,
+        [],
+      ],
+      ['came true', [closer, { ...other, done_by: '2b-r-09' }], /4a-r-01-lead：写着已经做成，见 2b-r-09/, []],
+      ['a field', [closer, { ...other, how: 5 }], /第 2 条 4a-r-01-lead：how 要写成文字$/, []],
+      ['no id', [closer, { ...other, id: undefined }], /第 2 条：id 没有写$/, []],
+      [
+        'a new one',
+        [closer, other, { ...third, frames: '1' }],
+        /第 3 条 3a-r-01-lead：frames 要写成整数$/,
+        [],
+      ],
+      ['twice', [closer, other, { ...lead, frames: 9 }], /第 3 条 3a-r-02-lead：前面已经有一条同名的$/, []],
+    ]
+    for (const [what, list, why, add] of wrong) {
+      put(list)
+      const some = await own(true)
+      some.keep()
+      eq([some.p.entries, some.n], [{ add, change: [], gone: [] }, add.length], what)
+      eq(
+        some.rows.notes.filter((n) => n.startsWith('没放上去')).map((n) => why.test(n)),
+        [true],
+        what,
+      )
+    }
+    // Fewer than there were: nobody takes them off without having looked.
+    put([closer])
+    const fewer = await own(true)
+    eq(fewer.p.entries.gone, [other.id])
+    assert.throws(fewer.keep, /^Error: leads\.json 里少了 1 条线索：4a-r-01-lead。线索不自动删/)
+    await (await sync({}, true)).go()
+    await (await sync({ leads: [lead] }, true)).go()
+    eq((await sync()).n, 0)
   })
   await t.test('one more change: only that is written, and nothing goes by itself', async () => {
     const line = split(two)[3].trim()

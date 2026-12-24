@@ -318,8 +318,10 @@ function batch(b: Batch) {
   const each = (list: Spot[], text: (e: Spot) => string) => list.map((e) => `<li>${text(e)}</li>`).join('')
 
   const done = b.add.filter((e) => !lead(e))
-  const leads = b.add.filter(lead)
-  const [better, same] = [true, false].map((is) => b.change.filter((e) => (e.was !== e.frames) === is))
+  const [found, again] = [b.add, b.change].map((list) => (list as Spot[]).filter(lead))
+  const [better, same] = [true, false].map((is) =>
+    b.change.filter((e) => !lead(e) && (e.was !== e.frames) === is),
+  )
   /** Who found it, when that is not who uploaded it. */
   const who = (e: Spot) => {
     const by = e.by.join(', ')
@@ -340,26 +342,21 @@ function batch(b: Batch) {
     return came('fast', `${change(lost(f))} ${page(c)} ${times(f)}`, places)
   })
   const open = CHAPTERS.map((c) => {
-    const mine = leads.filter((e) => e.chapter === c)
-    return mine.length
-      ? came(
-          'lead',
-          page(c),
-          each(
-            mine,
-            (e) => `${b.sent ? '线索 ' : ''}${e.frames ? `可能省 ${e.frames}f ` : ''}${at(e)}${who(e)}`,
-          ),
-        )
-      : ''
-  })
+    const text = (e: Spot) =>
+      `${b.sent ? '线索 ' : ''}${e.frames ? `可能省 ${e.frames}f ` : ''}${at(e)}${again.includes(e) ? ' (改过)' : ''}${who(e)}`
+    const mine = [...found, ...again].filter((e) => e.chapter === c)
+    return mine.length ? came('lead', page(c), each(mine, text)) : ''
+  }).join('')
+  const count = [found.length && `新增 ${found.length} 条`, again.length && `改 ${again.length} 条`]
   // One a visitor sent in changes no time before it goes into our file, so there is nothing to add up.
-  const sum = b.sent && !b.files.length ? '' : total(b.files.reduce((n, f) => n + lost(f), 0))
-  const found = b.sent
-    ? open.join('')
-    : leads.length
-      ? `<details><summary>线索 ${leads.length} 条</summary>${open.join('')}</details>`
-      : ''
-  return box(b.at, `${sum}<p>上传者 ${signed(b.by)}</p>`, news.join('') + found)
+  // Neither does a batch that brought nothing but leads.
+  const only = b.sent || [...b.add, ...b.change, ...b.gone].every(lead)
+  const sum = only && !b.files.length ? '' : total(b.files.reduce((n, f) => n + lost(f), 0))
+  const told =
+    b.sent || !open
+      ? open
+      : `<details><summary>线索${count.filter(Boolean).join(', ')}</summary>${open}</details>`
+  return box(b.at, `${sum}<p>上传者 ${signed(b.by)}</p>`, news.join('') + told)
 }
 /** What the official version did itself is green, like a chapter where it is the fastest. */
 function official(b: Updates['official'][number]) {

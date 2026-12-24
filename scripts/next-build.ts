@@ -19,6 +19,7 @@ import {
   type Fingerprint,
   type Kind,
   type Reads,
+  type Room,
 } from '../next/core.js'
 import { hash } from '../server/core.js'
 import {
@@ -43,6 +44,7 @@ import {
   type Files,
 } from '../server/next-diff.js'
 import { cut, mapOf, type RoomMap, type Track } from './next-routes.js'
+import { readLeads, type Lead } from './next-leads.js'
 import { wholeRuns } from './next-whole.js'
 
 /** Raise this when the way routes are cut changes, so that a sync replaces the pieces. */
@@ -56,6 +58,13 @@ const WORDS: [theirs: RegExp, ours: string][] = [
   [/果冻块?/g, '梦境块'],
 ]
 const inOurWords = (text: string) => WORDS.reduce((s, [theirs, ours]) => s.replace(theirs, ours), text)
+const leadInOurWords = ({ how, gap, tried, sure, ...lead }: Lead): Lead => ({
+  ...lead,
+  how: inOurWords(how),
+  gap: gap && inOurWords(gap),
+  tried: tried?.map(inOurWords),
+  sure: sure && inOurWords(sure),
+})
 
 type Clock = { 种类: Kind; 时间: string; 帧: number } | null
 type Row = {
@@ -80,9 +89,9 @@ export type Extra = {
   >
   /** Chapters whose run in the real game could not be judged, and why. */
   unclear: Record<string, string>
-  /** `at` is the commit of the official file the lead was found on. */
-  leads: (Pick<Entry, 'id' | 'chapter' | 'rooms' | 'frames' | 'how' | 'by' | 'gap' | 'gap_size'> &
-    Pick<Entry, 'tried' | 'sure' | 'done_by'> & { at: string })[]
+  leads: Lead[]
+  /** The file with the leads, where there is one. Then those above do not count. */
+  leadsIn?: string
   /** Changes the official version has by now, as they were: `at` as above, `file` is their download. */
   kept: (Pick<Entry, 'id' | 'chapter' | 'frames' | 'how' | 'detail' | 'by'> & { at: string; file: string })[]
   /** The file that says how those of other kinds went in the real game with ours in them. */
@@ -211,9 +220,17 @@ export async function build(
     must(e.status === 'verified', `${c.编号} 还没标成实机验过。先跑 npm run next -- played ${c.编号}`)
     return e
   }
-  const versionAt = (chapter: string, commit: string) => {
-    const n = official[chapter].history.v.findIndex((v) => v[3] === commit)
-    must(n >= 0, `${chapter}：官方历史里没有提交 ${commit}`)
+  /** The version of a chapter at a commit. When that changed other files, it is the one there was by then.
+   *  `what`: whose it is, for whoever has to look at it. */
+  const versionAt = (chapter: string, commit: string, what = chapter) => {
+    const { v } = official[chapter].history
+    const own = v.findIndex((v) => v[3].startsWith(commit))
+    if (own >= 0) return own
+    const all = Object.values(official).flatMap((o) => o.history.v)
+    const other = all.find((v) => v[3].startsWith(commit))
+    const n = other ? v.findLastIndex((v) => moment(v[0]) <= moment(other[0])) : -1
+    const newest = v.at(-1)![3].slice(0, 7)
+    must(n >= 0, `${what}：官方历史里没有提交 ${commit}，${chapter} 最新的一版是 ${newest}`)
     return n
   }
   const openFiles = async (chapter: string, n: number): Promise<Files> => {
@@ -230,6 +247,8 @@ export async function build(
     return { ...all[timing], timing, file: path, commit, date: moment(date), by, text }
   }
   const entries: Entry[] = []
+  /** The leads that the site has. */
+  const open = before.entries.filter((e) => e.status === 'lead')
   const relabelled: string[] = []
   const notes = [`说明用的是 ${words}`]
   const chapters: Chapter[] = []
@@ -382,7 +401,7 @@ export async function build(
       before.entries.filter((e) => e.chapter === id && e.status !== 'lead'),
     )
     const ids = made.map((m) => (m.sent ? m.sent.id : were[entered.indexOf(m)]))
-    const gone = new Set([...extra.kept.map((e) => e.id), ...extra.leads.map((e) => e.id)])
+    const gone = new Set([...extra.kept, ...extra.leads, ...open].map((e) => e.id))
     made.forEach((m, i) => {
       if (ids[i]) return
       let want = stem(m)
@@ -506,7 +525,7 @@ export async function build(
   }
   // Changes the official version made as well. They stay as they were when they were found.
   for (const k of extra.kept) {
-    const n = versionAt(k.chapter, k.at)
+    const n = versionAt(k.chapter, k.at, k.id)
     const f = await openFiles(k.chapter, n)
     const base = baseOf(k.chapter, n, f)
     const body = readFileSync(k.file)
@@ -545,15 +564,16 @@ export async function build(
         `${x.章} ${c.房间}：清单写着「${c.状态.slice(0, 12)}」，库里和 extra.json 的 kept 里都没有它`,
       )
     }
-  for (const lead of extra.leads) {
+  const place = async (lead: Lead): Promise<Entry> => {
     const { at, ...words } = lead
-    const n = versionAt(lead.chapter, at)
+    const n = versionAt(lead.chapter, at, lead.id)
     const f = await openFiles(lead.chapter, n)
     // Some labels carry the visit: r-01 (0), r-01 (1). A lead that names r-01 means all of them.
-    const found = rooms(flat(f.lines, f.reads, f.name)).filter((r) =>
-      lead.rooms.some((id) => r.id === id || r.id.replace(/ \(\d+\)$/, '') === id),
-    )
-    must(found.length >= lead.rooms.length, `${lead.id}：官方文件里找不到 ${lead.rooms.join('、')}`)
+    const is = (r: Room, id: string) => r.id === id || r.id.replace(/ \(\d+\)$/, '') === id
+    const all = rooms(flat(f.lines, f.reads, f.name))
+    const lost = lead.rooms.filter((id) => !all.some((r) => is(r, id)))
+    must(!lost.length, `${lead.id}：官方文件里找不到 ${lost.join('、')}`)
+    const found = all.filter((r) => lead.rooms.some((id) => is(r, id)))
     // It can also be a visitor who made it come true.
     const did =
       lead.done_by && [...entries, ...(before.sent?.values() ?? [])].find((e) => e.id === lead.done_by)
@@ -561,15 +581,29 @@ export async function build(
       !lead.done_by || (did && did.status === 'verified'),
       `${lead.id}：写着已经做成，见 ${lead.done_by}，可是没有这一处，或者它还没过实机`,
     )
-    entries.push({
+    return {
       ...words,
       status: 'lead',
       order: played(f)(found[0].file, found[0].line),
       base: { ...baseOf(lead.chapter, n, f), file: found[0].file },
       before: fingerprints(found),
       places: Object.fromEntries(found.map((r) => [r.id, [r.file, r.line, r.raw.length]])),
-    })
+    }
   }
+  if (extra.leadsIn) {
+    const { leads, wrong } = readLeads(extra.leadsIn)
+    for (const lead of leads)
+      await place(leadInOurWords(lead)).then(
+        (e) => entries.push(e),
+        (e: Error) => wrong.push({ id: lead.id, why: e.message }),
+      )
+    // One that is not right stays as the site has it, and nothing else waits for it. When nobody can tell which
+    // one it is, none of the others counts as missing either.
+    for (const { id, why } of wrong) {
+      notes.push(`没放上去的线索：${why}`)
+      entries.push(...open.filter((o) => (!id || o.id === id) && !entries.some((e) => e.id === o.id)))
+    }
+  } else for (const lead of extra.leads) entries.push(await place(lead))
   const twice = entries.map((e) => e.id).filter((id, i, a) => a.indexOf(id) !== i)
   must(!twice.length, `编号重了：${twice.join('、')}`)
   for (const e of entries) {

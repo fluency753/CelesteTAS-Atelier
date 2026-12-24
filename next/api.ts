@@ -32,7 +32,7 @@ export type Head = {
   by: string[]
   /** The account that sent it in, when it came from a visitor and not from the list of our own. */
   sender?: string
-  /** When it was put on this site. */
+  /** When it was put on this site. For a lead: when something else was last said about it. */
   uploaded: Time
   /** true: works without any other change. null: never tried on its own. Missing for a lead. */
   alone?: boolean | null
@@ -245,7 +245,7 @@ export type Batch = {
   /** One entry that a visitor sent in, on the day it was let in. */
   sent?: true
   add: Spot[]
-  /** Played with other keys. `was`: the frames it saved before. */
+  /** Played with other keys, or a lead about which something else is said. `was`: the frames it saved before. */
   change: (Spot & { was: number })[]
   gone: Spot[]
   /** Our chapter files with another time. `was` is the fastest there was before: ours or the official one. For

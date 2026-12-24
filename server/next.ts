@@ -125,9 +125,11 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
         [CHAPTERS],
       ),
       dates(pool, CHAPTERS),
+      // A change keeps the time it first came. A lead gets a new one when something else is said about it.
       rows<{ what: string; time: Date }>(
-        `select what,max(time) as time from atelier_next.syncs,
-           jsonb_array_elements_text((d->'entries'->'add')||(d->'files')) what
+        `select what,max(time) as time from atelier_next.syncs, lateral (
+           select jsonb_array_elements_text((d->'entries'->'add')||(d->'files')) union all
+           select x->>'id' from jsonb_array_elements(d->'log'->'change') x where x->>'status'='lead') of(what)
          group by what`,
       ),
       mode === 'off'

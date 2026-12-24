@@ -26,7 +26,7 @@
 // sync, restore and those after it go to the database on this computer unless --online is given, and
 // change it only with --write.
 // --extra <folder> is where extra.json and official.json are (.local/next by default), and whole.json when
-// it is not in the folder that sync is given.
+// it is not in the folder that sync is given. The leads are in leads.json in that folder, or else in extra.json.
 // --remove also deletes what is no longer in the list.
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -34,7 +34,7 @@ import { dirname, join, resolve } from 'node:path'
 import type { Pool } from 'pg'
 import type { Mode } from '../next/desk.js'
 import { pool } from '../server/store.js'
-import { CHAPTERS, gather, officialFile, type Text } from '../server/next-official.js'
+import { gather, officialFile, type Text } from '../server/next-official.js'
 import { archive, archiveOf } from './next-archive.js'
 import { Refused, build, type Extra } from './next-build.js'
 import { inWords } from './next-copy.js'
@@ -42,7 +42,18 @@ import { MODES, NOT_YET, desk, failed, played, turn, waiting } from './next-desk
 import { history } from './next-history.js'
 import { account, addTables, byUrl, fill, keep, online, putBack } from './next-online.js'
 import * as sim from './next-sim.js'
-import { describe, load, look, missing, plan, started, total, write, type Seeds } from './next-sync.js'
+import {
+  describe,
+  keepLeads,
+  load,
+  look,
+  missing,
+  plan,
+  started,
+  total,
+  write,
+  type Seeds,
+} from './next-sync.js'
 import { PORT, local } from './local.js'
 
 const args = process.argv.slice(2)
@@ -134,6 +145,8 @@ async function sync() {
   const extra = JSON.parse(readFileSync(join(extraAt, 'extra.json'), 'utf8')) as Extra
   extra.kept = extra.kept.map((k) => ({ ...k, file: join(extraAt, k.file) }))
   extra.whole = [folder, extraAt].map((at) => resolve(at, 'whole.json')).find((file) => existsSync(file))
+  const leads = resolve(folder, 'leads.json')
+  if (existsSync(leads)) extra.leadsIn = leads
   const seeds = JSON.parse(readFileSync(join(extraAt, 'official.json'), 'utf8')) as Seeds
   const { db, where, took, close } = await database()
   try {
@@ -141,9 +154,7 @@ async function sync() {
     const old = await started(db)
     if (old) say(await look(db, true))
     const have = await load(db, flag('online') ? join(extraAt, 'seen') : undefined)
-    const official = Object.fromEntries(
-      CHAPTERS.map((id) => [id, have.official.get(id) ?? seeds.chapters[id]]),
-    )
+    const official = { ...seeds.chapters, ...Object.fromEntries(have.official) }
     const known = { entries: [...have.entries.values()], tracks: have.tracks, sent: have.sent }
     let last = 0
     const rows = await build(resolve(folder), extra, official, known, texts(), (s) => {
@@ -155,6 +166,7 @@ async function sync() {
     const p = plan(rows, have, missing(have, seeds))
     const remove = flag('remove')
     for (const line of describe(p, rows, have, remove)) say(line)
+    keepLeads(p, have, extra.leadsIn ? 'leads.json' : '清单文件夹里没有 leads.json，extra.json')
     const left = p.entries.gone.length + p.files.gone.length + p.tracks.gone.length + p.maps.gone.length
     if (left && !remove) say('清单里没有了的先留着。要一起删，加上 --remove')
     if (!total(p, remove)) say('和库里一样，不用写。')
