@@ -104,8 +104,8 @@ export async function load(db: Pool, folder?: string) {
     const entries = await long<{ brief: Brief; d: Detail }>('entries')
     const chapters = await long<{ id: string; d: Chapter }>('chapters')
     const official = await long<Official & { chapter: string }>('official')
-    const files = await rows('select sha,name from atelier_next.files')
-    const tracks = await rows("select sha,d->>'made' as made from atelier_next.tracks")
+    const files = await rows('select sha,chapter,name from atelier_next.files')
+    const tracks = await rows("select sha,chapter,d->>'made' as made from atelier_next.tracks")
     const maps = await rows('select chapter,room,sha from atelier_next.maps')
     const [{ head }] = await rows('select head from atelier_next.state')
     const sent = (await hasDesk(sql))
@@ -117,6 +117,8 @@ export async function load(db: Pool, folder?: string) {
       official: new Map<string, Official>(official.map(({ chapter, ...o }) => [chapter, o])),
       files: new Map<string, string>(files.map((r) => [r.sha, r.name])),
       tracks: new Map<string, string>(tracks.map((r) => [r.sha, r.made])),
+      /** Which chapter a file or a route belongs to. */
+      home: new Map<string, string>([...files, ...tracks].map((r) => [r.sha, r.chapter])),
       maps: new Map<string, string>(maps.map((r) => [`${r.chapter} ${r.room}`, r.sha])),
       /** The commit of the official repository that it has been followed up to. */
       head: head as string | null,
@@ -158,6 +160,10 @@ export function plan(rows: Rows, have: Stored, seeds: string[]) {
   const by = <T>(list: T[], key: (x: T) => string) => new Map(list.map((x) => [key(x), x]))
   const same = (a: unknown, b: unknown) => plain(a) === plain(b)
   const entry = (e: Entry) => ({ ...brief(e), ...detail(e) })
+  const left = <T extends { gone: string[] }>(q: T): T => ({
+    ...q,
+    gone: q.gone.filter((sha) => !rows.stays.includes(have.home.get(sha)!)),
+  })
   return {
     entries: compare(
       by(rows.entries, (e) => e.id),
@@ -173,15 +179,19 @@ export function plan(rows: Rows, have: Stored, seeds: string[]) {
       ),
       gone: [],
     },
-    files: compare(
-      by(rows.files, (f) => f.sha),
-      have.files,
-      (a, name) => a.name === name,
+    files: left(
+      compare(
+        by(rows.files, (f) => f.sha),
+        have.files,
+        (a, name) => a.name === name,
+      ),
     ),
-    tracks: compare(
-      by(rows.tracks, (t) => t.sha),
-      have.tracks,
-      (a, made) => a.d.made === made,
+    tracks: left(
+      compare(
+        by(rows.tracks, (t) => t.sha),
+        have.tracks,
+        (a, made) => a.d.made === made,
+      ),
     ),
     maps: compare(
       by(rows.maps, (m) => `${m.chapter} ${m.room}`),

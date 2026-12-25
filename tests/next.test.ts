@@ -1209,22 +1209,74 @@ test('the new site: sync, pages and the official repository', async (t) => {
     const kept = await sync({ leads: [], whole: list }, true)
     eq([kept.n, kept.rows.chapters.find((c) => c.id === '1D')!.run], [0, { frames, at: at(4) }])
 
-    // What does not add up stops everything, as with the chapters.
-    const no = async (what: RegExp, ...rows: object[]) => {
-      put(rows, [official, ours])
-      await assert.rejects(sync({ leads: [] }), (e) => e instanceof Refused && what.test(e.message))
+    // One that is not right stays as the site has it, with its file and its routes, and nothing else waits for it.
+    const pageNow = await get<Page>('1d-d-01.json')
+    const stay = async (what: RegExp, ...rows: unknown[]) => {
+      put(rows as object[], [official, ours])
+      const next = await sync({ leads: [] }, true)
+      assert.match(next.rows.notes.join('\n'), what)
+      eq(next.n, 0, String(what))
     }
-    await no(/^别的种类\.json：官方历史里没有 9D$/, { ...d.row, 稿: '9D' })
-    await no(/^别的种类\.json：1D 用的是 1A 的房间图，不是 2A$/, { ...d.row, 用谁的房间图: '2A' })
-    await no(/^1D：收录版还没过实机，先不放$/, { ...d.row, 核对: { 实机: '没跑' } })
-    await no(/^1D：清单写的官方版不在官方历史里$/, {
-      ...d.row,
-      官方: { ...d.row.官方, 'SHA-256': 'f'.repeat(64) },
-    })
-    await no(/^1D：在用的改动加起来是 1 帧，清单写的是 2 帧$/, { ...d.row, 我们: { ...d.row.我们, 比官方快几帧: 2 } }) // prettier-ignore
-    await no(/^1D：d-01 里有一处不同，清单里没有认领它的改动$/, { ...d.row, 改动: [{ ...d.row.改动[0], 房间: 'd-09' }] }) // prettier-ignore
+    const kept1 = '1D 自己的改动先不换，网站上留着原来的：'
+    const row1 = d.row
+    await stay(
+      RegExp(`^${kept1}1D 用的是 1A 的房间图，不是 2A$`, 'm'),
+      { ...row1, 用谁的房间图: '2A' },
+      p.row,
+    )
+    await stay(RegExp(`^${kept1}收录版还没过实机，先不放$`, 'm'), { ...row1, 核对: { 实机: '没跑' } }, p.row)
+    const gone1 = { ...row1.官方, 'SHA-256': 'f'.repeat(64) }
+    await stay(RegExp(`^${kept1}清单写的官方版不在官方历史里$`, 'm'), { ...row1, 官方: gone1 }, p.row)
+    const two1 = { ...row1.我们, 比官方快几帧: 2 }
+    await stay(
+      RegExp(`^${kept1}在用的改动加起来是 1 帧，清单写的是 2 帧$`, 'm'),
+      { ...row1, 我们: two1 },
+      p.row,
+    )
+    const where = [{ ...row1.改动[0], 房间: 'd-09' }]
+    await stay(
+      RegExp(`^${kept1}d-01 里有一处不同，清单里没有认领它的改动$`, 'm'),
+      { ...row1, 改动: where },
+      p.row,
+    )
+    await stay(RegExp(`^${kept1}这一条的写法不对，`, 'm'), { 稿: '1D' }, p.row)
+    await stay(RegExp(`^${kept1}没写是哪一份稿子$`, 'm'), p.row, { ...row1, 稿: undefined })
+    await stay(/^9D 自己的改动先不放：官方历史里没有 9D$/m, row1, p.row, { ...row1, 稿: '9D' })
+    await stay(/^别的种类\.json 第 3 条：1D 有两条，只看第一条$/m, row1, p.row, row1)
+    for (const text of ['[{', '{}', '']) {
+      if (text) writeFileSync(lists[0], text)
+      else rmSync(lists[0])
+      const { n, rows } = await sync({ leads: [] }, true)
+      eq([n, rows.notes.filter((x) => x.includes('网站上留着原来的：别的种类.json 读不了')).length], [0, 2])
+    }
+    // The same for the routes: without a new one the old one stays.
+    for (const routes of [[official, { ...ours, 总计时: 1 }], [official], []]) {
+      put([row1, p.row], routes)
+      const { n, rows } = await sync({ leads: [] }, true)
+      eq([n, rows.notes.includes('1D：官方的和我们的两条路线没到齐，网站上有的先留着')], [0, true])
+    }
+    writeFileSync(lists[1], '[{')
+    eq((await sync({ leads: [] }, true)).n, 0)
 
-    for (const x of lists) rmSync(x)
+    // Something new in a chapter goes on while one of them is wrong.
+    put([{ 稿: '1D' }, p.row], [official, ours])
+    const lead: Extra['leads'][number] = { ...extra.leads[0], id: '3a-r-03-lead', rooms: ['r-03'] }
+    const goes = await sync({ leads: [lead] }, true)
+    eq([goes.n, goes.p.entries.add], [1, ['3a-r-03-lead']])
+    await goes.go()
+    eq(
+      (await get<Index>('index.json')).other_kinds.map((e) => e.id),
+      ['1d-d-01', 'prologue-p-01'],
+    )
+    eq(await get<Page>('1d-d-01.json'), pageNow)
+    for (const v of pageNow.compare[0].versions) {
+      eq((await call(`text/1d/${v.text}.json`)).status, 200)
+      eq((await call(`routes/${v.route}.json`)).status, 200)
+    }
+    await (await sync({ leads: [] }, true)).go()
+
+    // An empty list says that there are none any more.
+    put([])
     const last = await sync({ leads: [] }, true)
     eq(last.p.entries.gone.sort(), ['1d-d-01', 'prologue-p-01'])
     await last.go()

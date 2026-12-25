@@ -115,6 +115,8 @@ export type Rows = {
   maps: { chapter: string; room: string; sha: string; body: Buffer }[]
   /** Entries with the keys they had, in which only the label of a room was moved. */
   relabelled: string[]
+  /** Files of other kinds whose part of the list is not right: what the site has of them is not gone. */
+  stays: string[]
   /** What to tell whoever runs the command. */
   notes: string[]
 }
@@ -538,17 +540,24 @@ export async function build(
   for (const t of said.filter((t) => !used.has(t)))
     notes.push(`说明里有一句没有对应的改动，没用上：${t.chapter} ${t.rooms.join('、')} -${t.frames}f`)
 
-  // Changes in the files of other kinds. They are not among the frames of the chapters.
+  // Changes in the files of other kinds. They are not among the frames of the chapters, and what is wrong with
+  // one of them holds up nothing else: the site keeps what it has of that file, until the list is right again.
   const kindsIn = '别的种类.json'
-  const kinds = existsSync(join(folder, kindsIn))
-    ? (JSON.parse(read(kindsIn).toString()) as { 稿子: Own[] }).稿子.filter((x) =>
-        x.改动.some((c) => c.状态 === '在用'),
-      )
-    : []
-  for (const { 稿: id, 用谁的房间图: plan, 官方, 我们, 改动, 核对 } of kinds) {
+  const stays: string[] = []
+  const known = [...new Set(before.entries.map((e) => e.chapter))].filter((id) => !CHAPTERS.includes(id))
+  const leave = (id: string, why: string) => {
+    const has = known.includes(id)
+    notes.push(`${id} 自己的改动${has ? '先不换，网站上留着原来的' : '先不放'}：${why}`)
+    if (!has) return
+    stays.push(id)
+    entries.push(...before.entries.filter((e) => e.chapter === id))
+    const was = before.chapters?.get(id)
+    if (was && 'ours' in was) chapters.push(was)
+  }
+  const takeOwn = async ({ 稿: id, 用谁的房间图: plan, 官方, 我们, 改动, 核对 }: Own) => {
     const b = baseline(id)
-    must(b?.id === id && b.kind !== 'side' && official[id], `${kindsIn}：官方历史里没有 ${id}`)
-    must(!plan || plan === roomsOf(id), `${kindsIn}：${id} 用的是 ${roomsOf(id)} 的房间图，不是 ${plan}`)
+    must(b?.id === id && b.kind !== 'side' && official[id], `官方历史里没有 ${id}`)
+    must(!plan || plan === roomsOf(id), `${id} 用的是 ${roomsOf(id)} 的房间图，不是 ${plan}`)
     const n = official[id].history.v.findLastIndex((v) => v[6].startsWith(官方['SHA-256'].slice(0, 12)))
     const x: Row = {
       ...{ 章: id, 上游: 官方, 核对, 附属文件: [] },
@@ -561,6 +570,46 @@ export async function build(
       n,
       改动.map((c) => c.说明),
     )
+  }
+  const own = (): Own[] => {
+    const list = (JSON.parse(read(kindsIn).toString()) as { 稿子: Own[] }).稿子
+    must(Array.isArray(list), '里面没有“稿子”这一栏')
+    return list
+  }
+  const taken: string[] = []
+  // Without the file, or when nobody can read it, none of them counts as gone. An empty list says so.
+  if (known.length || existsSync(join(folder, kindsIn))) {
+    let list: Own[] = []
+    try {
+      list = own()
+    } catch (e) {
+      const why = `${kindsIn} 读不了，${(e as Error).message}`
+      if (known.length) for (const id of known) leave(id, why)
+      else notes.push(why)
+    }
+    for (const [i, x] of list.entries()) {
+      const id = typeof x?.稿 === 'string' ? x.稿 : ''
+      const [e, c, r, had] = [entries.length, chapters.length, relabelled.length, new Set(files.keys())]
+      try {
+        must(id, '没写是哪一份稿子')
+        if (!x.改动.some((c) => c.状态 === '在用')) continue
+        must(!taken.includes(id), `${id} 有两条，只看第一条`)
+        await takeOwn(x)
+        taken.push(id)
+      } catch (error) {
+        entries.length = e
+        chapters.length = c
+        relabelled.length = r
+        for (const sha of files.keys()) if (!had.has(sha)) files.delete(sha)
+        const said = (error as Error).message.replace(id + '：', '')
+        const why = error instanceof TypeError ? `这一条的写法不对，${said}` : said
+        if (id && !taken.includes(id)) leave(id, why)
+        else notes.push(`${kindsIn} 第 ${i + 1} 条：${why}`)
+        // It can be any of those that are missing.
+        const named = list.map((x) => x?.稿)
+        if (!id) for (const k of known) if (!named.includes(k) && !stays.includes(k)) leave(k, why)
+      }
+    }
   }
 
   /** The update that the list names for a change the official version has by now. */
@@ -728,12 +777,7 @@ export async function build(
   }
   type Whole = Listed & { 提交?: string }
   const index = JSON.parse(read('routes/index.json').toString()) as Whole[]
-  const other = 'routes/index_别的种类.json'
-  if (kinds.length && existsSync(join(folder, other)))
-    index.push(
-      ...(JSON.parse(read(other).toString()) as Whole[]).filter((t) => kinds.some((x) => x.稿 === t.章)),
-    )
-  for (const [i, t] of index.entries()) {
+  const drawWhole = async (t: Whole) => {
     const o = official[t.章]
     if (t.提交) {
       const n = o.history.v.findIndex((v) => v[3].startsWith(t.提交!))
@@ -748,6 +792,9 @@ export async function build(
       const { reads, name: path } = await openFiles(t.章, versionAt(t.章, ours.base.commit))
       draw(t, { lines: split(files.get(t.sha256)!.body.toString()), reads, path })
     }
+  }
+  for (const [i, t] of index.entries()) {
+    await drawWhole(t)
     say(`路线 ${i + 1}/${index.length}`)
   }
   // What the next two lists bring is good to have. Something wrong in them does not hold up new frames.
@@ -769,6 +816,17 @@ export async function build(
     const has = some.get(t.sha256) ?? { t, from, only: new Set() }
     only.forEach((id) => has.only.add(id))
     some.set(t.sha256, has)
+  }
+  // Those of other kinds: the official one and ours. Without both, those that the site has stay as well.
+  for (const t of await listed<Whole>('routes/index_别的种类.json'))
+    if (taken.includes(t.章))
+      await drawWhole(t).catch((e: Error) => {
+        notes.push(`没放上去的路线：${e.message}`)
+      })
+  for (const id of taken) {
+    if (tracks.filter((t) => t.chapter === id).length === 2) continue
+    stays.push(id)
+    notes.push(`${id}：官方的和我们的两条路线没到齐，网站上有的先留着`)
   }
   const sent = [...(before.sent?.values() ?? [])]
   // The file of one change, for rooms in which ours has more than that one, or another one.
@@ -825,9 +883,12 @@ export async function build(
     })
   for (const { t, from, only } of some.values())
     await late('没放上去的路线', () => draw(t, from, [...only].sort()))
+  const drawn = (c: Chapter) => {
+    const sha = c.ours[0].sha.slice(0, 12)
+    return tracks.some((t) => t.sha === sha) || (stays.includes(c.id) && before.tracks.has(sha))
+  }
   for (const c of chapters)
-    if (c.ours.length && !tracks.some((t) => t.sha === c.ours[0].sha.slice(0, 12)))
-      notes.push(`${c.id}：收录版的路线还没导出，页面上先只比按键`)
+    if (c.ours.length && !drawn(c)) notes.push(`${c.id}：收录版的路线还没导出，页面上先只比按键`)
   const { uploader } = extra
   must(uploader, 'extra.json 里没有写 uploader，也就是谁上传的')
   const runs = await (
@@ -845,5 +906,6 @@ export async function build(
     chapters[i] = { ...c, ...('run' in run && { run: run.run }), with: run.with, not: run.not }
   }
   const others = runs.filter((o) => !chapters.some((c) => c.id === o.id))
-  return { uploader, entries, chapters, others, files: [...files.values()], tracks, maps, relabelled, notes }
+  const all = { files: [...files.values()], tracks, maps }
+  return { uploader, entries, chapters, others, ...all, relabelled, stays, notes }
 }
