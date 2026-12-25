@@ -469,6 +469,24 @@ try {
     const versions = p.locator('.stairs.ours li')
     assert.match(await words(versions.last()), /第一版，和当时的官方版比。.*r-01-1f.*这一版.*下载/)
     assert(await p.locator('.stairs.ours a[href="#2b-r-01"]').count())
+    // Both lists are drawn to one scale.
+    const drawn = await p.locator('.stairs').evaluateAll((lists) =>
+      lists.map((list) => {
+        const { left, width } = list.querySelector('.bar')!.getBoundingClientRect()
+        const from = /从 (\d+) /.exec(list.previousElementSibling!.textContent!)?.[1]
+        const each = [...list.querySelectorAll('li')].map((li) => {
+          const frames = +li.querySelector('.n')!.textContent! - +(from ?? 0)
+          return li.querySelector('.bar i')!.getBoundingClientRect().width / frames
+        })
+        return { left, width, from, unit: Math.max(...each), off: Math.max(...each) - Math.min(...each) }
+      }),
+    )
+    eq(drawn.length, 2)
+    eq([drawn[0].left, drawn[0].width, drawn[0].from], [drawn[1].left, drawn[1].width, drawn[1].from])
+    assert(
+      Math.abs(drawn[0].unit - drawn[1].unit) < 0.05 && drawn.every((d) => d.off < 0.05),
+      JSON.stringify(drawn),
+    )
     const row = p.locator('a.row').filter({ hasText: 'r-03' })
     eq(await row.locator('.fr').innerText(), '-1f')
     await set("stage='withdrawn',listed=null")

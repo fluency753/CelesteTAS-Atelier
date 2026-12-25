@@ -62,21 +62,31 @@ export function others(id: string) {
 const who = ({ by, through }: { by: string; through?: string[] }) =>
   signed(by) + (through ? ` 的 ${through.map((id) => esc(baseline(id)!.short)).join('、')}` : '')
 
+type Step = { frames: number; change: number }
+/** The newest ones, first of all the last. */
+const newest = <T extends Step>(steps: T[], whole: boolean) => steps.slice(whole ? 0 : -24).reverse()
+/** Both lists of a page have one scale: they begin at the same frame, and a frame is as long in one as in the other. */
+export const scaled = (whole: boolean, ...lists: Step[][]) =>
+  ruler(lists.flatMap((l) => newest(l, whole)).flatMap((s) => [s.frames, s.frames - s.change]))
+type Scale = ReturnType<typeof ruler>
+function bar(s: Step, scale: Scale) {
+  const saved = Math.max(0, -s.change)
+  return `<i class="bar"><i style="width:${scale.at(s.frames)}"></i>${saved ? `<i style="width:${scale.at(scale.from + saved)}"></i>` : ''}</i>`
+}
+
 /** Every time the timing of a file changed, the newest first. */
-export function updates(steps: FileStep[], whole: boolean, history: string, note: string) {
-  const all = [...steps].reverse()
-  const shown = all.slice(0, whole ? all.length : 24)
-  const scale = ruler(shown.flatMap((s) => [s.frames, s.frames - s.change]))
+export function updates(steps: FileStep[], whole: boolean, scale: Scale, history: string, note: string) {
+  const shown = newest(steps, whole)
   const early = steps[0].date > '2019' ? `文件里从 ${date(steps[0].date)} 起才写计时，更早的看不出。` : ''
   return `<h2>官方TAS更新记录</h2>
 <p class="sub">只列计时变了的更新，最新的在上。条越长越慢，${scale.from ? `从 ${scale.from} 帧画起` : '从 0 画起'}，绿的一截是那次省掉的。${note}${early}</p>
 <ol class="stairs">${shown
-    .map((s) => {
-      const saved = Math.max(0, -s.change)
-      return `<li>${date(s.date)}<span>${who(s)}</span>${s.change ? change(s.change) : '<span></span>'}<span class="n">${s.frames}</span><i class="bar"><i style="width:${scale.at(s.frames)}"></i>${saved ? `<i style="width:${scale.at(scale.from + saved)}"></i>` : ''}</i></li>`
-    })
+    .map(
+      (s) =>
+        `<li>${date(s.date)}<span>${who(s)}</span>${s.change ? change(s.change) : '<span></span>'}<span class="n">${s.frames}</span>${bar(s, scale)}</li>`,
+    )
     .join('')}</ol>
-${all.length > shown.length ? `<p class="after"><button data-act="more">显示全部 ${all.length} 次</button></p>` : ''}
+${steps.length > shown.length ? `<p class="after"><button data-act="more">显示全部 ${steps.length} 次</button></p>` : ''}
 <p class="sub after">${ext(history, '在官方仓库看每次改动')}</p>`
 }
 /** What is new in one of our files, against the one before. */
@@ -109,20 +119,16 @@ function news(s: OurStep, first: boolean) {
     .join('。')
 }
 /** Every file that was ever ours, the newest first, also those that are not faster than the one before. */
-export function ourUpdates(steps: OurStep[] | undefined, whole: boolean) {
-  if (!steps?.length) return ''
-  const all = steps.map((s, i) => ({ ...s, first: !i })).reverse()
-  const shown = all.slice(0, whole ? all.length : 24)
-  const scale = ruler(shown.flatMap((s) => [s.frames, s.frames - s.change]))
-  const row = (s: (typeof all)[number]) => {
-    const saved = Math.max(0, -s.change)
-    return `<li>${minute(s.date)}<span>${signed(s.by)}</span>${s.change ? change(s.change) : '<span></span>'}<span class="n">${s.frames}</span><i class="bar"><i style="width:${scale.at(s.frames)}"></i>${saved ? `<i style="width:${scale.at(scale.from + saved)}"></i>` : ''}</i>
-<p>${news(s, s.first)}。这一版 ${s.time}，<a href="${esc(here(s.file))}" download aria-label="下载 ${minute(s.date).replace(/<[^>]+>/g, '')} 的这一版">下载</a></p></li>`
-  }
+export function ourUpdates(steps: OurStep[] = [], whole: boolean, scale: Scale) {
+  if (!steps.length) return ''
+  const shown = newest(steps, whole)
+  const row = (s: OurStep) =>
+    `<li>${minute(s.date)}<span>${signed(s.by)}</span>${s.change ? change(s.change) : '<span></span>'}<span class="n">${s.frames}</span>${bar(s, scale)}
+<p>${news(s, s === steps[0])}。这一版 ${s.time}，<a href="${esc(here(s.file))}" download aria-label="下载 ${minute(s.date).replace(/<[^>]+>/g, '')} 的这一版">下载</a></p></li>`
   return `<h2>收录版更新记录</h2>
-<p class="sub">一共 ${all.length} 版，计时没变的也列，最新的在上。条越长越慢，${scale.from ? `从 ${scale.from} 帧画起` : '从 0 画起'}，绿的一截是那次省掉的。${zoned()}。</p>
+<p class="sub">一共 ${steps.length} 版，计时没变的也列，最新的在上。条和上面官方的用同一把尺，${scale.from ? `从 ${scale.from} 帧画起` : '从 0 画起'}，绿的一截是那次省掉的。${zoned()}。</p>
 <ol class="stairs ours">${shown.map(row).join('')}</ol>
-${all.length > shown.length ? `<p class="after"><button data-act="more">显示全部 ${all.length} 版</button></p>` : ''}`
+${steps.length > shown.length ? `<p class="after"><button data-act="more">显示全部 ${steps.length} 版</button></p>` : ''}`
 }
 /** For bars that do not start at zero, because then all of them would look the same. The shortest one still
  *  takes more than half of the room, so that nothing looks like more than it is. */
@@ -213,6 +219,7 @@ export async function file(b: Baseline, whole: boolean, list: (es: Head[]) => st
     return `<li>${link(id)}<span>${stretch || time || '官方没写计时'}</span></li>`
   }
   const { state, faster_by, run, done, waiting, stuck, leads } = f.ours!
+  const scale = scaled(whole, f.steps, f.versions ?? [])
   /** Those of one sort. Many of them wait behind a line, so that the rest of the page can be reached. */
   const found = (title: string, unit: string, ids: string[], about = '') => {
     const es = ids.flatMap((id) => byId(id) ?? [])
@@ -265,7 +272,7 @@ ${found('做成', '处', done)}
 ${found('待实机', '处', waiting, '按键和这一份里的一样，还没换进来整份跑过。状态写的是在它自己那份里的。')}
 ${found('线索', '条', [...stuck, ...leads], stuck.length ? `前 ${stuck.length} 条在单章里做成了，直接换进这一份走不通，要重新接。` : '')}
 ${f.parts?.length ? `<h2>由这些拼成</h2><ol class="pieces">${f.parts.map(part).join('')}</ol>` : ''}
-${f.steps.length ? updates(f.steps, whole, f.history, note) : `<p class="after">${ext(f.history, '在官方仓库看每次改动')}</p>`}
-${ourUpdates(f.versions, whole)}`,
+${f.steps.length ? updates(f.steps, whole, scale, f.history, note) : `<p class="after">${ext(f.history, '在官方仓库看每次改动')}</p>`}
+${ourUpdates(f.versions, whole, scale)}`,
   }
 }

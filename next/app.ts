@@ -16,7 +16,18 @@ import { admin } from './admin.js'
 import { archive } from './archive.js'
 import { baseline } from './baselines.js'
 import type { Timing } from './core.js'
-import { file, fill, isKind, kind as ofKind, kinds, others, ourUpdates, rest, updates } from './files.js'
+import {
+  file,
+  fill,
+  isKind,
+  kind as ofKind,
+  kinds,
+  others,
+  ourUpdates,
+  rest,
+  scaled,
+  updates,
+} from './files.js'
 import { copy } from './keys.js'
 import {
   $,
@@ -209,6 +220,7 @@ async function chapter(id: string, tab: Tab, whole: boolean): Promise<Html> {
     return empty(`${id} ${tab === 'lead' ? '暂无线索' : '还没有做成的'}`, '换个状态看看。')
   }
   const missing = c.rooms_without_route
+  const scale = scaled(whole, c.steps, c.versions)
   return {
     title: `${id} 的优化点`,
     nav: 'home',
@@ -254,8 +266,8 @@ ${
         : ''
     }</p>
 ${others(id)}
-${updates(c.steps, whole, o.history, '提交里没写是谁省的，就写提交的人。')}
-${ourUpdates(c.versions, whole)}`,
+${updates(c.steps, whole, scale, o.history, '提交里没写是谁省的，就写提交的人。')}
+${ourUpdates(c.versions, whole, scale)}`,
   }
 }
 
