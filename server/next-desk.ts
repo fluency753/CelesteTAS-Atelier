@@ -12,6 +12,7 @@ import {
   LIMITS,
   replacedBy,
   simulatedOf,
+  type Ask,
   type Event,
   type Form,
   type Kind,
@@ -23,13 +24,24 @@ import {
   type SentPage,
   type Stage,
 } from '../next/desk.js'
+import {
+  accountById,
+  isAdmin,
+  isKeeper,
+  maySend,
+  nameTaken,
+  save,
+  type Account,
+  type Actor,
+  type Person,
+} from './accounts.js'
 import { Problem, check, hash } from './core.js'
-import { admin, permit, type Actor } from './domain.js'
+import { isFresh } from './login.js'
 import { already, fromFile, fromLead, type Known, type Made } from './next-check.js'
 import { visitor, type Brief, type Detail } from './next-data.js'
 import { CHAPTERS, moment, type Fetch } from './next-official.js'
-import { authenticate, requestBody, secretOf, source } from './session.js'
-import type { DB, Row as OldRow } from './store.js'
+import { requestBody, source, whoIs } from './session.js'
+import type { DB } from './store.js'
 
 /* ---------- what else the public pages may know ---------- */
 const last = (...what: Event['what'][]) => `(select e from jsonb_array_elements(log) with ordinality l(e,n)
@@ -40,6 +52,12 @@ export const SIMULATED = `select ${last('listed')} ? 'sim' as yes from atelier_d
 /** Entries that gave way to a better one of the same person, and to which: old addresses lead there. */
 export const MOVED = `select id,${last('replaced', 'back')}->>'to' as "to" from atelier_desk.submissions
   where stage='withdrawn' and log @> '[{"what":"replaced"}]'`
+/** Whose the entries are that were ever in the list: the public name of the account today, also when the one
+ *  they were sent with was joined to it. */
+export const SENDERS = `select s.id,a.d->>'name' as person from atelier_desk.submissions s
+  join atelier.accounts a on a.id=coalesce((select e.d->>'owner' from atelier.events e
+    where e.d->>'action'='merge_login' and e.d->>'target'=s.owner limit 1),s.owner)
+  where a.d->>'retired' is null and (s.stage='listed' or s.log @> '[{"what":"listed"}]')`
 /** Those that gave way to one that leaves the list come back. Values: that one, and the event. */
 export const COME_BACK = `update atelier_desk.submissions set stage='listed',rev=rev+1,log=log||$2::jsonb,
     listed=(log->-1->>'listed')::timestamptz,played=(log->-1->>'played')::boolean
@@ -68,6 +86,8 @@ type Row = {
   sent: Date
   listed: Date | null
   d: Kept
+  /** The public name of the account today. */
+  person: string | null
   /** `by`: the account. Nobody else is told which. */
   log: (Event & { by?: string })[]
   sha: string | null
@@ -79,8 +99,11 @@ export type Site = {
   known: () => Promise<Omit<Known, 'github'>>
   /** The page of an entry, as visitors see it or would see it. */
   page: (e: Brief & Detail, uploaded: string) => Promise<NonNullable<SentPage['entry']>>
+  /** By public name: how many changes in the list are theirs. Whoever has nothing there at all is not in it. */
+  done: () => Promise<Map<string, number>>
 }
-const COLUMNS = 'id,owner,agent,kind,stage,played,chapter,rev,sent,listed,d,log,sha'
+const COLUMNS = `id,owner,agent,kind,stage,played,chapter,rev,sent,listed,d,log,sha,
+  (select a.d->>'name' from atelier.accounts a where a.id=owner) as person`
 const DAY = 86400
 /** Bytes all submissions may take, and how many may wait: of one account, and altogether. */
 const ROOM = 60e6
@@ -102,14 +125,6 @@ export function words(value: unknown, field: string, name: string, [min, max]: r
   return line
 }
 const empty = (value: unknown) => value === undefined || value === null || value === ''
-/** The old site answers with a code only. Here every refusal says in a sentence what is wrong. */
-export function inWords<T>(f: () => T, say: string): T {
-  try {
-    return f()
-  } catch (e) {
-    throw e instanceof Problem ? new Problem(e.code, e.status, { say, ...e.details }) : e
-  }
-}
 function address(value: unknown) {
   if (empty(value)) return undefined
   const text = words(value, 'video', '录像链接', [1, LIMITS.video])
@@ -163,16 +178,14 @@ function readForm(body: any) {
 }
 
 /* ---------- who may do what ---------- */
-/** `ids`: the account, and one that was merged into it. What that one sent belongs to the same person. */
-export type Person = Actor & { ids: string[] }
 /** A program sees and changes only what it sent itself. */
 const own = (r: Pick<Row, 'owner' | 'agent'>, a: Person) =>
   a.ids.includes(r.owner) && (!a.agent || r.agent === a.agent.id)
 /** Reviewers are the administrators, and only when they sit at a browser: a program never decides. */
-export const reviewer = (a?: Actor) => admin(a)
+export const reviewer = isAdmin
 const MADE_UP = /^tas_[\w-]{12}$/
 /** The first way in is `provider`. For an account that began with a password that is the user name. */
-export const withDiscord = (user: OldRow) =>
+export const withDiscord = (user: Account) =>
   !!user.discord_provider || (!!user.provider && user.provider !== user.credentials?.login)
 
 export function deskRoutes(
@@ -186,44 +199,15 @@ export function deskRoutes(
 ) {
   const rows = async <T>(sql: string, values: unknown[] = [], on: Pick<PoolClient, 'query'> = db.pool) =>
     (await on.query(sql, values)).rows as T[]
-  async function tx<T>(f: (sql: PoolClient) => Promise<T>) {
-    const sql = await db.pool.connect()
-    try {
-      await sql.query('begin')
-      const out = await f(sql)
-      await sql.query('commit')
-      return out
-    } catch (e) {
-      await sql.query('rollback')
-      throw e
-    } finally {
-      sql.release()
-    }
-  }
+  const tx = <T>(f: (sql: PoolClient) => Promise<T>) => db.work(f)
   /** Something visitors see has changed: answers kept under the last number are out of date. */
   const changed = (sql: PoolClient) => sql.query('update atelier_next.state set rev=rev+1')
 
-  /** Reads the few rows that say who it is, instead of the whole old site. The rules are the same. */
-  async function who(c: Context): Promise<Person | undefined> {
-    const { key } = secretOf(c)
-    const [row] = key
-      ? await rows<{ of: Record<string, OldRow | null>; merged: string[] | null }>(
-          `select json_build_object('tokens',t.d,'accounts',a.d,'agents',g.d) as of,
-             (select array_agg(e.d->>'target') from atelier.events e
-              where e.d->>'action'='merge_login' and e.d->>'owner'=a.id) as merged
-           from atelier.tokens t join atelier.accounts a on a.id=t.owner
-             left join atelier.agents g on g.id=t.agent where t.id=$1`,
-          [hash(key)],
-        )
-      : []
-    const find = (table: string, id: string) => {
-      const found = row?.of[table]
-      return found?.id === id ? found : undefined
-    }
-    const from = { find, get: (table: string, id: string) => find(table, id) ?? missing() }
-    const a = inWords(() => authenticate(from, c), '令牌不对，或者已经作废了。')
-    return a && { ...a, ids: [a.user.id, ...(row.merged ?? [])] }
-  }
+  const who = (c: Context) =>
+    whoIs(db.pool, c).catch((e) => {
+      const say = '令牌不对，或者已经作废了。'
+      throw e instanceof Problem ? new Problem(e.code, e.status, { say, ...e.details }) : e
+    })
   async function form(c: Context, max: number) {
     const say = '发来的不是一份 JSON，或者里面缺东西。'
     const body = await requestBody(c, max).catch((e) => {
@@ -251,7 +235,7 @@ export function deskRoutes(
     check(a, 'AUTH_REQUIRED', 401, { say: '登录以后才能交。' })
     check(a.agent || c.req.header('origin') === origin, 'SCOPE_DENIED', 403, { say: '要在本站的页面上做。' })
     check(!a.user.suspended, 'SUSPENDED', 403, { say: '这个账号停用了，不能交，也不能改。' })
-    if (a.agent) inWords(() => permit(a, 'candidate:write'), '这个令牌没有“提交改法”的权限。')
+    check(maySend(a), 'SCOPE_DENIED', 403, { say: '这个令牌没有“提交改法”的权限。' })
     return a
   }
   /** For an address that is only there while the switch is not off. */
@@ -269,22 +253,41 @@ export function deskRoutes(
         discord: !!process.env.DISCORD_CLIENT_ID && !tryOut,
         ...(tryOut && { try: await toTry(tryOut) }),
       }
+    const boss = reviewer(a)
     const [n] = await rows<{ returned: number; waiting: number }>(
       `select count(*) filter(where owner=any($1) and stage='returned')::int as returned,
          count(*) filter(where owner<>all($1) and stage='waiting')::int as waiting from atelier_desk.submissions`,
       [a.ids],
     )
+    const [asks, keeper] = boss
+      ? await Promise.all([
+          rows<{ n: number }>(
+            "select count(*)::int as n from atelier_desk.asks where stage='waiting' and account<>all($1)",
+            [a.ids],
+          ),
+          isKeeper(db.pool, a.user.id),
+        ])
+      : []
+    const [ask] = boss
+      ? []
+      : await rows<{ stage: Ask['stage']; why: string; asked: Date; answer: string | null }>(
+          'select stage,why,asked,answer from atelier_desk.asks where account=$1 order by asked desc limit 1',
+          [a.user.id],
+        )
     return {
       signed_in: true,
       name: a.user.name,
       named: !MADE_UP.test(a.user.name),
-      reviewer: reviewer(a),
+      reviewer: boss,
       password: !!a.user.credentials,
       discord: withDiscord(a.user),
-      fresh: a.token?.method === 'discord' && Date.parse(a.token.time) > Date.now() - 600e3,
+      fresh: isFresh(a.token),
       suspended: !!a.user.suspended,
       returned: n.returned,
-      ...(reviewer(a) && { waiting: n.waiting }),
+      ...(boss && { waiting: n.waiting, asks: asks![0].n, ...(keeper && { keeper }) }),
+      ...(ask && {
+        ask: { stage: ask.stage, why: ask.why, at: time(ask.asked), answer: ask.answer ?? undefined },
+      }),
     }
   }
   const toTry = async (ids: string[]) =>
@@ -310,11 +313,15 @@ export function deskRoutes(
       if (!/^[\p{L}\p{N}_-]+$/u.test(name) || [...name].length < min || [...name].length > max)
         bad('name', `名字要 ${min} 到 ${max} 个字，只能用文字、数字、_ 和 -。`)
       await db.quota(a.user.id, 'desk-name', 10, DAY)
-      await db.tx(true, (d) => {
-        const same = (x: OldRow) => x.id !== a.user.id && x.name.toLowerCase() === name.toLowerCase()
-        const say = '这个名字有人用了，换一个。'
-        check(!d.rows('accounts').some(same), 'NAME_TAKEN', 409, { field: 'name', say })
-        d.put('accounts', { ...d.get('accounts', a.user.id), name })
+      await tx(async (sql) => {
+        const say = '这个名字有人用了，或者太像别人的名字，换一个。'
+        const user = await accountById(sql, a.user.id, true)
+        const taken = await nameTaken(sql, name, a.user.id)
+        check(user && !taken, 'NAME_TAKEN', 409, { field: 'name', say })
+        await save(sql, 'accounts', { ...user, name }).catch((e) => {
+          throw e instanceof Problem ? new Problem(e.code, e.status, { field: 'name', say }) : e
+        })
+        await changed(sql) // it stands on pages that everybody sees
       })
       return c.json(await me(await who(c)))
     }),
@@ -322,7 +329,7 @@ export function deskRoutes(
 
   /* ---------- looking ---------- */
   const time = (at: Date) => moment(at.toISOString())
-  function sent(r: Row, a: Person): Sent {
+  function sent(r: Row, a: Person, known?: Set<string>): Sent {
     const { entry, sender, agent } = r.d
     const back = r.stage === 'returned' ? r.log.findLast((e) => e.reason) : undefined
     return {
@@ -337,6 +344,7 @@ export function deskRoutes(
       how: entry.how ?? '',
       by: entry.by?.[0] ?? '',
       sender: sender ?? '',
+      person: (r.person && known?.has(r.person) && r.person) || undefined,
       agent,
       mine: own(r, a),
       pending: (r.stage === 'waiting' && r.kind === 'tas') || undefined,
@@ -375,7 +383,8 @@ export function deskRoutes(
     '/api/next/review.json',
     on(async (c) => {
       const a = await person(c)
-      check(reviewer(a), 'SCOPE_DENIED', 403, { say: '只有审核员能看。' })
+      check(reviewer(a), 'SCOPE_DENIED', 403, { say: '只有管理员能看。' })
+      const known = new Set((await site.done()).keys())
       const [waiting, listed] = await Promise.all([
         rows<Row>(
           `select ${COLUMNS} from atelier_desk.submissions where stage='waiting' order by sent,id limit 200`,
@@ -385,8 +394,8 @@ export function deskRoutes(
         ),
       ])
       return c.json({
-        waiting: waiting.map((r) => sent(r, a)),
-        listed: listed.map((r) => sent(r, a)),
+        waiting: waiting.map((r) => sent(r, a, known)),
+        listed: listed.map((r) => sent(r, a, known)),
       } satisfies Review)
     }),
   )
@@ -406,7 +415,7 @@ export function deskRoutes(
     const id = c.req.param('id')!.slice(0, -5)
     const [found] = await rows<Row>(`select ${COLUMNS},body from atelier_desk.submissions where id=$1`, [id])
     const r = visible(found, a)
-    const base = sent(r, a)
+    const base = sent(r, a, new Set((await site.done()).keys()))
     const log = r.log.map(({ at, what, reason, sim, unsure, to }) => ({ at, what, reason, sim, unsure, to }))
     const may = own(r, a) && !a.user.suspended
     const other = !a.ids.includes(r.owner)
@@ -522,8 +531,7 @@ export function deskRoutes(
         ? await fromFile(sent.text.replace(/^\uFEFF/, ''), sent.name, known)
         : { entry: { ...(await fromLead(sent, known)), gap: sent.gap, tried: sent.tried } as Made }
     const { chapter } = made.entry
-    const place = { map: chapter, category: 'main' } as unknown as OldRow
-    if (a.agent) inWords(() => permit(a, 'candidate:write', place), `这个令牌不能交 ${chapter}。`)
+    check(maySend(a, chapter), 'SCOPE_DENIED', 403, { say: `这个令牌不能交 ${chapter}。` })
     const { entry, ...found } = made
     const kept: Omit<Kept, 'entry'> & { entry: Made & Pick<Brief, 'how' | 'by'> } = {
       entry: { ...entry, how: sent.how, by: [sent.by] },
@@ -682,7 +690,7 @@ export function deskRoutes(
       await tx(async (sql) => {
         await lock(sql, 'decisions')
         const r = await one(c, a, sql)
-        check(!a.ids.includes(r.owner), 'SELF_REVIEW', 403, { say: '自己交的不能自己审，要另一位审核员来。' })
+        check(!a.ids.includes(r.owner), 'SELF_REVIEW', 403, { say: '自己交的不能自己审，要另一位管理员来。' })
         check(r.rev === rev, 'CHANGED', 409, { say: stale })
         check(r.stage === 'waiting' || (!accept && r.stage === 'listed'), 'CHANGED', 409, { say: stale })
         const { entry } = r.d
@@ -711,7 +719,12 @@ export function deskRoutes(
       return c.json({ id: c.req.param('id') })
     }),
   )
-  return { on, person, writer, form }
+  /** For somebody who asks to become an administrator: what they have done here. */
+  const doneBy = async (name: string) => {
+    const done = (await site.done()).get(name)
+    return { done: done ?? 0, known: done !== undefined }
+  }
+  return { on, person, writer, form, doneBy }
 }
 /** What the other private addresses need as well. */
 export type Desk = ReturnType<typeof deskRoutes>

@@ -17,7 +17,9 @@ import {
   link,
   moment,
   name,
+  behind,
   named,
+  titled,
   partOf,
   rev,
   room,
@@ -201,8 +203,8 @@ function card(
   const lead = e.status === 'lead'
   const facts = [
     ['状态', status(e.status) + (!lead ? '' : e.done_by ? '，已经做成' : '，还没做成')],
-    ['谁', esc(e.by.join('、'))],
-    ...(e.sender && e.sender !== e.by[0] ? [['交的人', esc(e.sender)]] : []),
+    ['谁', e.by.map((by) => named(by, e.sender ? e.person : behind(by))).join('、')],
+    ...(e.sender && e.sender !== e.by[0] ? [['交的人', named(e.sender, e.person)]] : []),
     ...(own ? [] : [['上传时间', moment(e.uploaded)]]),
     ...(e.made_on
       ? [['改自', `<a href="${esc(here(e.made_on.file))}" download>收录版</a>，${e.made_on.frames} 帧`]]
@@ -243,7 +245,7 @@ export function placeOf(e: Place, crumb: string, view: View = {}, top?: string):
           'out',
           '已经做成',
           '<b>已做成。</b>下面是当时写的。',
-          `<a class="btn main" href="#${esc(e.done_by)}">去看 ${named(e.done_by)}</a>`,
+          `<a class="btn main" href="#${esc(e.done_by)}">去看 ${titled(e.done_by)}</a>`,
         ]
       : [
           'lead',

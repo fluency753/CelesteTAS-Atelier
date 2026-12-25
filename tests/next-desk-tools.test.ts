@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
@@ -81,7 +81,8 @@ test('what visitors sent in: the commands, their account and the backup', async 
     grant create on database hosted to host`)
   await root.end()
   // Here the tables come first and the account later. At the end it is the other way round.
-  for (const file of ['001.sql', '002-next.sql', '003-desk.sql']) await host.query(migration(file))
+  for (const file of ['001.sql', '002-next.sql', '003-desk.sql', '005-people.sql'])
+    await host.query(migration(file))
   await new DB(host).tx(true, seed)
   await host.query(accountSql('secret'))
   const seen = (await host.query(accountSql('secret'))) as unknown as { rows: unknown[] }[]
@@ -760,14 +761,28 @@ test('what visitors sent in: the commands, their account and the backup', async 
       (await host.query('select count(*)::int as n from atelier_next.syncs')).rows[0].n
     const said: string[] = []
     const was = await rows()
+    const others = () =>
+      Promise.all(
+        ['names', 'keepers', 'asks'].map(
+          async (t) => (await mine.query(`select row_to_json(t) as row from atelier_desk.${t} t`)).rows,
+        ),
+      )
+    await host.query(`insert into atelier_desk.names values ('Kai','Kai');
+      insert into atelier_desk.keepers values ('Admin');
+      insert into atelier_desk.asks(id,account,why) values ('ask_1','Kai','想帮忙')`)
+    const wereOthers = await others()
     const dir = await keep(mine, empty(), (s) => said.push(s), 55722)
     eq(said.filter((s) => s.includes('✗')), []) // prettier-ignore
     eq(said.slice(said.indexOf('新表：') + 10, -3), [
       '  ✓ 总开关：线上 1，备份 1，恢复后 1',
       '  ✓ 交来的东西：线上 7，备份 7，恢复后 7',
+      '  ✓ 署名是谁的：线上 1，备份 1，恢复后 1',
+      '  ✓ 站长：线上 1，备份 1，恢复后 1',
+      '  ✓ 当管理员的申请：线上 1，备份 1，恢复后 1',
       '  ✓ 旧版归档：线上 0，备份 0，恢复后 0',
     ])
-    eq(readdirSync(join(dir, 'desk')).sort(), ['state.jsonl.gz', 'submissions.jsonl.gz'])
+    const files = ['asks', 'keepers', 'names', 'state', 'submissions'].map((t) => t + '.jsonl.gz')
+    eq(readdirSync(join(dir, 'desk')).sort(), files)
 
     // Life goes on: something new, something withdrawn, the switch, and a sync.
     await file('2B', 'r-02', 4)
@@ -784,8 +799,20 @@ test('what visitors sent in: the commands, their account and the backup', async 
     eq([nothing, status, await kept()], [[''], 1, later])
     await mine.query("insert into atelier_next.syncs(d) values ('{}')")
     const before = await rev()
-    eq(await putBack(host, dir, 'desk'), ['  总开关：1', '  交来的东西：7'])
+    await host.query("delete from atelier_desk.names; update atelier_desk.asks set why='别的'")
+    const back = ['  总开关：1', '  交来的东西：7']
+    const more = ['  署名是谁的：1', '  站长：1', '  当管理员的申请：1']
+    eq(await putBack(host, dir, 'desk'), [...back, ...more])
     eq([await rows(), await rev(), await syncs()], [was, before + 1, n])
+    eq(await others(), wereOthers)
+
+    // One made before there were these three leaves them alone. One that has only some was cut off.
+    rmSync(join(dir, 'desk', 'asks.jsonl.gz'))
+    await assert.rejects(putBack(host, dir, 'desk'))
+    for (const t of ['names', 'keepers']) rmSync(join(dir, 'desk', t + '.jsonl.gz'))
+    await host.query('delete from atelier_desk.names')
+    eq(await putBack(host, dir, 'desk'), back)
+    eq((await others()).map((all) => all.length), [0, 1, 1]) // prettier-ignore
   })
 
   await t.test('a database that has none of this yet, and gets it after the account', async () => {
@@ -804,10 +831,16 @@ test('what visitors sent in: the commands, their account and the backup', async 
     const told: string[] = []
     const old = await keep(mine, empty(), (s) => told.push(s), 55723)
     eq([told.filter((s) => s.includes('✗')), existsSync(join(old, 'desk'))], [[], false])
-    assert.ok(told.includes('  线上还没有放这些的表，跳过：总开关、交来的东西。'))
+    assert.ok(
+      told.includes('  线上还没有放这些的表，跳过：总开关、交来的东西、署名是谁的、站长、当管理员的申请。'),
+    )
     assert.match(run('restore', old, '--desk').error, /这份备份里没有交来的东西/)
 
     await host.query(migration('003-desk.sql'))
+    // Between the two the site has some of its tables, and a backup takes those.
+    const half = await keep(mine, empty(), () => {}, 55724)
+    eq(readdirSync(join(half, 'desk')).sort(), ['state.jsonl.gz', 'submissions.jsonl.gz'])
+    await host.query(migration('005-people.sql'))
     eq((await turn(mine, 'open', true)).at(-1), '拨好了。')
     const again = await decide(await file('2B', 'r-01', 1), true)
     eq((await waiting(mine, dir))[0], `导出了 1 份，在 ${dir}`)

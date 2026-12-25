@@ -18,13 +18,13 @@ export class Refused extends Error {
 /** The sign-in of the old site answers with a code only. */
 const SAY: Record<string, string> = {
   BAD_CREDENTIALS: '用户名、密码或者恢复码不对。',
-  INVALID_CREDENTIAL_FORMAT: '用户名要 3 到 32 个字，只能用文字、数字、_ 和 -；密码至少 12 位。',
+  INVALID_CREDENTIAL_FORMAT: '用户名要 3 到 32 个字，只能用文字、数字、_ 和 -；密码不能空着，最长 256 位。',
   LOGIN_UNAVAILABLE: '这个用户名有人用了，换一个。',
   ALREADY_SIGNED_IN: '已经登录了，刷新一下页面。',
   AUTH_CHANGED: '账号刚刚在别处改过，再试一次。',
   AUTH_REQUIRED: '登录过期了，重新登录一下。',
   TOKEN_REVOKED: '登录过期了，重新登录一下。',
-  NAME_TAKEN: '这个名字有人用了，换一个。',
+  NAME_TAKEN: '这个名字有人用了，或者太像别人的名字，换一个。',
   SCOPE_DENIED: '这个账号不能做这件事。',
   NOT_FOUND: '没有这一条，可能已经撤了。',
   LIMIT_EXCEEDED: '太长了，短一点再试。',

@@ -143,7 +143,6 @@ export class Store {
   }
 }
 export class DB {
-  cache?: Store
   constructor(public pool: pg.Pool) {}
   async tx<T>(write: boolean, fn: (db: Store, c: PoolClient) => Promise<T> | T): Promise<T> {
     const c = await this.pool.connect()
@@ -152,9 +151,9 @@ export class DB {
       const { revision } = (
         await c.query('select revision from atelier.state' + (write ? ' for update' : ''))
       ).rows[0]
-      let db = this.cache
-      if (!db || db.revision !== revision) {
-        db = new Store(revision)
+      // Accounts are changed without it now, so nothing can be kept from one time to the next.
+      let db = new Store(revision)
+      {
         const sql = tables
           .map(
             (t) =>
@@ -166,7 +165,6 @@ export class DB {
           if (r.result) r.d.result_sha256 = r.result
           db.data[r.t as Table].set(r.d.id, r.d)
         }
-        this.cache = db
       }
       // Readers retain a consistent revision, including while a new pointer is being published.
       if (write) {
@@ -177,7 +175,6 @@ export class DB {
       const out = await fn(db, c)
       if (write) await db.flush(c)
       await c.query('commit')
-      if (write) this.cache = db
       return out
     } catch (err) {
       await c.query('rollback')
@@ -186,6 +183,22 @@ export class DB {
       c.release()
     }
   }
+  /** All of it or nothing. */
+  async work<T>(f: (sql: PoolClient) => Promise<T>): Promise<T> {
+    const sql = await this.pool.connect()
+    try {
+      await sql.query('begin')
+      const out = await f(sql)
+      await sql.query('commit')
+      return out
+    } catch (e) {
+      await sql.query('rollback')
+      throw e
+    } finally {
+      sql.release()
+    }
+  }
+  /** Counts how often somebody did something in a while. What is over is swept out now and then. */
   async quota(
     subject: string,
     kind: string,
@@ -203,6 +216,7 @@ export class DB {
         [kind + ':' + hash(subject) + ':' + window, cost, end],
       )
     ).rows[0]
+    if (Math.random() < 0.02) await client.query('delete from atelier.quotas where expires<now()')
     check(+row.used <= max, 'RATE_LIMITED', 429, {
       limit: max,
       retry_after: Math.ceil(end - Date.now() / 1000),

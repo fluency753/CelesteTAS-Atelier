@@ -27,6 +27,8 @@ export type Brief = {
   by: string[]
   /** The account that sent it in, for one that is not from our own list. */
   sender?: string
+  /** Its public name today. Not stored, but worked out when it is read. */
+  person?: string
   base: Base
   /** Our file of the chapter that it was made on, by whoever sent it in. Then it is only what is new about it:
    *  the frames, and the lines to replace, are those against this file, and `base` is the official version
@@ -128,7 +130,13 @@ export type OurVersion = Timing & {
   by: string[]
   /** What it plays another way than the one before. `was`: the frames this saved there. The same number: only its keys
    *  are others, and with `label` not even those. */
-  places: (Pick<Brief, 'id' | 'rooms' | 'part' | 'frames'> & { flag?: string; was?: number; label?: true })[]
+  places: (Pick<Brief, 'id' | 'rooms' | 'part' | 'frames'> & {
+    flag?: string
+    was?: number
+    label?: true
+    /** Who found it, where several people did something for this one. */
+    by?: string[]
+  })[]
 }
 export type Chapter = {
   /** Of the 25, or of a file of another kind that has changes of its own: see `Other`. */

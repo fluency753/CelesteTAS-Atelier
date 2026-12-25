@@ -23,6 +23,7 @@ import {
   key,
   minute,
   moment,
+  named,
   rev,
   roomList,
   signed,
@@ -125,7 +126,7 @@ export function ourUpdates(steps: OurStep[] = [], whole: boolean, scale: Scale) 
   const row = (s: OurStep) =>
     `<li>${minute(s.date)}<span>${s.by
       .split('、')
-      .map((name) => `<b>${signed(name)}</b>`)
+      .map((name) => `<b>${named(name, s.people?.[name])}</b>`)
       .join(
         '<i class="vh">、</i>',
       )}</span>${s.change ? change(s.change) : '<span></span>'}<span class="n">${s.frames}</span>${bar(s, scale)}

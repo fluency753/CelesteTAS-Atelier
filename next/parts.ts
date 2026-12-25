@@ -100,7 +100,7 @@ export const partOf = (e: Head) => (e.part ? `<em>${esc(e.part)}</em>` : '')
 export const name = (e: Head) => `${short(e.chapter)} ${e.rooms.join('、')}${e.part ? ' ' + e.part : ''}`
 /** A lead that nobody made come true yet. */
 export const isOpen = (e: Head) => e.status === 'lead' && !e.done_by
-export const named = (id: string) => esc(byId(id) ? name(byId(id)!) : id)
+export const titled = (id: string) => esc(byId(id) ? name(byId(id)!) : id)
 export const link = (id: string) => {
   const e = byId(id)
   return e ? `<a href="#${e.id}">${esc(name(e))}</a>` : esc(id)
@@ -108,10 +108,27 @@ export const link = (id: string) => {
 /** Sentences come with and without a full stop. */
 export const how = (e: Head) => esc(e.how.replace(/。$/, ''))
 /** A time and who it was, when that is known. */
-export const when = (time: string, by: string) => time + (by ? `，${signed(by)}` : '')
 /** Keeps the name of a model on one line. */
 export const signed = (s: string) =>
   esc(s).replace(/ with ([^、]+)/g, (_, m) => ' with ' + m.replace(/ /g, '&nbsp;'))
+/** The page about somebody. A public name has only letters, digits, _ and -. */
+export const about = (person: string) => '#u-' + person
+/** A name as it was written. It leads to whoever that is, when they have something here. */
+export const named = (written: string, person?: string) =>
+  person ? `<a class="by" href="${esc(about(person))}">${signed(written)}</a>` : signed(written)
+/** Who is meant in our own list by what stands before the model. */
+export const behind = (written: string) => INDEX.people?.[written.split(' with ')[0]]
+/** Who found it. What a visitor sent in is theirs, whatever they wrote as the credit. */
+export const credit = (e: { id: string; by: string[] }, by = e.by, between = '、') => {
+  const own = byId(e.id)
+  return by.map((name) => named(name, own?.sender ? own.person : behind(name))).join(between)
+}
+/** When something was changed last, and by whom. Of our file of a chapter each name leads to its person. */
+export const when = (time: string, by: string, ours = '') => {
+  const sent = (name: string) => of(ours).find((e) => e.sender && e.by.includes(name))?.person
+  const names = ours ? by.split('、').map((name) => named(name, behind(name) ?? sent(name))) : [signed(by)]
+  return time + (by ? `，${names.join('、')}` : '')
+}
 export const status = (s: Status) => `<span class="st ${s}">${STATUS[s]}</span>`
 export const marked = (o: Standing) =>
   o.state === 'unchanged'
@@ -148,6 +165,15 @@ export const checked = (k: keyof typeof CHECK) => {
 export const tone = (e: Head) => (past(e) || e.done_by ? 'out' : TONE[e.status])
 export const slug = (r: string) => r.toLowerCase().replace(/[^a-z0-9]+/g, '-')
 
+/** The address of the page that is open, the way it is written: browsers spell other letters out. */
+export const place = () => {
+  const h = location.hash || '#home'
+  try {
+    return decodeURIComponent(h)
+  } catch {
+    return h // half of a letter: no page is called that
+  }
+}
 /** `head` stands in the sky, `html` in the snow below. */
 export type Html = { title: string; head: string; html: string; nav?: string; after?: () => void }
 export const paint = (head: string, html: string) =>

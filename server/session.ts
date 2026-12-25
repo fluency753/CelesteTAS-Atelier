@@ -1,6 +1,7 @@
 // Who is asking, from where, and what they sent. Shared by the old site and the new one.
 import type { Context } from 'hono'
 import { getCookie, setCookie } from 'hono/cookie'
+import { whoHas, type Sql } from './accounts.js'
 import { Problem, check, hash } from './core.js'
 import type { Actor } from './domain.js'
 import type { Store } from './store.js'
@@ -10,7 +11,11 @@ export function secretOf(ctx: Context) {
   const header = ctx.req.header('Authorization')
   return { header, key: header ? header.match(/^Bearer (\S+)$/)?.[1] : getCookie(ctx, 'atelier') }
 }
-/** `db` is the whole old site, or as much of it as this needs. */
+export const whoIs = (sql: Sql, ctx: Context) => {
+  const { header, key } = secretOf(ctx)
+  return whoHas(sql, key, !!header)
+}
+/** The same for the old site, out of everything it has. */
 export function authenticate(db: Pick<Store, 'find' | 'get'>, ctx: Context): Actor | undefined {
   const { header, key } = secretOf(ctx)
   if (!header && !key) return

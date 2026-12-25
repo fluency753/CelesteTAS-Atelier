@@ -36,8 +36,13 @@ export type Me =
       suspended: boolean
       /** How many of their own came back and wait to be put right. */
       returned: number
-      /** For a reviewer: how many wait for them. Their own are not counted. */
+      /** For a reviewer: how many wait for them, and how many ask to become one. Their own are not counted. */
       waiting?: number
+      asks?: number
+      /** Looks after the other accounts as well. */
+      keeper?: true
+      /** For everybody else: the last time they asked to become one, and what came of it. */
+      ask?: { stage: Ask['stage']; why: string; at: Time; answer?: string }
     }
 /** Something that was sent in, as lists show it. */
 export type Sent = {
@@ -56,8 +61,10 @@ export type Sent = {
   how: string
   /** Who it is to be credited to, as the sender wrote it. */
   by: string
-  /** Public name of the account that sent it. */
+  /** Public name of the account that sent it, at that time, */
   sender: string
+  /** and today, when it has a page: people/<name>.json. */
+  person?: string
   /** The program that sent it with a token of that account. */
   agent?: string
   /** Whether it is the reader's own. */
@@ -181,6 +188,10 @@ export type Account = {
   admitted: boolean
   /** Was joined to another one and is empty since. */
   retired: boolean
+  /** Its owner gave it up. */
+  closed: boolean
+  /** Looks after the others, and nobody can change it here. */
+  keeper: boolean
   discord: boolean
   password: boolean
   /** How many of its submissions wait, came back, or are listed. */
@@ -188,14 +199,37 @@ export type Account = {
   /** The reader's own: somebody else has to change it. */
   mine: boolean
 }
+/** Somebody who asks to become an administrator. */
+export type Ask = {
+  id: string
+  stage: 'waiting' | 'granted' | 'refused'
+  name: string
+  /** When the account was made, and what it has in the list. */
+  since: Time
+  done: number
+  /** Whether there is a page about them: people/<name>.json. */
+  known: boolean
+  why: string
+  at: Time
+  /** Who decided, when, and the reason of a refusal. */
+  by?: string
+  decided?: Time
+  answer?: string
+  mine: boolean
+}
 /** GET admin.json, for administrators at a browser. */
 export type Admin = {
-  accounts: Account[]
-  /** What went wrong on the server in the last seven days, by kind, the latest first. */
-  failures: { code: string; times: number; last: Time; request_id: string }[]
-  /** The last changes to accounts: who did what to whom. */
-  changes: { at: Time; action: string; by: string; account: string; reason: string }[]
-  database: { bytes: number; budget: number }
+  /** Those that wait first, then the last ones that were answered. */
+  asks: Ask[]
+  /** Only for the keepers. */
+  all?: {
+    accounts: Account[]
+    /** What went wrong on the server in the last seven days, by kind, the latest first. */
+    failures: { code: string; times: number; last: Time; request_id: string }[]
+    /** The last changes to accounts: who did what to whom. */
+    changes: { at: Time; action: string; by: string; account: string; reason: string }[]
+    database: { bytes: number; budget: number }
+  }
 }
 
 /* ---------- what the pages send ---------- */
@@ -233,6 +267,8 @@ export type Change = {
   rev: number
   confirm?: boolean
 }
+/** POST asks/<id>, by an administrator. A refusal needs a reason, and whoever asked can read it. */
+export type Answer = { accept: boolean; reason?: string }
 /** Every refusal: `say` is a sentence for the person, `field` the part of the form it is about. */
 export type Refusal = {
   error: { code: string; details: { say?: string; field?: string; ids?: string[]; retry_after?: number } }
@@ -256,6 +292,7 @@ export const LIMITS = {
   frames: 999,
   tried: [10, 200],
   reason: [4, 500],
+  why: [4, 500],
   name: [2, 32],
   token: [1, 40],
   days: [1, 365],

@@ -2,7 +2,7 @@
 // or a recovery code is only ever on the page: not in an address, not in storage, not in a log.
 import { ME, Refused, ask, whoami } from './ask.js'
 import { LIMITS } from './desk.js'
-import { $, INDEX, did, esc, type Html } from './parts.js'
+import { $, INDEX, about, did, esc, place, type Html } from './parts.js'
 
 /* ---------- where it goes on afterwards ---------- */
 const DOOR = /^#(?:login|register|recover)\b/
@@ -12,7 +12,7 @@ export function passing(h: string) {
   if (!DOOR.test(h)) back = h
 }
 /** To the page to sign in, and from there back to `to`. */
-export function signIn(to = location.hash || '#home') {
+export function signIn(to = place()) {
   passing(to)
   location.hash = '#login'
 }
@@ -39,14 +39,21 @@ export async function header(anew = true) {
   a.hidden = !INDEX.desk || !asked
   if (a.hidden) return
   const me = ME?.signed_in ? ME : null
-  const { returned = 0, waiting = 0 } = me && !me.suspended ? me : {}
-  const say = [returned && `${returned} 条被退回`, waiting && `${waiting} 条等着审`].filter(Boolean)
+  const { returned = 0, waiting = 0, asks = 0 } = me && !me.suspended ? me : {}
+  const say = [
+    returned && `${returned} 条被退回`,
+    waiting && `${waiting} 条等着审`,
+    asks && `${asks} 份申请等着看`,
+  ].filter(Boolean)
   const todo = say.length
-    ? `<i aria-hidden="true">${returned + waiting}</i><span class="vh">，${say.join('，')}</span>`
+    ? `<i aria-hidden="true">${returned + waiting + asks}</i><span class="vh">，${say.join('，')}</span>`
     : ''
-  a.href = me ? '#me' : '#login'
+  a.href = me ? about(me.name) : '#login'
   a.innerHTML = me ? `<b>${esc(me.name)}</b>${todo}` : '登录'
-  a.setAttribute('aria-current', me && location.hash === '#me' ? 'page' : 'false')
+  a.setAttribute(
+    'aria-current',
+    me && [about(me.name), '#mine'].includes(place().split('/')[0]) ? 'page' : 'false',
+  )
 }
 
 /* ---------- forms ---------- */
@@ -60,10 +67,10 @@ const WRONG: Record<string, (value: string, all: Values) => string | false> = {
     !/^[\p{L}\p{N}_-]{3,32}$/u.test(v.trim().normalize('NFKC').toLowerCase()) &&
     `用户名要 3 到 32 个字，${LETTERS}。`,
   current: (v) => !v && '密码没填。',
+  proof: (v) => !v && '密码没填。',
   password: (v) => {
-    if (!v.trim()) return '密码没填。'
-    if (v.length > 256) return '密码最长 256 位。'
-    return long(v) < 12 && `密码至少 12 位，现在是 ${long(v)} 位。`
+    if (!v) return '密码没填。'
+    return v.length > 256 && '密码最长 256 位。'
   },
   again: (v, all) => v !== all.password && '两遍不一样。',
   recovery_code: (v) => !v.trim() && '恢复码没填。',
@@ -81,12 +88,16 @@ const WRONG: Record<string, (value: string, all: Values) => string | false> = {
 const AUTOCOMPLETE = {
   username: 'username',
   current: 'current-password',
+  /** The same in a second form on one page: a label finds its field by a name that is there once. */
+  proof: 'current-password',
   password: 'new-password',
   again: 'new-password',
   recovery_code: 'off',
   name: 'nickname',
   token: 'off',
 }
+/** Said beside a new password. Any will do. */
+const SHORT = '多长都行，太短容易被猜到。'
 /** Taken along from one form to the next. */
 let username = ''
 export function field(name: keyof typeof AUTOCOMPLETE, label: string, hint = '', value = '') {
@@ -223,7 +234,7 @@ export async function login(why?: string, to?: string): Promise<Html> {
   const discord = `<section class="form acc"><p class="do"><a class="btn main" href="/api/next/login?to=${encodeURIComponent(back.slice(1))}">用 Discord 登录</a></p>
 <p class="sub">第一次用会新建一个号，只存你的 Discord 编号的哈希，不存用户名和邮箱。已经有用户名和密码的，还是用用户名登录，不然会变成两个号，要到账号页再并到一起。</p></section>`
   const example = (t: { id: string; is: string }) =>
-    `<button data-try="${esc(t.id)}">${esc(t.id)} <small>${t.is === 'reviewer' ? '审核员' : '普通用户'}</small></button>`
+    `<button data-try="${esc(t.id)}">${esc(t.id)} <small>${t.is === 'reviewer' ? '管理员' : '普通用户'}</small></button>`
   return {
     title: '登录',
     head: `<h1 tabindex="-1">登录</h1><p>登录以后才能交东西，旧版的账号直接能用。只是看，不用登录。</p>`,
@@ -270,12 +281,12 @@ export async function register(): Promise<Html> {
           '别人看到的名字',
           '写在你交的东西上，以后也能改。最好别和用户名一样。空着就由网站编一个。',
         ),
-        field('password', '密码', '至少 12 位。'),
+        field('password', '密码', SHORT),
         field('again', '再输一遍'),
       ],
       '注册',
       '<a href="#login">已经有了，去登录</a>',
-      '<p class="note"><b>存了什么。</b>名字、注册时间和交的东西照原样存。用户名、恢复码和 IP 只存哈希，IP 只用来限次数。密码加盐用 scrypt 算过再存。不存邮箱。交的东西撤回以后从库里删掉，备份里还会留一阵。现在还不能自己注销账号。</p>',
+      '<p class="note"><b>存了什么。</b>名字、注册时间和交的东西照原样存。用户名、恢复码和 IP 只存哈希，IP 只用来限次数。密码加盐用 scrypt 算过再存。不存邮箱。交的东西撤回以后从库里删掉，备份里还会留一阵。账号能在账号设置里自己注销。</p>',
     ),
     after() {
       onSend(
@@ -309,7 +320,7 @@ export async function recover(): Promise<Html> {
       [
         field('username', '用户名', '', username),
         field('recovery_code', '恢复码'),
-        field('password', '新密码', '至少 12 位。'),
+        field('password', '新密码', SHORT),
         field('again', '再输一遍'),
       ],
       '换密码',
@@ -369,7 +380,7 @@ export async function second(join: boolean): Promise<Html> {
         'link',
         [
           field('username', '用户名', `只用来登录，别人看不到。3 到 32 个字，${LETTERS}。`, username),
-          field('password', '密码', '至少 12 位。'),
+          field('password', '密码', SHORT),
           field('again', '再输一遍'),
         ],
         '加上',
@@ -400,7 +411,7 @@ export async function second(join: boolean): Promise<Html> {
       '并到一起',
       '<span class="sub" role="status" id="did"></span>',
       `<fieldset class="keep"><legend>留哪个号</legend>${keep('password', '用户名登录的那个', ' checked')}${keep('discord', '现在这个')}</fieldset>
-<p class="sub">不留的那个会停用。它要是空的：没建过令牌，没在旧版投过稿、评过价，审核员也没给它开过权限。在这里交过的东西会跟着走。</p>`,
+<p class="sub">不留的那个会停用。它要是空的：没建过令牌，没在旧版投过稿、评过价，管理员也没给它开过权限。在这里交过的东西会跟着走。</p>`,
     ),
     () => {
       let asked = 0
@@ -430,8 +441,6 @@ export async function second(join: boolean): Promise<Html> {
 export async function account(): Promise<Html> {
   const me = await whoami()
   if (!me?.signed_in) return login()
-  const way = (to: string, title: string, n: number, some: string, none: string) =>
-    `<a class="btn" href="${to}"><b>${title}</b><span class="sub">${n ? `<i>${n}</i> ${some}` : none}</span></a>`
   const made = me.named ? '' : '<span id="made">现在这个是网站编的，换成你想用的。</span>'
   const rename = form(
     'rename',
@@ -448,7 +457,7 @@ export async function account(): Promise<Html> {
   )
   const change = form(
     'change',
-    [field('current', '现在的密码'), field('password', '新密码', '至少 12 位。'), field('again', '再输一遍')],
+    [field('current', '现在的密码'), field('password', '新密码', SHORT), field('again', '再输一遍')],
     '换密码',
     '<span class="sub">会给一个新的恢复码，旧的作废，别处的登录都退出。</span>',
   )
@@ -459,13 +468,26 @@ export async function account(): Promise<Html> {
     : `<section class="form acc"><h2>用户名和密码</h2>
 <p class="sub">这个号只能用 Discord 登录。可以给它加上用户名和密码；已经另有一个号是用户名登录的，可以并到一起。</p>
 <p class="do"><a class="btn" href="#me-password">加上用户名和密码</a><a class="btn" href="#me-join">把两个号并到一起</a></p></section>`
+  // Whoever has no password shows with Discord that it is still them.
+  const known = me.password || me.fresh
+  const close = `<details class="asking"><summary class="btn">注销账号</summary>${
+    known
+      ? form(
+          'close',
+          me.password ? [field('proof', '密码')] : [],
+          '注销',
+          '<span class="sub" role="status" id="closing"></span>',
+          '<p class="sub">注销以后登录不了，找不回来，令牌全部作废，名字、用户名、密码和 Discord 编号的哈希都删掉。还在等审和被退回的一起删。已经进列表的留着，上面还写着你当时的名字；不想留，先一条一条撤回。</p>',
+        )
+      : `<section class="form acc"><p class="sub">先用 Discord 再登录一次，确认是你本人，十分钟内回来注销。</p><p class="do"><a class="btn" href="/api/next/login?to=me">用 Discord 再登录一次</a></p></section>`
+  }</details>`
   return {
-    title: '账号',
-    head: `<h1 tabindex="-1">账号</h1><p>现在是 <b id="now">${esc(me.name)}</b>${me.reviewer ? '，审核员' : ''}。</p>`,
+    title: '账号设置',
+    head: `<p class="crumb"><a href="#mine">‹ 我的主页</a></p><h1 tabindex="-1">账号设置</h1><p>现在是 <b id="now">${esc(me.name)}</b>${me.reviewer ? '，管理员' : ''}。</p>`,
     html: `${me.suspended ? '<p class="alert"><b>这个账号停用了。</b>只能看，不能交，也不能改名字和密码。</p>' : ''}
-<p class="ways">${way('#mine', '我交的', me.returned, '条被退回', '交过的都在这里')}${me.reviewer ? way('#review', '审核', me.waiting ?? 0, '条等着审', '没有等着审的') : ''}${way('#tokens', '令牌', 0, '', '让 AI 拿你的名义交')}${me.reviewer ? way('#admin', '管理', 0, '', '账号、报错、数据库') : ''}</p>
 ${me.suspended ? '' : rename + (me.password ? change : '') + more}
-<p class="do after leave"><button id="out">退出登录</button><span class="err" role="alert"></span></p>`,
+<p class="do after leave"><button id="out">退出登录</button><span class="err" role="alert"></span></p>
+${me.suspended || me.keeper ? '' : close}`,
     after() {
       const out = $<HTMLButtonElement>('#out')
       out.onclick = async () => {
@@ -492,6 +514,24 @@ ${me.suspended ? '' : rename + (me.password ? change : '') + more}
         },
         { AUTH_REQUIRED: ['', '登录过期了，重新登录一下。'] },
       )
+      if (known && !me.keeper) {
+        let sure = 0
+        onSend(
+          'close',
+          async ({ proof }) => {
+            // The second click of a double click is not an answer.
+            if (Date.now() - sure > 60e3 || Date.now() - sure < 600) {
+              if (Date.now() - sure > 60e3) sure = Date.now()
+              $('#closing').textContent = '注销以后找不回来。再点一次就注销。'
+              return true
+            }
+            await ask('me/close', { password: proof, confirm: true })
+            await header()
+            open('#home')
+          },
+          { BAD_CREDENTIALS: ['proof', '密码不对。'] },
+        )
+      }
       if (!me.password) return
       onSend(
         'change',

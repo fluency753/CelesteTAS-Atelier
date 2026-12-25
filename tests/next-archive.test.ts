@@ -126,7 +126,7 @@ test('the old site as files', async (t) => {
   const seen = (await host.query(migration('004-archive.sql'))) as unknown as { rows: unknown[] }[]
   eq(
     seen.at(-1)!.rows,
-    [{ old_tables: '16', new_tables: '9', desk_tables: '2', archive_tables: '1', files: '0' }],
+    [{ old_tables: '16', new_tables: '9', desk_tables: '5', archive_tables: '1', files: '0' }],
     'run twice',
   )
   await host.query(accountSql('secret'))

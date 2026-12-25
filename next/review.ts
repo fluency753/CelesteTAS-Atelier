@@ -2,7 +2,7 @@
 import { header, signIn } from './account.js'
 import type { Index } from './api.js'
 import { Refused, ask, whoami } from './ask.js'
-import type { Decision, Mine, Review, Sent, SentPage } from './desk.js'
+import type { Decision, Review, Sent, SentPage } from './desk.js'
 import {
   $,
   byId,
@@ -13,6 +13,7 @@ import {
   here,
   link,
   moment,
+  named,
   roomList,
   setIndex,
   stamp,
@@ -24,12 +25,12 @@ import { complain, sheet, told, visit } from './send.js'
 const titled = (e: Sent) => `${e.chapter} ${e.rooms.join('、')}`
 /** What visitors see has changed: fetches the list again. Only answers that go with their number are kept on
  *  the way, so this one comes from the server itself. */
-const relist = () =>
+export const relist = () =>
   ask<Index>('index.json?quick=1&rev=now').then(setIndex, () => {
     // Then the old one stays until the page is loaded again.
   })
 /** Somebody let it in or took it back since the list was fetched. */
-const moved = (e: Sent) => (e.stage === 'listed') !== !!byId(e.id)
+export const moved = (e: Sent) => (e.stage === 'listed') !== !!byId(e.id)
 
 /* ---------- lists ---------- */
 /** How far it has come: in words, with the colour of the row and the dot before the words. */
@@ -54,42 +55,26 @@ const saves = (e: Sent) =>
       ? `<span class="fr lead">${e.frames ? `<small>可能省</small> ${e.frames}f` : ''}</span>`
       : `<span class="fr${e.stage === 'withdrawn' ? ' out' : e.played ? '' : ' wait'}">-${e.frames}f</span>`
 const row = (to: string, color: string, e: Sent, mark: string, how: string, who = '', time = e.sent) =>
-  `<li><a class="row" data-s="${color}" href="#${to}-${e.id}">
-<span class="rm"><b>${e.chapter}</b> ${roomList(e.rooms)}</span>${saves(e)}
-<span class="how">${how}</span><span class="meta"><span class="stc">${mark}</span>${who && `<span class="who">${who}</span>`}${stamp(time)}</span></a></li>`
+  `<li><div class="row" data-s="${color}"><a class="rm to" href="#${to}-${e.id}"><b>${e.chapter}</b> ${roomList(e.rooms)}</a>${saves(e)}
+<span class="how">${how}</span><span class="meta"><span class="stc">${mark}</span>${who && `<span class="who">${who}</span>`}${stamp(time)}</span></div></li>`
 const list = (heads: string[], rows: string[]) =>
   `<div class="${heads.length < 6 ? 'nowho' : ''}"><div class="list"><div class="lh" aria-hidden="true">${heads.map((t) => `<span>${t}</span>`).join('')}</div></div>
 <ul class="list">${rows.join('')}</ul></div>`
 
-async function mine(): Promise<Html> {
-  const { items } = await ask<Mine>('submissions.json')
-  if (items.some(moved)) await relist()
-  const n = (stage: Sent['stage']) => items.filter((e) => e.stage === stage).length
+/** What somebody sent in that others do not see: what waits or came back, then what they took back. */
+export function unlisted(items: Sent[]) {
   const how = (e: Sent) =>
     e.stage === 'withdrawn' && !e.replaced_by
       ? '文件和写的字都删掉了。'
       : `${e.replaced_by ? `<b>你后来交的 ${esc(e.replaced_by)} 省得更多，换成那一条了。</b><br>` : ''}${said(e)}${e.reason ? `<b>退回的原因：${esc(e.reason)}</b><br>` : ''}${esc(e.how)}`
   const by = (e: Sent) => (e.agent ? `<span class="mk has">${esc(e.agent)} 交的</span>` : '')
-  const rows = [false, true].flatMap((gone) =>
+  const rows = (gone: boolean) =>
     items
       .filter((e) => (e.stage === 'withdrawn') === gone)
-      .map((e) => row('mine', stands(e)[1], e, dotted(stands(e)) + by(e), how(e))),
-  )
-  const state = [
-    n('returned') ? `<b>${n('returned')} 条退回了，等你改。</b>` : '',
-    n('waiting') ? `${n('waiting')} 条待审。` : '',
-  ].join('')
-  return {
-    title: '我交的',
-    head: `<h1 tabindex="-1">我交的</h1><p>${told()}${state || (items.length ? '新的在前。' : '')}</p>`,
-    html: items.length
-      ? `${list(['房间', '省几帧', '到哪一步', '怎么省的', '交的时间'], rows)}
-<p class="next"><a class="btn" href="#submit">再交一份</a></p>`
-      : empty(
-          '还没交过',
-          '改好的 .tas 能交，还没做成的线索也能交。</p><p><a class="btn main" href="#submit">去提交</a>',
-        ),
-  }
+      .map((e) => row('mine', stands(e)[1], e, dotted(stands(e)) + by(e), how(e)))
+  const heads = ['房间', '省几帧', '到哪一步', '怎么省的', '交的时间']
+  const [open, gone] = [rows(false), rows(true)]
+  return `${open.length ? list(heads, open) : ''}${gone.length ? `<details class="older"><summary>撤回的和换掉的 ${gone.length} 条</summary>${list(heads, gone)}</details>` : ''}`
 }
 async function review(): Promise<Html> {
   const { waiting, listed } = await ask<Review>('review.json')
@@ -100,7 +85,7 @@ async function review(): Promise<Html> {
   const todo = waiting.filter((e) => !e.mine).length
   const own = waiting.length - todo
   const done = listed.map((e) =>
-    row('review', stands(e)[1], e, dotted(stands(e)), esc(e.how), esc(e.sender), e.listed),
+    row('review', stands(e)[1], e, dotted(stands(e)), esc(e.how), named(e.sender, e.person), e.listed),
   )
   const recent = (rows: string[]) => list(heads('状态', '进列表'), rows)
   return {
@@ -111,7 +96,14 @@ async function review(): Promise<Html> {
         ? list(
             heads('交的是', '交的时间'),
             waiting.map((e) =>
-              row('review', e.mine ? 'out' : 'lead', e, mark(e), said(e) + esc(e.how), esc(e.sender)),
+              row(
+                'review',
+                e.mine ? 'out' : 'lead',
+                e,
+                mark(e),
+                said(e) + esc(e.how),
+                named(e.sender, e.person),
+              ),
             ),
           )
         : empty('都审完了', '有人再交，会列在这里，先交的在前。')
@@ -144,12 +136,12 @@ function own(e: SentPage): Html {
   const sim = e.simulated?.is
   const waits =
     lead || sim === 'unsure'
-      ? '等审核员看，通过以后才公开。'
+      ? '等管理员看，通过以后才公开。'
       : sim === 'failed'
-        ? '改好再交，会重新审一遍。不改的话，等审核员看。'
+        ? '改好再交，会重新审一遍。不改的话，等管理员看。'
         : sim === 'passed'
           ? '模拟器里从头放到尾过了，正在算并进收录版快几帧，算完就公开。'
-          : '会自动用模拟器从头放一遍，一般几分钟出结果，有时要等几个小时。放通过就公开，没通过再等审核员看。'
+          : '会自动用模拟器从头放一遍，一般几分钟出结果，有时要等几个小时。放通过就公开，没通过再等管理员看。'
   const first = {
     waiting: `<b>${told() || '待审。'}</b>${waits}`,
     returned: `<b>${last === 'failed' ? '实机没对上，' : ''}${out ? '从列表里撤下来了' : '退回了'}。</b>改好再交，会再审一遍。`,
@@ -232,8 +224,8 @@ function decide(e: SentPage): Html {
   const [some, more] = [e.comments.slice(0, 8), e.comments.slice(8)]
   /** Two entries about one room have the same name. */
   const which = (id: string) => {
-    const by = byId(id)?.sender
-    return link(id) + (by ? `（${esc(by)} 交的）` : '')
+    const one = byId(id)
+    return link(id) + (one?.sender ? `（${named(one.sender, one.person)} 交的）` : '')
   }
   const same = e.same ?? []
   const others = e.same_room.filter((id) => !same.includes(id))
@@ -272,7 +264,7 @@ function decide(e: SentPage): Html {
   const first = listed
     ? `<b>已经在列表里${sim?.is === 'passed' ? '，模拟器自动通过的' : ''}。</b>`
     : e.mine
-      ? '<b>自己交的，要另一位审核员来审。</b>'
+      ? '<b>自己交的，要另一位管理员来审。</b>'
       : e.can.decide
         ? `<b>等你审。</b>${watch.length ? '有要留意的，在下面。' : ''}`
         : '<b>退回了。</b>等交的人改好再交。'
@@ -285,7 +277,7 @@ function decide(e: SentPage): Html {
   const facts = [
     [
       '交的人',
-      `${esc(e.sender)}${e.agent ? `（程序 ${esc(e.agent)}）` : ''}${e.account ? ` <small>账号 ${esc(e.account.id)}${since}</small>` : ''}`,
+      `${named(e.sender, e.person)}${e.agent ? `（程序 ${esc(e.agent)}）` : ''}${e.account ? ` <small>账号 ${esc(e.account.id)}${since}</small>` : ''}`,
     ],
     ['交的时间', moment(e.sent)],
     ['归属', esc(e.by)],
@@ -380,9 +372,9 @@ export async function desk(kind: string, id?: string): Promise<Html> {
     return alone(title, '登录以后才看得到。', '<button class="main" id="in">登录</button> ', () => {
       $('#in').onclick = () => signIn()
     })
-  if (kind === 'review' && !me.reviewer) return alone(title, '只有审核员能看。')
+  if (kind === 'review' && !me.reviewer) return alone(title, '只有管理员能看。')
   try {
-    if (!id) return await (kind === 'review' ? review() : mine())
+    if (!id) return await review()
     const e = await ask<SentPage>(`submissions/${id}.json`)
     if (moved(e)) await relist()
     if (kind === 'review' && e.entry) return decide(e)

@@ -53,10 +53,14 @@ import {
   isOpen,
   key,
   marked,
+  credit,
+  behind,
   named,
+  titled,
   of,
   paint,
   partOf,
+  place as opened,
   rev,
   roomList,
   short,
@@ -75,6 +79,7 @@ import {
   type State,
 } from './parts.js'
 import { clear, copies, place } from './place.js'
+import { person } from './person.js'
 import { desk } from './review.js'
 import { submit } from './send.js'
 import { tokens } from './tokens.js'
@@ -106,25 +111,24 @@ const TABS = [
 type Tab = 'all' | 'real' | 'wait' | 'lead'
 const isIn = (e: Head, tab: string) =>
   tab === 'all' || (tab === 'lead' ? isOpen(e) : e.status === TABS.find((t) => t[0] === tab)![2])
-const tabs = (es: Head[], now: Tab, to: string) =>
+const tabs = (es: Head[], now: Tab, to: string, between = '-') =>
   `<ul class="tabs" aria-label="按状态筛选">${TABS.map(([k, text]) => {
     const at = k === now ? ' aria-current="true"' : ''
     const n = es.filter((e) => isIn(e, k)).length
-    return `<li><a href="${to}${k === 'all' ? '' : '-' + k}"${at}>${text}<i>${n}</i></a></li>`
+    return `<li><a href="${esc(to)}${k === 'all' ? '' : between + k}"${at}>${text}<i>${n}</i></a></li>`
   }).join('')}</ul>`
 const HEAD = ['房间', '省几帧', '状态', '怎么省的', '谁', '上传时间'].map((t) => `<span>${t}</span>`).join('')
-function line(e: Head, inChapter: boolean) {
-  const first = e.done_by ? `已做成，见 ${named(e.done_by)}` : e.gap && esc(e.gap)
+function line(e: Head, inChapter: boolean, to: string) {
+  const first = e.done_by ? `已做成，见 ${titled(e.done_by)}` : e.gap && esc(e.gap)
   const gap = first ? `<b>${first}。</b>` : ''
-  return `<li><a class="row" data-s="${tone(e)}" href="#${e.id}">
-<span class="rm">${inChapter ? '' : `<b>${short(e.chapter)}</b> `}${roomList(e.rooms)}${partOf(e)}</span>${saves(e)}
+  return `<li><div class="row" data-s="${tone(e)}"><a class="rm to" href="${to}">${inChapter ? '' : `<b>${short(e.chapter)}</b> `}${roomList(e.rooms)}${partOf(e)}</a>${saves(e)}
 <span class="how">${gap}${how(e)}</span><span class="meta">
 <span class="stc">${status(e.status)}${marked(e.official)}</span>
-<span class="who">${esc(e.by.join('、'))}</span>${stamp(e.uploaded)}</span></a></li>`
+<span class="who">${credit(e)}</span>${stamp(e.uploaded)}</span></div></li>`
 }
-const list = (es: Head[], inChapter = false) =>
+const list = (es: Head[], inChapter = false, to = (e: Head) => '#' + e.id) =>
   `<div class="${inChapter ? 'nochap' : ''}"><div class="list"><div class="lh" aria-hidden="true">${HEAD}</div></div>
-<ul class="list more">${es.map((e) => line(e, inChapter)).join('')}</ul></div>`
+<ul class="list more">${es.map((e) => line(e, inChapter, to(e))).join('')}</ul></div>`
 /** Nobody measured how far off it is: behind those where somebody did. */
 const far = (e: Head) => e.gap_size ?? 1e9
 /** What is done, then leads, then those that came true. */
@@ -247,7 +251,7 @@ ${
 <dl class="vs">${line(
       '目前最快',
       best,
-      `来自${ours ? '收录版' : '官方版'}，最近更新 ${when(moment(best.date), best.by)}。<br>实机验证结果 ${checked(best.game_check)} ${why(c)}`,
+      `来自${ours ? '收录版' : '官方版'}，最近更新 ${when(moment(best.date), best.by, ours ? id : '')}。<br>实机验证结果 ${checked(best.game_check)} ${why(c)}`,
       ours ? `<a class="btn main" href="${esc(here(best.file))}" download>下载 ${id}.tas</a>` : official,
       state(id),
     )}${
@@ -286,7 +290,7 @@ function records(): Html {
 <td class="a"><span class="n">${best.time}</span> <span class="sub r">${best.frames} 帧</span></td>
 <td class="b">${ours ? '<b>收录版</b>' : '<span class="sub">官方版</span>'}</td>
 <td class="c${ours ? '' : ' same'}" data-l="官方版">${ours ? `<span class="n">${c.official.time}</span>` : '<span class="sub">同左</span>'}</td>
-<td class="d" data-l="最近更新">${when(date(best.date), best.by)}${say.length ? `<br><span class="why">${say.join('<br>')}</span>` : ''}</td>
+<td class="d" data-l="最近更新">${when(date(best.date), best.by, ours ? id : '')}${say.length ? `<br><span class="why">${say.join('<br>')}</span>` : ''}</td>
 <td class="e" data-l="实机验证结果">${checked(best.game_check)}${why(c) ? ` <span class="why">${why(c)}</span>` : ''}</td>
 <td class="f">${ours ? `<a href="${esc(here(best.file))}" download aria-label="下载 ${id}.tas">下载</a>` : ext(c.official.url, '官方文件')}</td></tr>`
   }
@@ -340,7 +344,7 @@ function batch(b: Batch) {
   const who = (e: Spot) => {
     const by = e.by.join(', ')
     const more = e.apart ? ' (官方已有)' : e.status === 'unverified' ? ' (待实机)' : ''
-    return `${more}${by === b.by ? '' : ` <small>${signed(by)}</small>`}`
+    return `${more}${by === b.by ? '' : ` <small>${credit(e, e.by, ', ')}</small>`}`
   }
   const spots: Spot[] = [...b.add, ...b.change, ...b.gone]
   /** The chapters, and behind them the files of other kinds that have something of their own. */
@@ -377,7 +381,8 @@ function batch(b: Batch) {
     b.sent || !open
       ? open
       : `<details><summary>线索${count.filter(Boolean).join(', ')}</summary>${open}</details>`
-  return box(b.at, `${sum}<p>上传者 ${signed(b.by)}</p>`, news.join('') + told)
+  const uploader = b.sent ? byId(spots[0].id)?.person : behind(b.by)
+  return box(b.at, `${sum}<p>上传者 ${named(b.by, uploader)}</p>`, news.join('') + told)
 }
 /** What the official version did itself is green, like a chapter where it is the fastest. */
 function official(b: Updates['official'][number]) {
@@ -433,7 +438,7 @@ function forAI(): Html {
     ['旧版网站的四千多份局部改法，只读', url('archive/index.json')],
   ]
   const sending = `<h2>让 AI 交</h2>
-<p>AI 也能交，算在你名下，一样要模拟器放通过，或者审核员看过。先<a href="#tokens">建一个令牌</a>给它。令牌只显示一次，别放到公开的地方。</p>
+<p>AI 也能交，算在你名下，一样要模拟器放通过，或者管理员看过。先<a href="#tokens">建一个令牌</a>给它。令牌只显示一次，别放到公开的地方。</p>
 <pre class="code">${esc(`POST ${api}submissions
 Authorization: Bearer <令牌>
 Content-Type: application/json
@@ -475,7 +480,7 @@ function backTo(e: Head) {
   const to = back(e)
   if (to.startsWith('#c-'))
     return '返回 ' + (baseline(to.slice(3))?.short ?? to.slice(3).split('-')[0].toUpperCase())
-  return to.startsWith('#all') ? '返回列表' : '全部章节'
+  return to.startsWith('#all') || lastList.startsWith('#u-') ? '返回列表' : '全部章节'
 }
 /** Another pair of versions was picked on the page of a place: the address says which. */
 const pick = (to: string) => {
@@ -484,14 +489,11 @@ const pick = (to: string) => {
 }
 type Where = { page: string; nav?: string; make: () => Html | Promise<Html> }
 function where(): Where {
-  let h = location.hash.slice(1) || 'home'
-  try {
-    h = decodeURIComponent(h)
-  } catch {} // half of a letter: no page is called that
+  const h = opened().slice(1)
   const tab = (s?: string) => (s ?? 'all') as Tab
   if (unsaved) return { page: 'door', nav: '', make: unsaved }
   if (INDEX.desk) {
-    const m = /^login(?:-([a-z_]+))?(?:-to-([\w-]+))?$/.exec(h)
+    const m = /^login(?:-([a-z_]+))?(?:-to-([\p{L}\p{N}_/-]+))?$/u.exec(h)
     if (m) return { page: 'door', nav: '', make: () => login(m[1], m[2]) }
     if (h === 'register') return { page: 'door', nav: '', make: register }
     if (h === 'recover') return { page: 'door', nav: '', make: recover }
@@ -509,7 +511,10 @@ function where(): Where {
   if (h === 'submit' || h === 'submit-lead') return { page: 'submit', make: () => submit(h !== 'submit') }
   const old = /^archive(?:-(.+))?$/.exec(h)
   if (old) return { page: 'archive', make: () => archive(old[1]) }
-  const sent = INDEX.desk && /^(?:(mine|review)|(mine|edit|review)-(\d[a-z0-9-]*))$/.exec(h)
+  const about = INDEX.desk && (h === 'mine' ? [] : /^u-([\p{L}\p{N}_-]+)(?:\/(real|wait|lead))?$/u.exec(h))
+  if (about)
+    return { page: 'person', nav: '', make: () => person(about[1], tab(about[2]), { isIn, tabs, list }) }
+  const sent = INDEX.desk && /^(?:(review)|(mine|edit|review)-(\d[a-z0-9-]*))$/.exec(h)
   if (sent) return { page: 'submit', make: () => desk(sent[1] ?? sent[2], sent[3]) }
   let m = /^all(?:-(real|wait|lead))?$/.exec(h)
   if (m) return { page: 'all', nav: 'home', make: () => everything(tab(m![1])) }
@@ -544,7 +549,7 @@ function where(): Where {
   }
 }
 async function show(keep = false) {
-  const h = location.hash || '#home'
+  const h = opened()
   const now = INDEX.moved?.[h.slice(1).split('-vs-')[0]]
   if (now) {
     // A better one took its place.
@@ -563,7 +568,7 @@ async function show(keep = false) {
   if (page !== 'home') moved = ''
   if (page === 'chapter' && kind !== 'chapter' && kind !== 'entry')
     parent = kind === 'records' ? '#records' : '#home'
-  if (page === 'home' || page === 'all' || page === 'chapter') lastList = h
+  if (page === 'home' || page === 'all' || page === 'chapter' || page === 'person') lastList = h
   passing(h)
   const slow = setTimeout(() => {
     if (mine === turn && !keep) main.innerHTML = paint('', '<p class="wait" role="status">正在取数据…</p>')
@@ -620,7 +625,7 @@ wire((to) => {
 })
 addEventListener('scroll', () => address && (scrolled[address] = scrollY), { passive: true })
 addEventListener('hashchange', () => {
-  if (INDEX && (location.hash || '#home') !== address) void show()
+  if (INDEX && opened() !== address) void show()
 })
 document.addEventListener('click', async (e) => {
   const target = e.target as Element

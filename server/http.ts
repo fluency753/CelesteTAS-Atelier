@@ -1,33 +1,27 @@
 import { Hono, type Context } from 'hono'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
-import { randomBytes } from 'node:crypto'
 import { ZodError } from 'zod'
-import { check, hash, now, Problem, uid } from './core.js'
-import { DB, type Store } from './store.js'
+import { accountByDiscord, alone, endSession, save, session } from './accounts.js'
+import { check, hash, Problem, uid } from './core.js'
+import type { DB } from './store.js'
 import { DiscordFailure, discordOAuth } from './discord.js'
-import { passwordAuth } from './password.js'
+import { passwordAuth } from './login.js'
 import { closed, guide, openapi } from './next-docs.js'
 import { nextRoutes } from './next.js'
-import { authenticate, markSignedIn, requestBody, source } from './session.js'
+import { markSignedIn, requestBody, source, whoIs } from './session.js'
 import type { Fetch } from './next-official.js'
 import type { oldRoutes } from './old.js'
 
 /** Somebody who signs in from a page goes back there. The page travels with the state: what stands behind
  *  its #, never a whole address, so it can not lead anywhere else. */
-const PLACE = /^(?!login|register|recover)[\w-]{1,160}$/i
+const PLACE = /^(?!login|register|recover)[\p{L}\p{N}_/-]{1,160}$/iu
 const placeOf = (state = '') => {
   const at = state.indexOf('.')
   const to = state.slice(at + 1)
   return at < 0 ? undefined : PLACE.test(to) ? to : 'home'
 }
-function issueSession(db: Store, ctx: Context, userId: string, method: 'demo' | 'discord' | 'password') {
-  const secret = randomBytes(32).toString('base64url')
-  db.put('tokens', {
-    id: hash(secret),
-    owner: userId,
-    method,
-    expires: new Date(Date.now() + 7 * 86400000).toISOString(),
-  })
+/** The secret of a session, for the browser alone. */
+function giveSession(ctx: Context, secret: string) {
   setCookie(ctx, 'atelier', secret, {
     httpOnly: true,
     secure: ctx.req.url.startsWith('https:') || !!process.env.VERCEL,
@@ -82,7 +76,8 @@ export function makeApp(db: DB, origin: string, devUsers?: string[], github?: Fe
     if (broken || (err.status >= 500 && !['NOT_READY', 'DESK_PAUSED', 'DESK_FULL'].includes(err.code))) {
       const about = err instanceof DiscordFailure ? [err.stage, err.reason, err.upstreamStatus] : []
       const code = [err.code, ...about, broken && (kind ?? e.name)].filter(Boolean).join(' ').slice(0, 120)
-      const sql = 'insert into atelier.errors(request_id,code) values ($1,$2)'
+      const sql = `with old as (delete from atelier.errors where time<now()-interval '7 days')
+        insert into atelier.errors(request_id,code) values ($1,$2)`
       const noted = db.pool.query(sql, [request_id, code]).catch(() => {})
       // Where the database is what fails, nobody has to wait for it twice.
       await Promise.race([noted, new Promise((done) => setTimeout(done, 1500).unref())])
@@ -96,7 +91,7 @@ export function makeApp(db: DB, origin: string, devUsers?: string[], github?: Fe
       const to = next ? ctx.req.query('to') : placeOf(ctx.req.query('state'))
       if (to !== undefined || next || ctx.req.header('accept')?.includes('text/html')) {
         const back = to && PLACE.test(to) ? '-to-' + to : ''
-        return ctx.redirect(`${origin}/#login-${reason}${back}`, 303)
+        return ctx.redirect(encodeURI(`${origin}/#login-${reason}${back}`), 303)
       }
     }
     return ctx.json(
@@ -121,27 +116,34 @@ export function makeApp(db: DB, origin: string, devUsers?: string[], github?: Fe
       check(c.req.header('origin') === origin)
       const { id } = await requestBody(c, 1024)
       check(devUsers.includes(id), 'NOT_FOUND', 404)
-      await db.tx(true, (d) => issueSession(d, c, id, 'demo'))
+      giveSession(c, await db.work((sql) => session(sql, id, 'demo')))
       return c.json({ ok: true })
     })
   app.post('/api/auth/password', async (c) => {
     check(c.req.header('origin') === origin && !c.req.header('authorization'), 'SCOPE_DENIED', 403)
     const body = await requestBody(c, 4096)
-    const response = await passwordAuth(
+    const { secret, browser, ...answer } = await passwordAuth(
       db,
       body,
       source(c),
-      (d) => authenticate(d, c),
-      (d, user) => issueSession(d, c, user.id, 'password'),
+      () => whoIs(db.pool, c),
+      getCookie(c, 'atelier_browser'),
     )
-    return c.json(response)
+    giveSession(c, secret)
+    // Only the server reads it: this browser got in before, so somebody who guesses does not keep it out.
+    setCookie(c, 'atelier_browser', browser, {
+      httpOnly: true,
+      secure: c.req.url.startsWith('https:') || !!process.env.VERCEL,
+      sameSite: 'Lax',
+      path: '/api/auth',
+      maxAge: 180 * 86400,
+    })
+    return c.json({ ok: true, ...answer })
   })
   app.post('/api/auth/logout', async (c) => {
     check(c.req.header('origin') === origin)
-    await db.tx(true, (d) => {
-      const a = authenticate(d, c)
-      if (a?.token && !a.agent) d.put('tokens', { ...a.token, revoked: now() })
-    })
+    const a = await whoIs(db.pool, c)
+    if (a?.token && !a.agent) await endSession(db.pool, a.token.id)
     deleteCookie(c, 'atelier', { path: '/' })
     deleteCookie(c, 'atelier_signed', { path: '/' })
     return c.json({ ok: true })
@@ -175,18 +177,20 @@ export function makeApp(db: DB, origin: string, devUsers?: string[], github?: Fe
     if (error || !code) throw new DiscordFailure('authorization', 'missing_code')
     const id = await oauth.identify(code)
     const provider = hash('discord:' + id)
-    await db.tx(true, (d) => {
+    const secret = await db.work(async (sql) => {
+      await alone(sql, 'atelier login ' + provider)
       const user =
-        d.rows('accounts').find((x) => x.provider === provider || x.discord_provider === provider) ??
-        d.put('accounts', {
+        (await accountByDiscord(sql, provider)) ??
+        (await save(sql, 'accounts', {
           name: uid('tas'),
           provider,
           role: 'contributor',
           admitted: false,
-        })
-      issueSession(d, c, user.id, 'discord')
+        }))
+      return session(sql, user.id, 'discord')
     })
-    return c.redirect(`${origin}/#${placeOf(state) ?? 'me'}`)
+    giveSession(c, secret)
+    return c.redirect(encodeURI(`${origin}/#${placeOf(state) ?? 'mine'}`))
   })
   // The old site is closed, for reading and for writing. Whoever still asks is told where things went.
   app.all('/api/v1/*', (c) => c.json(closed(origin, c.res.headers.get('X-Request-ID')!), 410))

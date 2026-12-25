@@ -44,7 +44,6 @@ test('AT28 schema and catalogue can run in separate SQL sessions with the defaul
     const before = await target.tx(false, (d) => d.get('projects', '4A-main').current_id)
     assert.ok(before)
     await migrate(target)
-    target.cache = undefined
     await target.tx(false, (d) => {
       assert.equal(d.get('projects', '4A-main').current_id, before)
       assert.equal(d.data.projects.size, 25)
@@ -110,7 +109,6 @@ test('AT24 AT26 private staging, repeat, partial receipt and empty DB restore', 
   try {
     await migrate(target)
     await target.tx(true, (d) => restore(d, out))
-    target.cache = undefined
     await target.tx(false, (d) => {
       assert.deepEqual(
         ranked(d)

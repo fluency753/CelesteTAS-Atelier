@@ -64,9 +64,17 @@ export const fileUrl = (origin: string, f: { sha: string; name: string }) =>
   `${origin}/api/next/files/${f.sha.slice(0, 12)}/${encodeURIComponent(f.name)}`
 
 /** Every file of ours of one chapter, or of a file of another kind that has changes of its own. */
-export function ourSteps(origin: string, id: string, versions: OurVersion[] = [], { v }: History): OurStep[] {
+export function ourSteps(
+  origin: string,
+  id: string,
+  versions: OurVersion[] = [],
+  { v }: History,
+  /** The public names of those among its finders who have an account. */
+  people: (version: OurVersion) => Record<string, string>,
+): OurStep[] {
   const version = (commit: string) => v.find((x) => x[3] === commit)
-  return versions.map(({ sha, at, early, time, frames, base, by, places }, i) => {
+  return versions.map((own, i) => {
+    const { sha, at, early, time, frames, base, by, places } = own
     const before = versions[i - 1]
     const official = version(base)
     const name = i === versions.length - 1 ? id + '.tas' : `${id}_${sha.slice(0, 12)}.tas`
@@ -74,6 +82,7 @@ export function ourSteps(origin: string, id: string, versions: OurVersion[] = []
       date: at,
       ...(early && { early }),
       by: by.join('、'),
+      people: people(own),
       time,
       frames,
       change: frames - (before?.frames ?? official?.[2] ?? frames),
@@ -202,7 +211,7 @@ export async function head(
     status: e.status,
     how: e.how,
     by: e.by,
-    ...(e.sender && { sender: e.sender }),
+    ...(e.sender && { sender: e.sender, ...(e.person && { person: e.person }) }),
     uploaded: at.upload(e.id),
     ...(e.status === 'lead'
       ? { gap: e.gap, gap_size: e.gap_size, done_by: e.done_by }

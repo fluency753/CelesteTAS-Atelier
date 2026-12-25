@@ -18,6 +18,9 @@
 //   npm run next -- played <id>...           notes down that they ran from start to finish
 //   npm run next -- count <id> <rooms> <frames> <into> <on>   what a file saves in ours, as the simulator had it
 //   npm run next -- failed <id> "<reason>"   takes one that did not off the list, back to who sent it
+//   npm run next -- people                   says whose the names in our own credits are, and who the keepers are
+//   npm run next -- people sign <name> <public name of the account>   (also: unsign, keep, unkeep)
+//   npm run next -- people tables            makes the tables for that in the public database
 //   npm run next -- archive [<backup>]       makes the read-only archive out of the tables of the old site,
 //                                            which are in this database or in that backup
 //   npm run next -- judge                    plays the files that wait on the simulator of this computer, and
@@ -42,6 +45,7 @@ import { MODES, NOT_YET, count, desk, failed, played, turn, useless, waiting } f
 import { history } from './next-history.js'
 import { account, addTables, asOwner, byUrl, fill, keep, online, putBack } from './next-online.js'
 import { judge, kept } from './next-judge.js'
+import { HOW, people } from './next-people.js'
 import {
   describe,
   fileOf,
@@ -278,6 +282,20 @@ try {
       await judge(db, { folder: extraAt, write: flag('write'), hold: flag('hold'), say })
       return []
     })
+  } else if (command === 'people') {
+    if (folder === 'tables') {
+      if (!flag('online')) throw new Refused('只有线上的库要这样加表。这台电脑上的，开站的时候自己会加')
+      if (!flag('write')) say('会在线上的库里加三张空表，别的都不动。确定的话，加上 --write 再跑一遍。')
+      else {
+        await addTables(extraAt, '005-people.sql')
+        say('加好了。')
+      }
+    } else
+      await on(async (db) => {
+        if (!flag('online') || !flag('write') || !folder) return people(db, given, flag('write'))
+        const owner = asOwner(extraAt, '改这几张表要用管理账号，这台电脑上没有')
+        return people(owner, given, true).finally(() => owner.end())
+      })
   } else if (command === 'archive') {
     if (folder && !existsSync(join(folder, 'next'))) throw new Refused('要写明是哪个备份文件夹')
     const old = folder ? await local(55684) : undefined
@@ -298,7 +316,9 @@ try {
     throw new Refused(
       '可用的命令：sync <清单文件夹>，history <官方仓库副本>，account <项目编号> <地区>，backup，' +
         'restore <备份文件夹>，desk [off|paused|open]，waiting <空文件夹>，played <编号>…，count <编号> <房间> <帧数> <并之前> <照哪一份>，failed <编号> "<原因>"，' +
-        'judge，archive [<备份文件夹>]',
+        'judge，' +
+        HOW +
+        '，archive [<备份文件夹>]',
     )
 } catch (e) {
   if (e instanceof Refused) {

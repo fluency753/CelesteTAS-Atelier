@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { chromium, firefox, webkit, type Locator, type Page } from 'playwright'
 import { local } from '../scripts/local.js'
+import { people } from '../scripts/next-people.js'
 import { unzip } from '../scripts/zip.js'
 import type { Archive, ArchivePart } from '../next/api.js'
 import { hash, uid } from '../server/core.js'
@@ -327,6 +328,7 @@ try {
     await go(p, '/#tokens')
     eq(await h1(p), '登录')
     await p.getByRole('link', { name: '注册一个' }).click()
+    await p.getByRole('heading', { name: '注册', exact: true }).waitFor()
     await p.getByLabel('用户名').fill('yq-browser')
     await p.getByLabel('别人看到的名字').fill('Browser')
     await p.getByLabel('密码', { exact: true }).fill('zqpassword-browser')
@@ -396,6 +398,8 @@ try {
     await fits(p, 'a file the simulator let in')
     await go(p, '/#mine')
     await p.getByText('自动审核没通过：死在 r-02，进房后第 7 帧。').waitFor()
+    // What gave way is out of sight until somebody wants to see it.
+    await p.getByText('撤回的和换掉的 1 条').click()
     await p.locator('.stc').filter({ hasText: '收起来了' }).waitFor()
     await fits(p, 'what was sent')
     await go(p, '/#mine-' + old)
@@ -487,7 +491,7 @@ try {
       Math.abs(drawn[0].unit - drawn[1].unit) < 0.05 && drawn.every((d) => d.off < 0.05),
       JSON.stringify(drawn),
     )
-    const row = p.locator('a.row').filter({ hasText: 'r-03' })
+    const row = p.locator('.row').filter({ hasText: 'r-03' })
     eq(await row.locator('.fr').innerText(), '-1f')
     await set("stage='withdrawn',listed=null")
     await env.db.pool.query('update atelier_next.state set rev=rev+1')
@@ -526,7 +530,7 @@ try {
     await join.click()
     await q.getByText('再点一次就并').waitFor()
     await join.click()
-    await q.getByRole('heading', { name: '账号', exact: true }).waitFor()
+    await q.getByRole('heading', { name: '账号设置', exact: true }).waitFor()
     eq(await q.locator('#now').innerText(), 'Browser')
     // Too long ago: it asks for Discord once more.
     const old = new Date(Date.now() - 11 * 60e3).toISOString()
@@ -539,9 +543,10 @@ try {
 
   for (const width of [1280, 390]) {
     const p = await open(await person('boss-' + width, { role: 'admin' }), width)
+    await env.db.pool.query('insert into atelier_desk.keepers values ($1)', ['boss-' + width])
     const id = 'guest-' + width
     await person(id)
-    await go(p, '/#me')
+    await go(p, '/#mine')
     await p.getByRole('link', { name: '管理' }).click()
     await p.getByRole('heading', { name: '管理', exact: true }).waitFor()
     await fits(p, 'the page of administrators')
@@ -565,18 +570,120 @@ try {
     await press('停用', true)
     eq((await now()).suspended, true)
     await press('恢复')
-    await press('设为审核员', true)
+    await press('设为管理员', true)
     eq([(await now()).suspended, (await now()).role], [false, 'admin'])
-    await press('取消审核员', true)
+    await press('取消管理员', true)
     eq((await now()).role, 'contributor')
     await p.locator('.stack').filter({ hasText: '试一下这个按钮' }).waitFor()
     await fits(p, 'the page of administrators with changes')
     await p.context().close()
   }
   console.log('Administrators and accounts: OK')
+
+  await env.db.tx(true, (d) => d.put('accounts', { id: 'p_ada', name: '阿达', role: 'contributor' }))
+  await people(env.db.pool, ['sign', 'Player A', '阿达'], true)
+  for (const width of [1280, 390]) {
+    // From a name in a list to what they did, and from there to one of the things.
+    const p = await open('', width)
+    const numbers = async () => (await p.locator('.sums b').allInnerTexts()).map(Number)
+    await go(p, '/#c-2b')
+    await p.locator('.row .who a').first().click()
+    await p.getByRole('heading', { name: '阿达' }).waitFor()
+    assert.equal(decodeURIComponent(new URL(p.url()).hash), '#u-阿达')
+    eq((await numbers()).slice(1), [3, 2, 1])
+    eq(await p.locator('.sums dt').allInnerTexts(), ['总优化', '收录版采纳', '做成', '线索'])
+    eq(await p.locator('.list.more .row').count(), 3, 'two of 2B and the lead')
+    await fits(p, 'the page about somebody')
+    eq(await p.locator('.ways, .asking').count(), 0)
+    await p.locator('.tabs a').filter({ hasText: '线索' }).click()
+    await p.locator('.tabs a[aria-current]').filter({ hasText: '线索' }).waitFor()
+    await ready(p)
+    eq(await p.locator('.list.more .row').count(), 1)
+    // Beside the name a click opens the thing itself.
+    await p.locator('.row .how').first().click({ force: true })
+    await p.getByText('人再高一点就接得上').first().waitFor()
+    await p.waitForURL(/#3a-r-02-lead$/)
+    await ready(p)
+    await p.locator('main a[href^="#u-"]').first().click()
+    await p.getByRole('heading', { name: '阿达' }).waitFor()
+    await go(p, '/#u-nobody')
+    eq(await h1(p), '没有这个人')
+    await p.context().close()
+
+    // One character is enough for a password. Then the way to become an administrator, and out again.
+    const id = 'newcomer-' + width
+    const q = await open('', width)
+    await go(q, '/#mine')
+    await q.getByRole('button', { name: '登录' }).click()
+    await q.getByRole('link', { name: '注册一个' }).click()
+    await q.getByRole('heading', { name: '注册', exact: true }).waitFor()
+    await q.getByLabel('用户名').fill('yq-' + id)
+    await q.getByLabel('别人看到的名字').fill(id)
+    await q.getByLabel('密码', { exact: true }).fill('1')
+    await q.getByLabel('再输一遍').fill('1')
+    await q.getByRole('button', { name: '注册' }).click()
+    await q.getByRole('button', { name: '存好了' }).click()
+    await q.getByRole('heading', { name: id }).waitFor()
+    eq(await q.locator('#who b').innerText(), id)
+    await fits(q, 'the own page')
+    await q.getByText('申请当管理员').click()
+    await q.getByRole('button', { name: '交上去' }).click()
+    await q.getByRole('alert').filter({ hasText: /./ }).waitFor()
+    await q.getByLabel('为什么想当').fill('想帮忙看线索')
+    await q.getByRole('button', { name: '交上去' }).click()
+    await q.getByText('申请当管理员：在等管理员看。').waitFor()
+
+    const r = await open(await person('helper-' + width, { role: 'admin' }), width)
+    const card = r.locator('.ask').filter({ hasText: id })
+    await go(r, '/#admin')
+    eq(await r.locator('.people').count(), 0, 'the accounts are for the keepers')
+    await card.getByRole('button', { name: '拒绝' }).click()
+    await card.getByRole('alert').filter({ hasText: '先写原因' }).waitFor()
+    await card.getByLabel('要拒绝，先写原因').fill('先交几份看看')
+    await card.getByRole('button', { name: '拒绝' }).click()
+    await r
+      .locator('#did')
+      .filter({ hasText: `${id} 的申请拒绝了` })
+      .waitFor()
+    await go(q, '/#mine')
+    await q.getByText('先交几份看看').waitFor()
+    await q.getByText('申请当管理员', { exact: true }).click()
+    await q.getByLabel('为什么想当').fill('已经交过两份了')
+    await q.getByRole('button', { name: '交上去' }).click()
+    await q.getByText('申请当管理员：在等管理员看。').waitFor()
+    await go(r, '/#admin')
+    await fits(r, 'who asks')
+    const yes = card.getByRole('button', { name: '同意' })
+    await yes.click()
+    await card.getByText('再点一次就同意').waitFor()
+    await r.waitForTimeout(700)
+    await yes.click()
+    await r
+      .locator('#did')
+      .filter({ hasText: `${id} 现在是管理员了` })
+      .waitFor()
+    await go(q, '/#mine')
+    await q.locator('.ways').getByRole('link', { name: '审核' }).waitFor()
+    await r.context().close()
+
+    await go(q, '/#me')
+    await q.getByText('注销账号').click()
+    await fits(q, 'giving the account up')
+    const close = q.locator('form').filter({ hasText: '找不回来' })
+    await close.getByLabel('密码', { exact: true }).fill('1')
+    await close.getByRole('button', { name: '注销' }).click()
+    await q.getByText('再点一次就注销').waitFor()
+    await q.waitForTimeout(700)
+    await close.getByRole('button', { name: '注销' }).click()
+    await q.locator('main[data-page=home]').waitFor()
+    await go(q, '/#mine')
+    eq(await h1(q), '我交的')
+    await q.context().close()
+  }
+  console.log('The page about somebody, asking to be an administrator, and closing an account: OK')
   // The browser itself writes down every answer that is a refusal. Those were asked for here.
   eq(
-    errors.filter((e) => !/Failed to load resource.*40[019]/.test(e)),
+    errors.filter((e) => !/Failed to load resource.*(?:40[0149]|422)/.test(e)),
     [],
   )
 } catch (e) {

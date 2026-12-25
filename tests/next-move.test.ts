@@ -147,7 +147,7 @@ test('the site moves to an empty database at another host', async (t) => {
     await now.query("update atelier_desk.state set mode='paused'")
     await assert.rejects(
       moved(),
-      (e) => e instanceof Refused && /已经有别的东西（atelier\.accounts/.test(e.message),
+      (e) => e instanceof Refused && /已经有别的东西（.*atelier\.accounts/.test(e.message),
     )
     eq((await now.query('select mode from atelier_desk.state')).rows, [{ mode: 'paused' }])
     await now.end()

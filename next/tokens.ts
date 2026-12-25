@@ -23,7 +23,7 @@ export async function tokens(): Promise<Html> {
 <p class="err" id="e-days" role="alert"></p></div>`
   return {
     title: '令牌',
-    head: `<p class="crumb"><a href="#me">‹ 账号</a></p><h1 tabindex="-1">令牌</h1>
+    head: `<p class="crumb"><a href="#mine">‹ 我的主页</a></p><h1 tabindex="-1">令牌</h1>
 <p>让 AI 或者别的程序拿你的名义交东西。它只能交，只看得到、改得了自己交的那些，别的都做不了。</p>`,
     html: `${
       me.suspended

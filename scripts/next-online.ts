@@ -63,6 +63,8 @@ ${beside('../migrations/003-desk.sql').trim()}
 
 ${beside('../migrations/004-archive.sql').trim()}
 
+${beside('../migrations/005-people.sql').trim()}
+
 -- 4. What came of it. old_tables is 16 and can_write_old is 0.
 select count(*) filter (where schemaname='atelier') as old_tables,
   count(*) filter (where schemaname='atelier' and
@@ -211,15 +213,28 @@ export const NEW = {
     maps: '房间图',
     syncs: '同步记录',
   } as Record<string, string>,
-  desk: { state: '总开关', submissions: '交来的东西' } as Record<string, string>,
+  desk: {
+    state: '总开关',
+    submissions: '交来的东西',
+    names: '署名是谁的',
+    keepers: '站长',
+    asks: '当管理员的申请',
+  } as Record<string, string>,
   archive: { files: '旧版归档' } as Record<string, string>,
 }
 type Part = keyof typeof NEW
 const PARTS = Object.keys(NEW) as Part[]
+type Tables = [part: Part, tables: string[]][]
 /** Those a database has. The later ones may be missing. */
-async function partsOf(sql: pg.PoolClient): Promise<Part[]> {
-  const { rows } = await sql.query("select nspname from pg_namespace where nspname like 'atelier_%'")
-  return PARTS.filter((part) => rows.some((r) => r.nspname === 'atelier_' + part))
+async function tablesOf(sql: pg.PoolClient): Promise<Tables> {
+  const { rows } = await sql.query<{ t: string }>(
+    "select schemaname||'.'||tablename as t from pg_tables where schemaname like 'atelier\\_%'",
+  )
+  const has = new Set(rows.map((r) => r.t))
+  return PARTS.map((part): Tables[number] => [
+    part,
+    Object.keys(NEW[part]).filter((t) => has.has(`atelier_${part}.${t}`)),
+  ]).filter(([, tables]) => tables.length)
 }
 const fileOf = (dir: string, part: Part, table: string) => join(dir, part, table + '.jsonl.gz')
 /** Copies every row of a table to a file, the way the database writes it as JSON. */
@@ -241,7 +256,13 @@ export const countOn = (sql: pg.PoolClient) =>
     from pg_get_serial_sequence('atelier_next.syncs','id') c where has_sequence_privilege(c,'update')`)
 /** Makes the tables of one part what they were in that backup. The other part is not touched. */
 export async function putBack(db: pg.Pool, dir: string, part: Part = 'next', isNew = false) {
-  const all = Object.keys(NEW[part]).map((table) => ({ table, rows: saved(dir, part, table) }))
+  // A backup from before these three were made has none of them, and they stay as they are.
+  // If one of the others is missing, the backup was cut off.
+  const later = ['names', 'keepers', 'asks']
+  const has = later.some((table) => existsSync(fileOf(dir, 'desk', table)))
+  const all = Object.keys(NEW[part])
+    .filter((table) => has || !later.includes(table))
+    .map((table) => ({ table, rows: saved(dir, part, table) }))
   const sql = await db.connect()
   try {
     await sql.query('begin')
@@ -294,12 +315,12 @@ export async function fill(db: pg.Pool, dir: string) {
 }
 
 /** The rows a backup has. */
-const kept = (parts: Part[], tokens: boolean): Of[] => [
+const kept = (parts: Tables, tokens: boolean): Of[] => [
   // A file is packed again when it is put back. Its number is the hash of what is in it.
   ...tables
     .filter((t) => tokens || t !== 'tokens')
     .map((t) => ({ table: 'atelier.' + t, ...(t === 'blobs' && { by: 't.d::text' }) })),
-  ...parts.flatMap((part) => Object.keys(NEW[part]).map((t) => ({ table: `atelier_${part}.${t}` }))),
+  ...parts.flatMap(([part, tables]) => tables.map((t) => ({ table: `atelier_${part}.${t}` }))),
 ]
 /** Fills the first of these databases that will take it with the newest backup that is whole. */
 async function newest(folder: string, empty: () => Promise<pg.Pool>) {
@@ -341,12 +362,12 @@ export async function keep(
     })
     const [there, here] = [await db.connect(), await was.db.connect()]
     const took = counter(there)
-    let parts: Part[] = []
+    let parts: Tables = []
     let online: Map<string, Sum>
     try {
       await there.query('begin isolation level repeatable read read only')
       await here.query('begin')
-      parts = await partsOf(there)
+      parts = await tablesOf(there)
       online = await follow(there, here, kept(parts, tokens))
       await here.query('commit')
     } finally {
@@ -358,9 +379,9 @@ export async function keep(
     await new DB(was.db).tx(false, async (d, sql) => {
       backup(d, dir)
       if (tokens) await copy(sql, 'atelier.tokens', join(dir, TOKENS))
-      for (const part of parts) {
+      for (const [part, tables] of parts) {
         mkdirSync(join(dir, part))
-        for (const t of Object.keys(NEW[part])) await copy(sql, `atelier_${part}.${t}`, fileOf(dir, part, t))
+        for (const t of tables) await copy(sql, `atelier_${part}.${t}`, fileOf(dir, part, t))
       }
     })
     say(`备份好了：${dir}`)
@@ -391,11 +412,13 @@ export async function keep(
     for (const t of tables)
       if (tokens || t !== 'tokens') compare('atelier.' + t, join(dir, t + '.jsonl.gz'), NAMES[t] ?? t)
     say('新表：')
-    for (const part of parts)
-      for (const [t, name] of Object.entries(NEW[part]))
-        compare(`atelier_${part}.${t}`, fileOf(dir, part, t), name)
-    for (const part of PARTS.filter((part) => !parts.includes(part)))
-      say(`  线上还没有放这些的表，跳过：${Object.values(NEW[part]).join('、')}。`)
+    for (const [part, tables] of parts)
+      for (const t of tables) compare(`atelier_${part}.${t}`, fileOf(dir, part, t), NEW[part][t])
+    const none = PARTS.flatMap((part) => {
+      const has = parts.find(([p]) => p === part)?.[1] ?? []
+      return Object.entries(NEW[part]).flatMap(([t, name]) => (has.includes(t) ? [] : [name]))
+    })
+    if (none.length) say(`  线上还没有放这些的表，跳过：${none.join('、')}。`)
     if (wrong.length) throw new Refused(`恢复出来的和线上的对不上：${wrong.join('、')}`)
   } finally {
     for (const other of others) await other.end()

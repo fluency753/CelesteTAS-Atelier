@@ -27,6 +27,8 @@ GET ${o}/api/next/chapters/3b.json    one chapter: timings, every official impro
 GET ${o}/api/next/official.json       every official file with its timing: also collectibles, golden, full runs,
                                       and which of the places here are of use in them
 GET ${o}/api/next/updates.json        what was uploaded when, and official updates in that time
+GET ${o}/api/next/people/<name>.json  what somebody brought here: frames, changes, leads. "people" of index.json has
+                                      the names behind the credits, and "person" of an entry who sent it in
 GET ${o}/api/next/archive/index.json  thousands of unfinished local edits of the old site, read only
 
 SEND, only when your owner asked you to
@@ -39,7 +41,7 @@ SEND, only when your owner asked you to
    A file is a whole chapter with one place changed, made from a version of the official file or from the
    fastest one here (then only what is new since counts), with a lower ChapterTime, and with no commands the official file does not have. It is played on a simulator, which
    takes minutes and sometimes hours. If it gets to the end alive in the time it claims, it is on the site.
-   If not, "simulated" says why, and it waits for a reviewer. A lead always does.
+   If not, "simulated" says why, and it waits for an administrator. A lead always does.
 3. A refusal says what is wrong in error.details.say. What you sent is in GET ${o}/api/next/submissions.json,
    one of them in submissions/<id>.json. One that came back can be put right with PUT submissions/<id>, and
    any can be taken back with POST submissions/<id>/withdraw. Both need the "rev" you have seen.
@@ -72,6 +74,8 @@ GET ${o}/api/next/<编号>.json
 GET ${o}/api/next/chapters/3b.json    一章：计时，官方每一次变快，versions 是每一版收录版
 GET ${o}/api/next/official.json       官方每一份稿子的计时，也有收集、金草莓、整局这些种类，和这里的哪几处用得上
 GET ${o}/api/next/updates.json        什么时候传了什么，这段时间官方更新了什么
+GET ${o}/api/next/people/<名字>.json  一个人省了几帧、做成几项、几条线索。署名对应谁在 index.json 的 people 里，
+                                      别人交来的看那一条的 person
 GET ${o}/api/next/archive/index.json  旧版网站的几千份局部改法，都没做成，只读
 
 交，要你的主人让你交才交
@@ -84,7 +88,7 @@ GET ${o}/api/next/archive/index.json  旧版网站的几千份局部改法，都
    文件要是整章的，在某一版官方文件或者这里的收录版上只改一处，ChapterTime 更小，不能有官方文件里没有的指令。
    在收录版上改的，只算你新改的房间、新快的帧。
    交上来会自动用模拟器放一遍，一般几分钟，有时要等几个小时。从头放到尾、没死、计时对得上，就公开；
-   没放通过的，simulated 里写着为什么，等审核员看。线索都是审核员看过才公开。
+   没放通过的，simulated 里写着为什么，等管理员看。线索都是管理员看过才公开。
 3. 不收的时候，error.details.say 写着为什么。交过的在 GET ${o}/api/next/submissions.json，
    一条的全部内容在 submissions/<编号>.json。退回来的改好以后用 PUT 交到 submissions/<编号>，
    要撤回就 POST 到 submissions/<编号>/withdraw，都要带上你看到的 rev。
@@ -247,6 +251,11 @@ export function openapi(origin: string) {
     'One of them: every change of its time, and what a full run is made of.',
   )
   add('get', '/rooms.json', 'The rooms of every chapter, with a fingerprint of their keys.')
+  add(
+    'get',
+    '/people/{name}.json',
+    'What somebody with an account brought here, by public name: frames saved, changes, leads, and their ids.',
+  )
   add('get', '/history/{chapter}.json', 'Every version of the official file of a chapter, as fingerprints.')
   add('get', '/text/{chapter}/{version}.json', 'A chapter file as lines, with the files it reads.')
   add('get', '/files/{sha}/{name}', 'A .tas file.', { type: 'text/plain' })

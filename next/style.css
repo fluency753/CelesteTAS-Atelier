@@ -468,6 +468,37 @@ footer p {
   box-shadow: inset 0 -3px 0 var(--te);
   text-decoration: none;
   color: inherit;
+  position: relative;
+}
+/* A click anywhere in a row opens it, but not on a name: that leads to the person. */
+.row .to {
+  color: inherit;
+  text-decoration: none;
+}
+.row .to::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 6px;
+}
+.row .to:focus-visible {
+  outline: none;
+}
+.row .to:focus-visible::after {
+  outline: 3px solid var(--red);
+  outline-offset: 2px;
+}
+.row .who a {
+  position: relative;
+}
+.by {
+  color: inherit;
+  text-decoration-line: underline;
+  text-decoration-color: color-mix(in srgb, currentcolor 35%, #0000);
+  text-underline-offset: 3px;
+}
+.by:hover {
+  text-decoration-color: currentcolor;
 }
 :is(.row, .ch):hover {
   box-shadow:

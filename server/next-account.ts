@@ -1,39 +1,39 @@
-// The account beyond signing in: tokens for programs that send things in for somebody, and what only an
-// administrator gets to see and to change. The rules for both are those of the old site (domain.ts).
+// The account beyond signing in: tokens for programs that send things in for somebody, giving it up, asking to
+// become an administrator, and what administrators see and change.
 import type { Context, Hono } from 'hono'
-import { ZodError } from 'zod'
-import { LIMITS, type Admin, type NewToken, type Tokens } from '../next/desk.js'
-import { Problem, check } from './core.js'
-import { write } from './domain.js'
-import { bad, reviewer, withDiscord, words, type Desk, type Person } from './next-desk.js'
+import { LIMITS, type Admin, type Ask, type NewToken, type Tokens } from '../next/desk.js'
+import {
+  accountById,
+  endProgram,
+  isKeeper,
+  newProgram,
+  note,
+  save,
+  signOut,
+  type Account,
+  type Agent,
+  type Person,
+  type Token,
+} from './accounts.js'
+import { Problem, check, uid } from './core.js'
+import { isFresh, matches } from './login.js'
+import { bad, reviewer, withDiscord, words, type Desk } from './next-desk.js'
 import { moment } from './next-official.js'
-import type { DB, Row as OldRow, Store } from './store.js'
+import type { DB } from './store.js'
 
 const DAY = 86400
 /** How many tokens somebody may have at a time. */
 const MOST = 10
 const ACTIONS = ['suspend', 'resume', 'admit', 'admin', 'contributor']
-/** What the rules of the old site say with a code only. */
-const SAY: Record<string, string> = {
-  REVISION_CONFLICT: '这个账号刚刚有人改过。刷新以后再看一遍。',
-  CONFIRM_REQUIRED: '设审核员、取消审核员要确认一次。',
-  ACCOUNT_SUSPENDED: '这个账号停用了。先恢复，再设成审核员。',
-}
+/** Everything of one that never was in the list is gone, as if its owner had taken it back. */
+const TAKE_BACK = `update atelier_desk.submissions set stage='withdrawn',rev=rev+1,sha=null,body=null,
+    d=jsonb_build_object('entry',jsonb_build_object('rooms',d->'entry'->'rooms','frames',d->'entry'->'frames')),
+    log=(select jsonb_agg(e-'reason'-'sim'-'unsure' order by n) from jsonb_array_elements(log) with ordinality l(e,n))||$2::jsonb
+  where owner=any($1) and stage in ('waiting','returned')`
 
-export function accountRoutes(app: Hono, db: DB, origin: string, { on, person, writer, form }: Desk) {
+export function accountRoutes(app: Hono, db: DB, { on, person, writer, form, doneBy }: Desk) {
   const rows = async <T>(sql: string, values: unknown[] = []) =>
     (await db.pool.query(sql, values)).rows as T[]
-  /** Runs one of the old rules as this person, and says in words why it does not go through. `field`: what
-   *  was written, which has some rules of its own. */
-  const rule = <T>(a: Person, field: string, work: (d: Store, a: { user: OldRow; token?: OldRow }) => T) =>
-    db
-      .tx(true, (d) => work(d, { user: d.get('accounts', a.user.id), token: a.token }))
-      .catch((e): never => {
-        if (e instanceof ZodError) bad(field, '里面有不能写的字，换个说法。')
-        if (e instanceof Problem && SAY[e.code])
-          throw new Problem(e.code, e.status, { ...e.details, say: SAY[e.code] })
-        throw e
-      })
   const missing = (say: string): never => {
     throw new Problem('NOT_FOUND', 404, { say })
   }
@@ -46,7 +46,7 @@ export function accountRoutes(app: Hono, db: DB, origin: string, { on, person, w
     return a
   }
   const own = (a: Person) =>
-    rows<{ g: OldRow; t: OldRow }>(
+    rows<{ g: Agent; t: Token }>(
       `select g.d as g,t.d as t from atelier.agents g join atelier.tokens t on t.agent=g.id
        where g.owner=$1 and g.d->>'revoked' is null and t.d->>'revoked' is null
        order by g.d->>'time' desc,g.id limit 100`,
@@ -59,7 +59,7 @@ export function accountRoutes(app: Hono, db: DB, origin: string, { on, person, w
         items: (await own(alone(await person(c)))).map(({ g, t }) => ({
           id: g.id,
           name: g.name,
-          prefix: t.prefix,
+          prefix: t.prefix!,
           made: moment(g.time),
           expires: moment(t.expires),
         })),
@@ -78,26 +78,106 @@ export function accountRoutes(app: Hono, db: DB, origin: string, { on, person, w
       const live = (await own(a)).filter(({ t }) => Date.parse(t.expires) > Date.now()).length
       check(live < MOST, 'TOO_MANY', 409, { say: `已经有 ${live} 个令牌了，先撤销不用的。` })
       await db.quota(a.user.id, 'desk-token', 20, DAY)
-      const agent = { name, type: 'ai', scopes: ['candidate:write'], days }
-      const made = await rule(
-        a,
-        'name',
-        (d, me) => write(d, me, 'me/agents', 'POST', agent, new URLSearchParams(), null, origin).body,
-      )
-      const { secret, expires } = made as NewToken
-      return c.json({ id: made.id, secret, expires: moment(expires) } satisfies NewToken, 201)
+      const made = await db.work((sql) => newProgram(sql, a.user.id, name, days))
+      return c.json({ ...made, expires: moment(made.expires) } satisfies NewToken, 201)
     }),
   )
   app.post(
     '/api/next/tokens/:id{[\\w-]{1,80}}/revoke',
     on(async (c) => {
       const a = alone(await writer(c))
-      await rule(a, 'name', (d, me) => {
-        const agent = d.find('agents', id(c))
-        if (agent?.owner !== me.user.id) return missing('没有这个令牌。')
-        const path = 'me/agents/' + agent!.id
-        if (!agent!.revoked)
-          write(d, me, path, 'DELETE', null, new URLSearchParams(), String(agent!.rev), origin)
+      if (!(await endProgram(db.pool, a.user.id, id(c)))) return missing('没有这个令牌。')
+      return c.json({ id: id(c) })
+    }),
+  )
+
+  /* ---------- giving the account up ---------- */
+  app.post(
+    '/api/next/me/close',
+    on(async (c) => {
+      const a = await writer(c)
+      check(!a.agent, 'SCOPE_DENIED', 403, { say: '账号要自己在网页上注销。' })
+      const { password, confirm } = await form(c, 2048)
+      check(confirm === true, 'CONFIRM_REQUIRED', 422, { say: '注销要确认一次。' })
+      const { user } = a
+      check(!(await isKeeper(db.pool, user.id)), 'SCOPE_DENIED', 403, {
+        say: '这个号管着别的账号，不能自己注销。',
+      })
+      if (user.credentials) {
+        if (typeof password !== 'string' || !password) bad('current', '密码没填。')
+        await db.quota(user.id, 'account-close', 12, 600)
+        const right = password.length <= 256 && (await matches(password, user.credentials))
+        check(right, 'BAD_CREDENTIALS', 401, { field: 'current', say: '密码不对。' })
+      } else
+        check(isFresh(a.token) || a.token?.method === 'demo', 'REAUTH_REQUIRED', 401, {
+          say: '先用 Discord 再登录一次，十分钟内回来注销。',
+        })
+      await db.work(async (sql) => {
+        const now = await accountById(sql, user.id, true)
+        const same = now && now.credentials?.verifier === user.credentials?.verifier
+        check(same && !now.retired, 'AUTH_CHANGED', 409, { say: '账号刚刚在别处改过，再试一次。' })
+        const at = moment(new Date().toISOString())
+        await sql.query(TAKE_BACK, [a.ids, JSON.stringify({ at, what: 'withdrawn', by: user.id })])
+        await sql.query('delete from atelier_desk.asks where account=$1', [user.id])
+        await sql.query('delete from atelier_desk.names where account=$1', [user.id])
+        await signOut(sql, [user.id], true)
+        const { rev } = now
+        await save(sql, 'accounts', {
+          ...{ id: user.id, rev, time: now.time, name: uid('gone'), role: 'contributor' },
+          ...{ retired: true, closed: true, suspended: true },
+        })
+        await note(sql, 'close', user.id, user.id)
+        await sql.query('update atelier_next.state set rev=rev+1')
+      })
+      return c.json({ ok: true })
+    }),
+  )
+
+  /* ---------- asking to become an administrator ---------- */
+  app.post(
+    '/api/next/ask',
+    on(async (c) => {
+      const a = await writer(c)
+      check(!a.agent, 'SCOPE_DENIED', 403, { say: '要自己在网页上申请。' })
+      check(a.user.role !== 'admin', 'NOT_NOW', 409, { say: '已经是管理员了。' })
+      const why = words((await form(c, 4096)).why, 'why', '理由', LIMITS.why)
+      await db.quota(a.user.id, 'desk-ask', 3, 7 * DAY)
+      await rows(
+        `insert into atelier_desk.asks(id,account,why) values ($1,$2,$3)
+         on conflict(account) where stage='waiting' do nothing returning id`,
+        [uid('ask'), a.user.id, why],
+      ).then(([made]) => check(made, 'NOT_NOW', 409, { say: '已经有一份在等了，先等管理员看过。' }))
+      return c.json({ ok: true }, 201)
+    }),
+  )
+  app.post(
+    '/api/next/asks/:id{[\\w-]{1,80}}',
+    on(async (c) => {
+      const a = await writer(c)
+      if (!reviewer(a)) return missing('没有这一页。')
+      const { accept, reason } = await form(c, 4096)
+      check(typeof accept === 'boolean', 'INVALID_INPUT', 422, { say: '要写明 accept。' })
+      const answer = accept ? null : words(reason, 'reason', '拒绝的原因', LIMITS.reason)
+      await db.work(async (sql) => {
+        const { rows } = await sql.query<{ account: string; stage: string; why: string }>(
+          'select account,stage,why from atelier_desk.asks where id=$1 for update',
+          [id(c)],
+        )
+        const [ask] = rows
+        if (!ask) return missing('没有这份申请。')
+        check(!a.ids.includes(ask.account), 'SELF_REVIEW', 403, { say: '自己的申请要另一位管理员来看。' })
+        check(ask.stage === 'waiting', 'CHANGED', 409, { say: '另一位管理员已经答过了，刷新再看。' })
+        const user = await accountById(sql, ask.account, true)
+        check(user && !user.retired, 'CHANGED', 409, { say: '这个账号已经没有了。' })
+        check(!accept || !user.suspended, 'ACCOUNT_SUSPENDED', 409, { say: '这个账号停用了，不能同意。' })
+        await sql.query('update atelier_desk.asks set stage=$2,by=$3,answer=$4,decided=now() where id=$1', [
+          id(c),
+          accept ? 'granted' : 'refused',
+          a.user.id,
+          answer,
+        ])
+        if (accept) await save(sql, 'accounts', { ...user, role: 'admin', admitted: true })
+        await note(sql, accept ? 'grant' : 'refuse', user.id, a.user.id, answer ?? ask.why)
       })
       return c.json({ id: id(c) })
     }),
@@ -109,69 +189,136 @@ export function accountRoutes(app: Hono, db: DB, origin: string, { on, person, w
     on(async (c) => {
       const a = await person(c)
       if (!reviewer(a)) return missing('没有这一页。')
-      const accounts = await rows<{ d: OldRow; sent: number }>(
-        `select a.d,(select count(*)::int from atelier_desk.submissions s
-             where s.owner=a.id and s.stage<>'withdrawn') as sent
-         from atelier.accounts a order by a.d->>'time' desc,a.id limit 500`,
-      )
-      const failures = await rows<{ code: string; times: number; last: Date; request_id: string }>(
-        `select code,count(*)::int as times,max(time) as last,
-           (array_agg(request_id order by time desc))[1] as request_id
-         from atelier.errors where time>now()-interval '7 days' group by code order by last desc limit 30`,
-      )
-      const changes = await rows<{ d: OldRow; by: string | null; account: string | null }>(
-        `select e.d,(select d->>'name' from atelier.accounts where id=e.d->>'owner') as by,
-           (select d->>'name' from atelier.accounts where id=e.d->>'target') as account
-         from atelier.events e where e.d->>'action'=any($1) order by (e.d->>'seq')::bigint desc limit 20`,
-        [[...ACTIONS, 'moderator', 'trust', 'untrust', 'merge_login', 'bootstrap_admin']],
-      )
-      const [size] = await rows<{ bytes: number }>(
-        'select pg_database_size(current_database())::float8 as bytes',
+      const keeper = await isKeeper(db.pool, a.user.id)
+      const asks = await rows<
+        Omit<Ask, 'at' | 'since' | 'mine' | 'done' | 'decided'> & {
+          d: Account
+          asked: Date
+          decided: Date | null
+        }
+      >(
+        `select s.id,s.stage,s.why,s.asked,s.answer,s.decided,a.d,a.d->>'name' as name,
+           (select d->>'name' from atelier.accounts where id=s.by) as by
+         from atelier_desk.asks s join atelier.accounts a on a.id=s.account
+         order by s.stage='waiting' desc,coalesce(s.decided,s.asked) desc,s.id limit 50`,
       )
       return c.json({
-        accounts: accounts.map(({ d, sent }) => ({
-          id: d.id,
-          name: d.name,
-          since: moment(d.time),
-          rev: d.rev,
-          reviewer: d.role === 'admin',
-          suspended: !!d.suspended,
-          admitted: !!d.admitted,
-          retired: !!d.retired,
-          discord: withDiscord(d),
-          password: !!d.credentials,
-          sent,
-          mine: a.ids.includes(d.id),
-        })),
-        failures: failures.map((f) => ({ ...f, last: moment(f.last.toISOString()) })),
-        changes: changes.map(({ d, by, account }) => ({
-          at: moment(d.time),
-          action: d.action,
-          by: by ?? d.owner,
-          account: account ?? d.target,
-          reason: d.reason ?? '',
-        })),
-        database: { ...size, budget: +(process.env.DATABASE_BUDGET || 536870912) },
+        asks: await Promise.all(
+          asks.map(async ({ id, stage, why, by, answer, d, name, asked, decided }) => ({
+            ...{ id, stage, why, by: by ?? undefined, answer: answer ?? undefined, name },
+            since: moment(d.time),
+            at: moment(asked.toISOString()),
+            decided: decided ? moment(decided.toISOString()) : undefined,
+            ...(await doneBy(name)),
+            mine: a.ids.includes(d.id),
+          })),
+        ),
+        ...(keeper && { all: await everything(a) }),
       } satisfies Admin)
     }),
   )
+  /** What only the keepers see. */
+  async function everything(a: Person): Promise<NonNullable<Admin['all']>> {
+    const accounts = await rows<{ d: Account; sent: number; keeper: boolean }>(
+      `select a.d,exists(select from atelier_desk.keepers k where k.account=a.id) as keeper,
+         (select count(*)::int from atelier_desk.submissions s
+           where s.owner=a.id and s.stage<>'withdrawn') as sent
+       from atelier.accounts a order by a.d->>'time' desc,a.id limit 500`,
+    )
+    const failures = await rows<{ code: string; times: number; last: Date; request_id: string }>(
+      `select code,count(*)::int as times,max(time) as last,
+         (array_agg(request_id order by time desc))[1] as request_id
+       from atelier.errors where time>now()-interval '7 days' group by code order by last desc limit 30`,
+    )
+    type Event = { time: string; action: string; reason?: string; owner: string; target: string }
+    const changes = await rows<{ d: Event; by: string | null; account: string | null }>(
+      `select e.d,(select d->>'name' from atelier.accounts where id=e.d->>'owner') as by,
+         (select d->>'name' from atelier.accounts where id=e.d->>'target') as account
+       from atelier.events e where e.d->>'action'=any($1) order by (e.d->>'seq')::bigint desc limit 20`,
+      [
+        [
+          ...ACTIONS,
+          'grant',
+          'refuse',
+          'close',
+          'moderator',
+          'trust',
+          'untrust',
+          'merge_login',
+          'bootstrap_admin',
+        ],
+      ],
+    )
+    const [size] = await rows<{ bytes: number }>(
+      'select pg_database_size(current_database())::float8 as bytes',
+    )
+    return {
+      accounts: accounts.map(({ d, sent, keeper }) => ({
+        id: d.id,
+        name: d.name,
+        since: moment(d.time),
+        rev: d.rev,
+        reviewer: d.role === 'admin',
+        keeper,
+        suspended: !!d.suspended,
+        admitted: !!d.admitted,
+        retired: !!d.retired,
+        closed: !!d.closed,
+        discord: withDiscord(d),
+        password: !!d.credentials,
+        sent,
+        mine: a.ids.includes(d.id),
+      })),
+      failures: failures.map((f) => ({ ...f, last: moment(f.last.toISOString()) })),
+      changes: changes.map(({ d, by, account }) => ({
+        at: moment(d.time),
+        action: d.action,
+        by: by ?? d.owner,
+        account: account ?? d.target,
+        reason: d.reason ?? '',
+      })),
+      database: { ...size, budget: +(process.env.DATABASE_BUDGET || 536870912) },
+    }
+  }
   app.post(
     '/api/next/admin/:id{[\\w-]{1,80}}',
     on(async (c) => {
       const a = await writer(c)
       if (!reviewer(a)) return missing('没有这一页。')
+      check(await isKeeper(db.pool, a.user.id), 'SCOPE_DENIED', 403, {
+        say: '改别人的账号，只有站长能做。',
+      })
       const { action, reason, rev, confirm } = await form(c, 8192)
       check(ACTIONS.includes(action) && Number.isInteger(rev), 'INVALID_INPUT', 422, {
         say: '要写明 action 和 rev。',
       })
       const why = words(reason, 'reason', '原因', LIMITS.reason)
       const target = id(c)
-      check(!a.ids.includes(target), 'SELF_REVIEW', 403, { say: '自己的账号要另一位审核员来改。' })
-      await rule(a, 'reason', (d, me) => {
-        const account = d.find('accounts', target)
-        if (!account || account.retired) return missing('没有这个账号，或者已经并掉了。')
-        const decision = { target, action, reason: why, confirm: confirm === true }
-        write(d, me, 'moderation', 'POST', decision, new URLSearchParams(), String(rev), origin)
+      check(!a.ids.includes(target), 'SELF_REVIEW', 403, { say: '自己的账号不能自己改。' })
+      check(!(await isKeeper(db.pool, target)), 'SCOPE_DENIED', 403, { say: '站长的账号谁都动不了。' })
+      await db.work(async (sql) => {
+        const was = await accountById(sql, target, true)
+        if (!was || was.retired) return missing('没有这个账号，或者已经并掉、注销了。')
+        check(was.rev === rev, 'CHANGED', 412, { say: '这个账号刚刚有人改过。刷新以后再看一遍。' })
+        const role = action === 'admin' || action === 'contributor'
+        check(
+          !role || (action !== 'admin' && was.role !== 'admin') || confirm === true,
+          'CONFIRM_REQUIRED',
+          422,
+          {
+            say: '设管理员、取消管理员要确认一次。',
+          },
+        )
+        check(action !== 'admin' || !was.suspended, 'ACCOUNT_SUSPENDED', 409, {
+          say: '这个账号停用了。先恢复，再设成管理员。',
+        })
+        await save(sql, 'accounts', {
+          ...was,
+          ...((action === 'suspend' || action === 'resume') && { suspended: action === 'suspend' }),
+          ...((action === 'admit' || action === 'admin') && { admitted: true }),
+          ...(role && { role: action }),
+        })
+        await note(sql, action, target, a.user.id, why, { previous_role: was.role })
       })
       return c.json({ id: target })
     }),

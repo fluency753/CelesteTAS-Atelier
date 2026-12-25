@@ -211,7 +211,7 @@ function remember(rows: Rows, have: Stored, entries: Plan['entries']) {
       {
         ...{ sha, time, frames, at: '', base: base.commit },
         by: found.length ? [...new Set(found)] : [by],
-        places: places.map(({ by: _, ...e }) => e),
+        places: places.map(({ by, ...e }) => (new Set(found).size > 1 ? { ...e, by } : e)),
       },
     ]
   }

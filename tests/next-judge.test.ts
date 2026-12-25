@@ -359,7 +359,7 @@ test('files that wait', async (t) => {
     [less]: ['failed', '文件里写的是快 2 帧，放出来快 1 帧'],
     [more]: ['failed', '文件里写的是快 1 帧，放出来快 2 帧'],
     [hungry]: ['unsure', told({ is: 'unsure', why: catches ? 'memory' : 'play' })],
-    [trick]: ['unsure', '保存并退出的次数比官方版多，社区不收这样省的帧，要审核员看'],
+    [trick]: ['unsure', '保存并退出的次数比官方版多，社区不收这样省的帧，要管理员看'],
     [uncut]: ['unsure', '官方版的这一章，模拟器自己也放不到底，没法比'],
   }
   await t.test('without --write it only says what would happen', async () => {

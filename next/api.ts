@@ -35,6 +35,9 @@ export type Head = {
   by: string[]
   /** The account that sent it in, when it came from a visitor and not from the list of our own. */
   sender?: string
+  /** The public name of that account today, for people/<name>.json. Who stands behind `by` in the others is in
+   *  `people` of index.json. */
+  person?: string
   /** When it was put on this site. For a lead: when something else was last said about it. */
   uploaded: Time
   /** true: works without any other change. null: never tried on its own. Missing for a lead. */
@@ -179,6 +182,9 @@ export type Index = {
   entries: Head[]
   /** The same for what was found in files of other kinds and is in no chapter: `chapter` is an id of official.json. */
   other_kinds: Head[]
+  /** Who stands behind the credits of the entries nobody sent in: what is written before " with ", and the public
+   *  name of that person, for people/<name>.json. */
+  people: Record<string, string>
 }
 /** One of our files of a chapter: every one there ever was has a line, also when the time stayed the same. */
 export type OurStep = Timing & {
@@ -186,6 +192,8 @@ export type OurStep = Timing & {
   date: Time
   early?: true
   by: string
+  /** Which of these names are somebody with an account, and the public name of that one. */
+  people?: Record<string, string>
   /** Against the one before. The first one: against the official version it was made on. */
   change: number
   /** What it plays another way than the one before. `was`: the frames this saved there. The same number: only its keys
@@ -198,6 +206,7 @@ export type OurStep = Timing & {
     frames: number
     was?: number
     label?: true
+    by?: string[]
   }[]
   /** The official update that it was moved onto. */
   onto?: { commit: string; date: Time; by: string; url: string }
@@ -312,6 +321,24 @@ export type Batch = {
   /** Our chapter files with another time. `was` is the fastest there was before: ours or the official one. For
    *  one that a visitor sent in: what it did to our file, once it is in there. */
   files: { chapter: string; was: Timing; now: Timing }[]
+}
+/** GET people/<name>.json: what somebody brought here. Only for those with something in the list. */
+export type PersonPage = {
+  name: string
+  /** What every find of theirs saved in ours when it was put in, all together. Nothing is taken off when somebody
+   *  does better, or the official version does it too. */
+  saved: number
+  /** How many of the frames that ours is faster by today are theirs. */
+  adopted: number
+  /** Changes that passed in the real game, also those the official version has by now. */
+  done: number
+  /** Changes that still have to. */
+  waiting: number
+  /** Leads that nobody has made come true yet, and those that somebody has. */
+  leads: number
+  leads_done: number
+  /** Ids of index.json, the newest first. */
+  entries: string[]
 }
 /** What one commit to the official repository did to its files. */
 export type OfficialBatch = {

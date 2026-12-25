@@ -168,7 +168,6 @@ try {
   await db.tx(true, load)
   assert.equal(payload.length, 10000)
   await record('repeat')
-  db.cache = undefined
   // Lift only per-source quotas in this isolated process; all data routes and transactions are real.
   db.quota = async () => 1
   const app = makeApp(db, 'http://localhost:5178', [], undefined, oldRoutes)

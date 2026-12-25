@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { inspect } from 'node:util'
-import type { ChapterPage, HistoryPage, Index, Page, TextPage, Updates } from '../next/api.js'
+import type { ChapterPage, HistoryPage, Index, Page, PersonPage, TextPage, Updates } from '../next/api.js'
 import { clock, fingerprints, flat, frames, rooms, split } from '../next/core.js'
 import {
   LIMITS,
@@ -19,6 +19,7 @@ import {
   type SentPage,
 } from '../next/desk.js'
 import { build, type Extra } from '../scripts/next-build.js'
+import { people } from '../scripts/next-people.js'
 import type { Chapter } from '../server/next-data.js'
 import { load, missing, plan, write } from '../scripts/next-sync.js'
 import { seed, users } from '../scripts/fixtures.js'
@@ -299,7 +300,9 @@ const PRIVATE = (id = '2b-r-03-x1y2', rev = 1): [method: string, path: string, b
 ]
 
 /* ---------- the database ---------- */
-const TABLES = readFileSync(new URL('../migrations/003-desk.sql', import.meta.url), 'utf8')
+const TABLES = ['003-desk.sql', '005-people.sql']
+  .map((file) => readFileSync(new URL('../migrations/' + file, import.meta.url), 'utf8'))
+  .join('\n')
 const row = async (id: string) =>
   (await db.query('select * from atelier_desk.submissions where id=$1', [id])).rows[0]
 const count = async () =>
@@ -1350,7 +1353,7 @@ test('two at once: one of them counts', async () => {
     const site = i % 2 ? other : app
     // The sender changed it after the reviewer had read it.
     const read = await give(Kai, lead())
-    await ok(again(Kai, read, lead({ how: `审核员还没看过的第 ${i} 句` })))
+    await ok(again(Kai, read, lead({ how: `管理员还没看过的第 ${i} 句` })))
     eq((await decide(Admin, read, true)).status, 409)
     eq((await decide(Admin, read, false, '看的是改之前的。')).status, 409)
     eq((await row(read.id)).stage, 'waiting')
@@ -1375,11 +1378,11 @@ test('two at once: one of them counts', async () => {
     assert.ok([yes, back].includes(200) && [yes, back].every((x) => [200, 404, 409].includes(x)))
     eq(await settled(gone.id), back === 200 ? 'withdrawn' : 'listed')
     const edited = await give(Kai, lead())
-    const change = again(Kai, edited, lead({ how: `zqunread 审核员没看过的第 ${i} 句` }), site)
+    const change = again(Kai, edited, lead({ how: `zqunread 管理员没看过的第 ${i} 句` }), site)
     const [let_in, put] = await answers(decide(Admin, edited, true), change)
     eq([let_in, put].toSorted(), [200, 409])
     eq(await shows(edited.id), let_in === 200)
-    eq(found(await look(app, NOBODY, []), ['zqunread', '审核员还没看过']), [])
+    eq(found(await look(app, NOBODY, []), ['zqunread', '管理员还没看过']), [])
 
     // The same keys from two people, let in by two reviewers at the same moment.
     const one = await give(Kai, file(faster('3C')))
@@ -1922,15 +1925,15 @@ test('signing in from a page leads back to it, and from anywhere else to the acc
   // These are pages for somebody who is not signed in.
   for (const to of ['login', 'login-cancelled', 'register', 'recover', 'LOGIN'])
     assert.match(await arrive(await leave('/api/next/login?to=' + to)), HOME, to)
-  eq(await arrive(await leave('/api/auth/login')), SITE + '/#me')
+  eq(await arrive(await leave('/api/auth/login')), SITE + '/#mine')
   // One that was begun and left does not decide where the next one ends.
   const { jar } = await leave('/api/next/login?to=submit')
-  eq(await arrive(await leave('/api/auth/login', jar)), SITE + '/#me')
+  eq(await arrive(await leave('/api/auth/login', jar)), SITE + '/#mine')
   const old = await leave('/api/auth/login')
   eq(await arrive(await leave('/api/next/login?to=submit', old.jar)), SITE + '/#submit')
   const done = await leave('/api/next/login?to=submit')
   await arrive(done)
-  eq(await arrive(await leave('/api/auth/login', done.jar)), SITE + '/#me')
+  eq(await arrive(await leave('/api/auth/login', done.jar)), SITE + '/#mine')
   // In two tabs the one that was opened last works, whichever comes back first.
   for (const first of [0, 1]) {
     const shared = new Jar()
@@ -1947,7 +1950,7 @@ test('signing in from a page leads back to it, and from anywhere else to the acc
   eq(await ok<Me>(ask(NOBODY, 'me.json')), { signed_in: false, discord: true })
   await turn('off')
   eq((await leave('/api/next/login?to=submit')).res.status, 404)
-  eq(await arrive(await leave('/api/auth/login')), SITE + '/#me')
+  eq(await arrive(await leave('/api/auth/login')), SITE + '/#mine')
 })
 
 test('signing in from no page in particular ends at the start', async (t) => {
@@ -2151,6 +2154,78 @@ test('what an account sent belongs to the one it was merged into', async (t) => 
   const [mine, others] = [await me(admin), await me(Admin)]
   eq([mine.signed_in && mine.waiting, others.signed_in && others.waiting], [1, 2])
   await ok(decide(Admin, three, true))
+})
+
+test('the page about somebody', async () => {
+  await clean()
+  const page = (name: string) => get<PersonPage>(`people/${encodeURIComponent(name)}.json`)
+  const none = async (name: string) =>
+    eq((await app.request(`/api/next/people/${encodeURIComponent(name)}.json`)).status, 404, name)
+  const empty = { saved: 0, adopted: 0, done: 0, waiting: 0, leads: 0, leads_done: 0 }
+  const tell = (...what: string[]) => people(db, what, true)
+  const who = await person({ name: '阿达' })
+  for (const name of ['阿达', 'Kai', 'nobody', 'Player A']) await none(name)
+  eq((await index()).people, {})
+
+  // The name in our own list, and the account.
+  await assert.rejects(tell('sign', 'Player A', '没有'), /没有叫“没有”的账号/)
+  await assert.rejects(tell('sign', 'Player A with Model X', '阿达'), /只写 with 前面的名字/)
+  await assert.rejects(tell('sign', 'KАI', '阿达'), /和另一个账号“Kai”一样/)
+  await assert.rejects(tell('what'), /要写成：people/)
+  const before = await people(db, ['sign', 'Player A', '阿达'], false)
+  assert.ok(
+    before.includes('署名：还没填') && before.some((s) => /Player A（3 条）/.test(s)),
+    before.join('\n'),
+  )
+  await none('阿达')
+  const said = await tell('sign', 'Player A', '阿达')
+  assert.ok(said.includes('署名：Player A 是账号 阿达'))
+  assert.ok(!said.join().includes(who.id) && !before.join().includes(who.id), 'no account number')
+  const theirs = await page('阿达')
+  const ids = theirs.entries
+  eq(
+    { ...theirs, entries: ids.length },
+    { ...empty, name: '阿达', saved: 3, adopted: 3, done: 2, leads: 1, entries: 3 },
+  )
+  const all = await index()
+  eq(all.people, { 'Player A': '阿达' })
+  eq(ids.toSorted(), all.entries.map((e) => e.id).toSorted())
+
+  // Nobody else can take that name now.
+  await tell('sign', 'Lola', '阿达')
+  for (const name of ['Lola', 'lola', 'IoIa', 'Lоlа']) await no(send(Kai, 'me', { name }), 409)
+  await tell('unsign', 'Lola')
+
+  // A visitor may write any name there. It is theirs all the same.
+  const own = await listed(Kai, file(faster('3B'), { by: 'Player A with Model X' }))
+  const idea = await listed(Kai, lead())
+  const waits = await give(Kai, lead())
+  eq(await page('kAI'), { ...empty, name: 'Kai', waiting: 1, leads: 1, entries: (await page('Kai')).entries })
+  eq((await page('Kai')).entries.toSorted(), [own.id, idea.id].sort())
+  eq((await page('阿达')).entries.length, 3)
+  eq((await index()).entries.find((e) => e.id === own.id)?.person, 'Kai')
+  assert.ok(!JSON.stringify([await index(), await page('Kai')]).includes(waits.id))
+  await withdraw(Kai, await now(own.id))
+  eq((await page('Kai')).entries, [idea.id])
+
+  // Another name leads to the same page, and the one before to nobody.
+  await ok(send(who, 'me', { name: '新的阿达' }))
+  await none('阿达')
+  eq((await page('新的阿达')).saved, 3)
+  eq((await index()).people, { 'Player A': '新的阿达' })
+  // With the switch off there are no accounts to speak of.
+  await turn('off')
+  await none('新的阿达')
+  eq((await index()).people, {})
+  await turn('open')
+  await tell('unsign', 'player a')
+  await none('新的阿达')
+
+  // Those nobody can change from a page. The account has to be an administrator already.
+  await assert.rejects(tell('keep', 'Kai'), /还不是管理员/)
+  assert.ok((await tell('keep', 'Admin')).includes('站长：Admin'))
+  eq(((await me(Admin)) as { keeper?: boolean }).keeper, true)
+  assert.ok((await tell('unkeep', 'Admin')).some((s) => /^站长：还没有/.test(s)))
 })
 
 test('nothing secret is written to the log', async (t) => {

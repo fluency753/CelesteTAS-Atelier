@@ -77,10 +77,11 @@ test('AT28 production function: clean catalogue, trusted origin, rewrites, demo 
       const token = d.find('tokens', hash(cookie.split('=')[1]))
       return token && d.get('accounts', token.owner)
     })
-    assert.ok(user)
+    // The row of a session that is over goes with the next one that begins.
+    if (!user) assert.equal(said.signed_in, false)
     for (const secret of ['provider', 'credentials']) assert.ok(!JSON.stringify(said).includes(secret))
-    if (said.signed_in) assert.equal(said.reviewer, user.role === 'admin')
-    return { ...said, user }
+    if (said.signed_in) assert.equal(said.reviewer, user!.role === 'admin')
+    return { ...said, user: user! }
   }
 
   await t.test('First and subsequent sign-ins require explicit, audited database role grants', async (t) => {
@@ -162,10 +163,17 @@ test('AT28 production function: clean catalogue, trusted origin, rewrites, demo 
     }
     assert.equal((await change(member, other, 'admin')).status, 404)
     assert.equal((await change(owner, initial, 'contributor')).status, 403)
+    // The first administrator is not a keeper by that alone: a command says who is.
+    assert.equal((await change(owner, other, 'admin')).status, 403)
+    const keep = (id: string) =>
+      db.pool.query('with gone as (delete from atelier_desk.keepers) insert into atelier_desk.keepers values ($1)', [id]) // prettier-ignore
+    await keep(initial.id)
     assert.equal((await change(owner, other, 'admin', false)).status, 422)
     assert.equal((await change(owner, other, 'admin')).status, 200)
     assert.equal((await me(member)).role, 'admin')
     assert.equal((await change(owner, other, 'contributor')).status, 412)
+    assert.equal((await change(member, initial, 'contributor')).status, 403)
+    await keep(other.id)
     assert.equal((await change(member, initial, 'contributor')).status, 200)
     assert.equal((await site.request('/api/next/admin.json', { headers: { cookie: owner } })).status, 404)
     assert.equal((await site.request('/api/next/admin.json', { headers: { cookie: member } })).status, 200)
@@ -301,7 +309,7 @@ test('AT28 production function: clean catalogue, trusted origin, rewrites, demo 
       const signup = { mode: 'register', username: '云端测试A', password: 'synthetic-password-01' }
       assert.equal((await post(signup, '', 'https://elsewhere.example')).status, 403)
       assert.equal((await post({ ...signup, role: 'admin' })).status, 422)
-      assert.equal((await post({ ...signup, password: 'short' })).status, 422)
+      assert.equal((await post({ ...signup, password: '' })).status, 422)
       const both = await Promise.all([post(signup), post({ ...signup, username: '云端测试a' })])
       assert.deepEqual(both.map((x) => x.status).sort(), [200, 409])
       const registered = both.find((x) => x.ok)!
