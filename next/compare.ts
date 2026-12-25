@@ -16,6 +16,7 @@ import { entity } from './entities.js'
 import { copy, fromText, list, match, pad, type Book, type Match } from './keys.js'
 import { ahead, moments } from './lead.js'
 import { LAG, PANEL, last, unpack, type Route } from './route.js'
+import { recent } from './parts.js'
 import { here } from './time.js'
 
 /** A room to compare. A file that was just dropped in brings its own lines and has no route. */
@@ -100,6 +101,11 @@ function called(ways: Compared['versions'], base?: string) {
     if (v.id === 'base') {
       const short = `官方版 ${here(base!)[0]}`
       return { ...v, name: short + '（底稿）', short }
+    }
+    if (v.id === 'prev') {
+      const [day, time] = v.date!.length > 10 ? here(v.date!) : [v.date!]
+      const when = recent(day) + (time ? ' ' + time.slice(0, 5) : '')
+      return { ...v, name: `上一版 ${when}`, short: '上一版' }
     }
     if (v.id[0] !== 'y') return { ...v, short: v.id === 'official' ? '官方版' : v.name }
     const [day, time] = here(v.date!)

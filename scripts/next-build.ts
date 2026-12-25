@@ -27,12 +27,13 @@ import {
   moment,
   readsOf,
   roomsAt,
+  roomsNow,
   textKey,
   versionOf,
   type Official,
   type Text,
 } from '../server/next-official.js'
-import type { Base, Chapter, Entry, Other, Ours, TrackInfo } from '../server/next-data.js'
+import type { Base, Chapter, Entry, Older, Other, Ours, TrackInfo } from '../server/next-data.js'
 import {
   apply,
   diff,
@@ -122,6 +123,14 @@ const names = (label: string, known: Set<string>) =>
   [...new Set(label.match(ROOM)?.filter((w) => known.has(w)))].sort()
 /** `r-01 前一处` is the first of two changes in r-01, `r-01 开头` is one at its beginning. */
 const partOf = (label: string) => /\s(\S*处|开头|末尾)$/.exec(label)?.[1]
+/** A route in the lists of the folder. */
+type Listed = { 章: string; sha256: string; 总计时: number; 计时种类: Kind; 路线: string }
+/** One of a file with a single change in it, and the rooms where ours has another one. */
+type Single = Listed & { 单处: string; 不一样的房间: string[] }
+/** One of a file that was ours: where it lies, the official commit it was made on, and from when to when it was
+ *  the one, by the clock of the computer that makes the list. */
+type Past = Listed & { 文件: string; 改自: string; 上线: string; 换下?: string }
+const DAY = /^\d{4}-\d\d-\d\d(?:[ T]\d\d:\d\d(?::\d\d)?)?$/
 const gzip = (o: unknown) => gzipSync(JSON.stringify(o), { level: 9 })
 
 type Spot = Pick<Entry, 'rooms' | 'part' | 'frames' | 'after'>
@@ -630,50 +639,28 @@ export async function build(
     }
   }
   const tracks: Rows['tracks'] = []
-  const index = JSON.parse(read('routes/index.json').toString()) as {
-    章: string
-    版本: string
-    提交?: string
-    sha256: string
-    总计时: number
-    计时种类: Kind
-    路线: string
-  }[]
-  for (const [i, t] of index.entries()) {
+  type From = { lines: string[]; reads: Reads; path: string; commit?: string }
+  /** `only`: the rooms to keep of it. */
+  const draw = (t: Listed, { lines, reads, path, commit }: From, only?: string[]) => {
     const sha = t.sha256.slice(0, 12)
-    const o = official[t.章]
     const plan = plans.get(t.章)!
     const raw = read('routes/' + t.路线)
-    const made = `${cutter(raw)}-${hash(raw).slice(0, 12)}-${plan.made}`
-    let lines: string[]
-    let reads: Reads
-    let path = t.章 + '.tas'
-    let commit: string | undefined
-    if (t.提交) {
-      const n = o.history.v.findIndex((v) => v[3].startsWith(t.提交!))
-      must(n >= 0, `${t.章}：官方历史里没有提交 ${t.提交}`)
-      // The commit the list names is the last one that touched the file; a file it reads may be newer.
-      const at = o.history.v.findLastIndex((v) => v[6].startsWith(sha))
-      const f = await openFiles(t.章, at < 0 ? n : at)
-      ;({ lines, reads, name: path } = f)
-      commit = o.history.v[at < 0 ? n : at][3]
-    } else {
-      const ours = chapters.find((c) => c.id === t.章)!.ours.find((v) => v.sha === t.sha256)
-      must(ours, `路线 ${t.路线} 对应的文件不是现在的收录版`)
-      const n = versionAt(t.章, ours.base.commit)
-      ;({ reads, name: path } = await openFiles(t.章, n))
-      lines = split(files.get(t.sha256)!.body.toString())
-    }
+    const some = only ? '-' + hash(only.join()).slice(0, 6) : ''
+    const made = `${cutter(raw)}-${hash(raw).slice(0, 12)}-${plan.made}${some}`
     must(hash(unsplit(lines)) === t.sha256, `${t.路线}：和它对应的 .tas 对不上`)
     must(times(lines)[t.计时种类]?.frames === t.总计时, `${t.路线}：计时和 .tas 对不上`)
     if (before.tracks.get(sha) === made) {
       tracks.push({ sha, chapter: t.章, d: { made } as TrackInfo, pieces: null })
-      continue
+      return
     }
     const track = JSON.parse(raw.toString()) as Track
     const timed = track.t.split('1').length - 1 + track.没放的
     must(timed === t.总计时, `${t.路线}：逐帧加起来 ${timed} 帧，应该是 ${t.总计时} 帧`)
-    const { visits, labels, without } = cut(track, flat(lines, reads, path), plan.rooms)
+    const all = cut(track, flat(lines, reads, path), plan.rooms)
+    const labels = Object.entries(all.labels).filter(([id]) => !only || only.includes(id))
+    const lost = only?.filter((id) => !(id in all.labels)) ?? []
+    if (lost.length) notes.push(`${t.路线}：里面没有 ${lost.join('、')}，页面上只比按键`)
+    const visits = only ? [...new Set(labels.map(([, n]) => n))] : all.visits.map((_, n) => n)
     tracks.push({
       sha,
       chapter: t.章,
@@ -682,20 +669,111 @@ export async function build(
         source: commit ? 'official' : 'atelier',
         commit,
         frames: t.总计时,
-        labels,
-        rooms: visits.map((v) => v.name),
-        without,
+        labels: Object.fromEntries(labels.map(([id, n]) => [id, visits.indexOf(n)])),
+        rooms: visits.map((n) => all.visits[n].name),
+        without: only ? [] : all.without,
       },
-      pieces: visits.map((v) => gzip(v.body)),
+      pieces: visits.map((n) => gzip(all.visits[n].body)),
     })
+  }
+  const index = JSON.parse(read('routes/index.json').toString()) as (Listed & { 提交?: string })[]
+  for (const [i, t] of index.entries()) {
+    const o = official[t.章]
+    if (t.提交) {
+      const n = o.history.v.findIndex((v) => v[3].startsWith(t.提交!))
+      must(n >= 0, `${t.章}：官方历史里没有提交 ${t.提交}`)
+      // The commit the list names is the last one that touched the file; a file it reads may be newer.
+      const at = o.history.v.findLastIndex((v) => v[6].startsWith(t.sha256.slice(0, 12)))
+      const { name: path, ...text } = await openFiles(t.章, at < 0 ? n : at)
+      draw(t, { ...text, path, commit: o.history.v[at < 0 ? n : at][3] })
+    } else {
+      const ours = chapters.find((c) => c.id === t.章)!.ours.find((v) => v.sha === t.sha256)
+      must(ours, `路线 ${t.路线} 对应的文件不是现在的收录版`)
+      const { reads, name: path } = await openFiles(t.章, versionAt(t.章, ours.base.commit))
+      draw(t, { lines: split(files.get(t.sha256)!.body.toString()), reads, path })
+    }
     say(`路线 ${i + 1}/${index.length}`)
   }
+  // What the next two lists bring is good to have. Something wrong in them does not hold up new frames.
+  const late = async <T>(what: string, work: () => T | Promise<T>) => {
+    try {
+      return await work()
+    } catch (e) {
+      notes.push(`${what}：${(e as Error).message}`)
+    }
+  }
+  const listed = async <T extends Listed>(name: string): Promise<T[]> =>
+    existsSync(join(folder, name))
+      ? ((await late(`${name} 读不了，先当没有`, () => JSON.parse(read(name).toString()) as T[])) ?? [])
+      : []
+  /** The rooms to draw of files that are not the ones of today. A file can be on both lists. */
+  const some = new Map<string, { t: Listed; from: From; only: Set<string> }>()
+  const want = (t: Listed, from: From, only: string[]) => {
+    if (tracks.some((x) => x.sha === t.sha256.slice(0, 12))) return
+    const has = some.get(t.sha256) ?? { t, from, only: new Set() }
+    only.forEach((id) => has.only.add(id))
+    some.set(t.sha256, has)
+  }
+  const sent = [...(before.sent?.values() ?? [])]
+  // The file of one change, for rooms in which ours has more than that one, or another one.
+  for (const t of await listed<Single>('routes/index_单处.json'))
+    await late('没放上去的路线', async () => {
+      const e = [...entries, ...sent].find((e) => e.download?.sha === t.sha256)
+      must(e, `${t.路线}：没有哪一处的文件是它`)
+      const body = files.get(t.sha256)?.body ?? read('single/' + t.单处)
+      const { reads, name: path } = await openFiles(t.章, versionAt(t.章, e.base.commit))
+      want(t, { lines: split(body.toString()), reads, path }, t.不一样的房间)
+    })
+  // Ours as it was before. Each room that is another one than the official today is taken from the last file
+  // that played it neither like that nor the way ours does now.
+  const since = (t: Past) => `${t.上线.padEnd(19, ' ')} ${t.换下 ?? '~'}`
+  const past = await listed<Past>('routes/index_上一版.json')
+  for (const t of past.sort((a, b) => (since(a) < since(b) ? 1 : -1)))
+    await late('没放上去的上一版', async () => {
+      const chapter = chapters.find((c) => c.id === t.章)
+      const [ours] = chapter?.ours ?? []
+      if (!chapter || !ours) return
+      must(DAY.test(t.上线), `${t.文件}：上线要写成 2030-01-04 16:34 这样，只知道哪天就写到天`)
+      const body = read(t.文件.replaceAll('\\', '/'))
+      must(hash(body) === t.sha256, `${t.文件}：SHA-256 对不上`)
+      const lines = split(body.toString())
+      const timing = times(lines)[t.计时种类]
+      must(timing, `${t.文件}：没有${t.计时种类}`)
+      const o = official[t.章]
+      const n = versionAt(t.章, t.改自, t.文件)
+      const { reads, name: path } = await openFiles(t.章, n)
+      const [now, today] = [ours.rooms, roomsNow(o.now)].map((r) => new Map(r))
+      const older = chapter.older ?? []
+      const taken = new Set(older.flatMap((f) => f.rooms.map(([id]) => id)))
+      const changed = (id: string) => now.has(id) && now.get(id) !== today.get(id) && !taken.has(id)
+      const own = fingerprints(rooms(flat(lines, reads, path))).filter(
+        ([id, h]) => changed(id) && h !== now.get(id) && h !== today.get(id),
+      )
+      if (!own.length) return
+      const [day, time] = t.上线.split(/[ T]/)
+      const file: Older = {
+        ...timing,
+        ...keep(t.章, t.文件.replace(/^.*[\\/]/, ''), body),
+        timing: t.计时种类,
+        reads: readsOf(lines),
+        base: { commit: o.history.v[n][3] },
+        at: time ? moment(`${day}T${time.padEnd(8, ':00')}`) : day,
+        rooms: own,
+      }
+      chapter.older = [...older, file]
+      want(
+        t,
+        { lines, reads, path },
+        own.map(([id]) => id),
+      )
+    })
+  for (const { t, from, only } of some.values())
+    await late('没放上去的路线', () => draw(t, from, [...only].sort()))
   for (const c of chapters)
     if (c.ours.length && !tracks.some((t) => t.sha === c.ours[0].sha.slice(0, 12)))
       notes.push(`${c.id}：收录版的路线还没导出，页面上先只比按键`)
   const { uploader } = extra
   must(uploader, 'extra.json 里没有写 uploader，也就是谁上传的')
-  const sent = [...(before.sent?.values() ?? [])]
   const others = await (
     extra.whole ? wholeRuns(extra.whole, [...entries, ...sent]) : Promise.resolve([])
   ).catch((e) => {

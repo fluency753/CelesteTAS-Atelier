@@ -67,7 +67,8 @@ export type Way = {
   /** Where the room is in the file the page talks about, when that is not the file above. */
   lines?: [file: string, first: number, length: number]
   commit?: string
-  /** When somebody first played the room this way in the official repository. */
+  /** When somebody first played the room this way in the official repository. For the last one of ours before
+   *  this one, `prev`, when that came here: only the day where nobody knows more. */
   date?: Time
   by?: string
   /** Address of its route in this room, when there is one. */

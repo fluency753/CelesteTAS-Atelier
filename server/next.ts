@@ -58,7 +58,8 @@ const ABOUT =
   'fastest 是目前最快的一份，from 是 official 时，date 和 by 是计时上一次变了的时间和人，' +
   '是 atelier 时，date 是传到这里的时间；' +
   'game_check 是实机验证结果：pass 从头跑到尾、计时对得上，fail 跑过没对上，unknown 还没跑或者判不了。' +
-  '每条 json 的 compare 里，每个版本的原文在 text/<章>/<text>.json，这间房的逐帧路线在 routes/<route>.json。' +
+  '每条 json 的 compare 里，每个版本的原文在 text/<章>/<text>.json，这间房的逐帧路线在 routes/<route>.json；' +
+  'id 是 prev 的是这一间的上一版：以前的收录版里，和现在的收录版、现在的官方版都不一样的最近一份，date 是它传到这里的时间。' +
   '每一批传了什么在 updates.json，里面的 official 是官方版那边同一段时间的更新，' +
   '官方仓库里各种类的稿子（无冲、收集、金草莓、整局）在 official.json，' +
   '旧版网站的归档在 archive/index.json。时间都是 UTC。'
@@ -389,7 +390,8 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
          where chapter=$1 and left(d->'download'->>'sha',12)=$2 limit 1`,
         [id, version],
       )
-      const whole = chapters.get(id)!.ours.find((v) => v.sha.startsWith(version))
+      const { ours: files, older = [] } = chapters.get(id)!
+      const whole = [...files, ...older].find((v) => v.sha.startsWith(version))
       const commit = whole?.base.commit ?? entry?.commit ?? theirs?.commit
       check(commit, 'NOT_FOUND', 404)
       reads = (await officialText(github, await history(id), commit)).reads
@@ -451,11 +453,12 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
     const at = uploaded ? { ...s.at, upload: () => uploaded } : s.at
     const top = await head(origin, e, o.now, async () => o, tracks.length > 0, at)
     // Our file has all of ours, and of what visitors sent in only what was put into it.
-    const [ours] = s.chapters.get(e.chapter)!.ours
+    const { ours: files, older } = s.chapters.get(e.chapter)!
+    const [ours] = files
     const inside = (x: Brief) => !x.sender || !!ours?.sent?.includes(x.id)
     const near = (x: Brief) => x.id !== e.id && x.chapter === e.chapter && x.status !== 'lead'
     const others = e.status === 'lead' ? [] : s.entries.filter((x) => near(x) && (e.sender || inside(x)))
-    return page(origin, top, e, o, ours, tracks, new Map(maps.map((m) => [m.room, m.sha])), others)
+    return page(origin, top, e, o, ours, tracks, new Map(maps.map((m) => [m.room, m.sha])), others, older)
   }
   app.get('/api/next/:id{[0-9][a-z0-9-]*\\.json}', async (c) => {
     const id = c.req.param('id').slice(0, -5)

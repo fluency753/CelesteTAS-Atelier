@@ -34,7 +34,7 @@ export const rev = () => '?rev=' + INDEX.rev
 const timed = (at: string, text: string) =>
   `<time datetime="${at}" title="${local(at).join(' ')}，UTC ${at.slice(0, 19).replace('T', ' ')}">${text}</time>`
 /** Without the year while it is this one. */
-const recent = (day: string) => (day.startsWith(new Date().getFullYear() + '-') ? day.slice(5) : day)
+export const recent = (day: string) => (day.startsWith(new Date().getFullYear() + '-') ? day.slice(5) : day)
 export const day = (at: string) => timed(at, recent(local(at)[0]))
 export const date = (at: string) => timed(at, local(at)[0])
 export const stamp = (at: string) =>

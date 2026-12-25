@@ -95,9 +95,20 @@ export type Ours = Timing & {
   game: boolean
   failed?: boolean
 }
+/** A file of ours that another one took the place of. */
+export type Older = Timing &
+  Pick<Ours, 'name' | 'sha' | 'timing' | 'reads'> & {
+    base: Pick<Base, 'commit'>
+    /** When it came to the site, in UTC. Only the day where nobody knows more. */
+    at: string
+    /** The rooms in which it is what ours was before it played them the way it does now. */
+    rooms: Fingerprint[]
+  }
 export type Chapter = {
   id: string
   ours: Ours[]
+  /** The latest first. No two of them have the same room. */
+  older?: Older[]
   /** The official version we played in the real game, and how that went. */
   tested: { sig: string; failed?: boolean; note?: string }
   /** Commands its official files use. */

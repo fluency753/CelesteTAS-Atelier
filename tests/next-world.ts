@@ -219,6 +219,16 @@ const map = (name: string) => ({
   ],
 })
 
+/** Puts the route of a file where the exports lie, and says what a list of them says about it. */
+export function drawn(dir: string, chapter: string, text: string, reads: Reads, more: object) {
+  const kind = /FileTime/.test(text) ? '文件计时' : '章节计时'
+  const track = route(chapter, text, reads, kind)
+  const at = `tracks/${chapter}_${track.sha256.slice(0, 12)}.json`
+  writeFileSync(join(dir, 'routes', at), JSON.stringify(track))
+  const { 章, sha256, 总计时, 计时种类 } = track
+  return { 章, sha256, 总计时, 计时种类, 路线: at, ...more }
+}
+
 /** What the folder says about one chapter of ours. */
 export type Mine = {
   chapter: string
@@ -240,14 +250,8 @@ export async function folder(dir: string, repo: Repo, mine: Mine[], words: strin
   for (const d of ['rooms', 'tracks']) mkdirSync(join(dir, 'routes', d), { recursive: true })
   const put = (name: string, text: string) => writeFileSync(join(dir, name), text)
   const index: object[] = []
-  const add = (chapter: string, text: string, reads: Reads, more: object) => {
-    const kind = /FileTime/.test(text) ? '文件计时' : '章节计时'
-    const track = route(chapter, text, reads, kind)
-    const at = `tracks/${chapter}_${track.sha256.slice(0, 12)}.json`
-    put('routes/' + at, JSON.stringify(track))
-    const { 章, sha256, 总计时, 计时种类 } = track
-    index.push({ 章, sha256, 总计时, 计时种类, 路线: at, ...more })
-  }
+  const add = (...of: [chapter: string, text: string, reads: Reads, more: object]) =>
+    index.push(drawn(dir, ...of))
   const clockOf = (text: string) => {
     const m = /(FileTime|ChapterTime): ([\d:.]+)\((\d+)\)/.exec(text)
     return m && { 种类: m[1] === 'FileTime' ? '文件计时' : '章节计时', 时间: m[2], 帧: +m[3] }

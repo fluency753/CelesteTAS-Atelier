@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type {
@@ -28,7 +28,7 @@ import { hash } from '../server/core.js'
 import { makeApp } from '../server/http.js'
 import { CHAPTERS, checkOfficial, type Now } from '../server/next-official.js'
 import { pool } from '../server/store.js'
-import { EXTRA, ROOMS, at, change, folder, timed, world, type Mine } from './next-world.js'
+import { EXTRA, ROOMS, at, change, drawn, folder, timed, world, type Mine } from './next-world.js'
 
 const eq: (a: unknown, b: unknown, why?: string) => void = assert.deepEqual
 const A = 'Player A with Model X'
@@ -1009,6 +1009,123 @@ test('the new site: sync, pages and the official repository', async (t) => {
     eq((await get<Page>('2b-r-02.json')).changes![0].new, stored)
     eq((await sync({ leads: [] }, true)).n, 0)
   })
+  await t.test('ours as it was before, room by room', async () => {
+    const list = join(dir, 'routes/index_上一版.json')
+    mkdirSync(join(dir, '以前'), { recursive: true })
+    const made = older.head.slice(0, 7)
+    const was = (name: string, text: string, 上线: string, 换下: string, 改自 = made) => {
+      writeFileSync(join(dir, '以前', name), text)
+      return drawn(
+        dir,
+        name.slice(0, 2),
+        text,
+        {},
+        { 版本: '以前的收录版', 文件: '以前\\' + name, 改自, 上线, 换下 },
+      )
+    }
+    const put = (...rows: object[]) => writeFileSync(list, JSON.stringify(rows))
+    const other = (line: string): [string, string[]] => [line, ['1,L', ...shorter(line, 2)]]
+    // The last one has r-02 as it is now, in other lines. The two before it have a way of their own there.
+    const tidy: [string, string[]] = [b, ['1,D', ...shorter(b, 3)]]
+    const third = was('2B_3.tas', change(two, [inA, tidy, inC], 4), '2030-01-04 16:34', '2030-01-04 18:00')
+    const second = was(
+      '2B_2.tas',
+      change(two, [other(a), other(b), inC], 3),
+      '2030-01-04',
+      '2030-01-04 16:34',
+    )
+    // They come in the order in which they were put on, even if one was still seen for a while after that.
+    const first = was('2B_1.tas', change(two, [other(b)], 1), '2030-01-03 09:00', '2030-01-04 20:00')
+    // Nobody can look at a room that is the same as the official one now.
+    const [plainRoom] = split(mine[1].text).slice(1)
+    const five = change(mine[1].text, [other(plainRoom.trim())], 1)
+    const useless = was('5A_1.tas', five, '2030-01-04 16:34', '2030-01-04 18:00')
+    const same = await get<Page>('2b-r-03.json')
+    const { batches } = await get<Updates>('updates.json')
+
+    put(first, third, useless, second)
+    const next = await sync({ leads: [] }, true)
+    eq(
+      next.rows.notes.filter((x) => /没放上去|读不了/.test(x)),
+      [],
+    )
+    eq([next.p.tracks.add.length, next.p.files.add.length, next.p.entries.change], [2, 2, []])
+    assert.match(next.lines.join('\n'), /~ 2B：.*改了各间的上一版\n/)
+    await next.go()
+    eq((await sync({ leads: [] }, true)).n, 0)
+    eq((await get<Updates>('updates.json')).batches, batches, 'no news')
+
+    const prev = async (id: string) => {
+      const [{ versions }] = (await get<Page>(id + '.json')).compare
+      return { ids: versions.map((v) => v.id).slice(0, 4), way: versions.find((v) => v.id === 'prev') }
+    }
+    const [one, two2] = [await prev('2b-r-01'), await prev('2b-r-02')]
+    eq([one.ids, two2.ids], Array(2).fill(['official', 'base', 'new', 'prev']))
+    eq([one.way!.name, one.way!.source, one.way!.date], ['上一版', 'atelier', '2030-01-04T21:34:00Z'])
+    eq(two2.way!.date, '2030-01-04', 'nobody knows the hour')
+    eq(
+      [one.way, two2.way].map((v) => v!.text),
+      [third, second].map((x) => x.sha256.slice(0, 12)),
+    )
+    for (const [{ way }, room, keys] of [
+      [one, 'r-01', inA[1]],
+      [two2, 'r-02', other(b)[1]],
+    ] as const) {
+      const text = await get<TextPage>(`text/2b/${way!.text}.json`)
+      const lines = flat(text.lines, text.reads, text.path)
+      const from = lines.findIndex(([l]) => l === '#lvl_' + room) + 1
+      eq(
+        lines.slice(from, from + keys.length).map(([l]) => l.trim()),
+        keys,
+      )
+      eq((await get<Piece>(`routes/${way!.route}.json`)).timer > 0, true)
+      // Of each file only the rooms are kept that somebody can look at.
+      const { d } = (await db.query('select d from atelier_next.tracks where sha=$1', [way!.text])).rows[0]
+      eq([Object.keys(d.labels), d.rooms], [[room], [room]])
+    }
+    eq(await get<Page>('2b-r-03.json'), same, 'always played like this')
+
+    // The one before was the official version of that day: that one is on the list under its own name.
+    const plain = was('2B_4.tas', change(two, [inA, inC], 2), '2030-01-04 18:00', '2030-01-04 19:00')
+    put(first, third, second, plain)
+    await (await sync({ leads: [] }, true)).go()
+    eq((await prev('2b-r-02')).way, undefined)
+    eq((await prev('2b-r-01')).way!.date, '2030-01-04T23:00:00Z')
+
+    // What is wrong with one of them is told, and holds up nothing. No list, or none that can be read: none.
+    const notes: string[] = []
+    const told = async (...rows: object[]) => {
+      put(...rows)
+      const { rows: found } = await sync({ leads: [] }, true)
+      notes.push(...found.notes.filter((x) => /没放上去|读不了/.test(x)))
+      return found.chapters.find((c) => c.id === '2B')!.older?.length ?? 0
+    }
+    eq(await told({ ...third, 上线: '昨天' }, second), 1)
+    eq(await told({ ...third, sha256: 'f'.repeat(64) }, second), 1)
+    eq(await told({ ...third, 改自: 'abcdef0' }, second), 1)
+    eq(await told({ ...third, 总计时: 1 }), 1, 'its keys can still be compared')
+    writeFileSync(list, '[{')
+    const { rows } = await sync({ leads: [] }, true)
+    notes.push(...rows.notes.filter((x) => /没放上去|读不了/.test(x)))
+    eq(rows.chapters.find((c) => c.id === '2B')!.older, undefined)
+    for (const [i, what] of [
+      /^没放上去的上一版：以前\\2B_3\.tas：上线要写成/,
+      /^没放上去的上一版：以前\\2B_3\.tas：SHA-256 对不上/,
+      /^没放上去的上一版：.*abcdef0/,
+      /^没放上去的路线：.*计时和 \.tas 对不上/,
+      /^routes\/index_上一版\.json 读不了，先当没有：/,
+    ].entries())
+      assert.match(notes[i], what)
+    eq(notes.length, 5)
+
+    rmSync(list)
+    const last = await sync({ leads: [] }, true)
+    eq([last.p.tracks.gone.length > 0, last.p.files.gone.length > 0], [true, true])
+    await last.go()
+    eq((await prev('2b-r-01')).way, undefined)
+    eq((await call(`text/2b/${one.way!.text}.json`)).status, 404)
+    eq((await sync({ leads: [] }, true)).n, 0)
+  })
   await t.test('a label put where it belongs is no news either, but the page has it', async () => {
     const four = repo.at(repo.head, '4B.tas')!
     const [p, x, y] = [split(four)[3].trim(), firstLine('4B', 1), firstLine('4B', 2)]
@@ -1084,6 +1201,24 @@ test('the new site: sync, pages and the official repository', async (t) => {
     assert.ok(official.state === 'already_has_it')
     eq([official.same_inputs, official.same_find, official.by], [false, true, 'Flo'])
     eq((await sync({ leads: [], kept }, true)).n, 0)
+
+    // Ours has the room in another way, so the route of our file does not show this one. A route of its own does.
+    const mark = async () => {
+      const { versions } = (await get<Page>('3b-r-01.json')).compare[0]
+      return versions.map((v) => [v.id, !!v.route])
+    }
+    eq((await mark()).slice(0, 3), [['official', false], ['base', false], ['new', false]]) // prettier-ignore
+    const list = join(dir, 'routes/index_单处.json')
+    const text = readFileSync(file, 'utf8')
+    const single = drawn(dir, '3B', text, {}, { 单处: '3B_r-01_1f.tas', 不一样的房间: ['r-01'] })
+    writeFileSync(list, JSON.stringify([single, { ...single, sha256: 'f'.repeat(64) }]))
+    const more = await sync({ leads: [], kept }, true)
+    eq([more.n, more.p.tracks.add], [1, [single.sha256.slice(0, 12)]])
+    assert.match(more.rows.notes.join('\n'), /没放上去的路线：tracks\/3B_\w+\.json：没有哪一处的文件是它/)
+    await more.go()
+    eq((await mark()).slice(0, 3), [['official', false], ['base', false], ['new', true]]) // prettier-ignore
+    rmSync(list)
+    await (await sync({ leads: [], kept }, true)).go()
   })
   await t.test('a sync reads a long row once, and again only when it has changed', async () => {
     const kept = mkdtempSync(join(tmpdir(), 'atelier-seen-'))

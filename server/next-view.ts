@@ -23,7 +23,7 @@ import {
   type Step,
 } from './next-official.js'
 import { hash } from './core.js'
-import type { Brief, Chapter, Detail, Ours, TrackInfo } from './next-data.js'
+import type { Brief, Chapter, Detail, Older, Ours, TrackInfo } from './next-data.js'
 
 export const GITHUB = 'https://github.com/' + REPOSITORY
 /** Today's official version, with the last change of its timing. */
@@ -202,6 +202,7 @@ export function page(
   maps: Map<string, string>,
   /** Other changes of the chapter. */
   others: Brief[],
+  older: Older[] = [],
 ): Page {
   const { now } = o
   const place = new Map(now.rooms.map(([room, hash, ...at]) => [room, { hash, at }]))
@@ -215,7 +216,7 @@ export function page(
   }
   const official = tracks.find((t) => t.sha === now.text.split('-')[0])
   const compare = e.before.map(([room]): RoomWays => {
-    const versions = ways(room, e, o, ours, tracks)
+    const versions = ways(room, e, o, ours, tracks, older)
     const [sha, , n] = versions.find((v) => v.route)?.route?.split(/[-/]/) ?? []
     const name = sha && tracks.find((t) => t.sha === sha)!.rooms[+n]
     return {
@@ -270,6 +271,7 @@ export function ways(
   o: Official,
   ours: Ours | undefined,
   tracks: Track[],
+  older: Older[] = [],
 ): Way[] {
   const { h, v } = o.history
   const routeOf = (text: string) => {
@@ -327,12 +329,13 @@ export function ways(
     } else if (kept) add('new', '收录版', ours!.sha.slice(0, 12), mine)
     else its()
   }
-  const older = [...seen.values()]
+  const own = out.length
+  const earlier = [...seen.values()]
     .filter((way) => way.hash !== today?.[1] && way.hash !== before)
     .sort((a, b) => b.first - a.first)
   const days = new Map<string, number>()
   let plain = 0
-  for (const way of older) {
+  for (const way of earlier) {
     // All that can be drawn, and the last few of the rest.
     if (!routeOf(v[way.shown][6]) && ++plain > 6) continue
     // Addresses hold this, so it is the day as it is written in the history, whoever looks at it.
@@ -340,6 +343,14 @@ export function ways(
     const nth = (days.get(day) ?? 0) + 1
     days.set(day, nth)
     official(`y${day}${nth > 1 ? `n${nth}` : ''}`, '旧版', way)
+  }
+  // Ours as it was in this room before, behind ours, unless that way is on the list under another name.
+  const was = older.find((f) => f.rooms.some(([id]) => id === room))
+  const last = new Map(was?.rooms).get(room)
+  if (was && last && e.status !== 'lead' && !out.some((way) => way.hash === last)) {
+    const text = was.sha.slice(0, 12)
+    const way: Way = { id: 'prev', name: '上一版', source: 'atelier', text, hash: last, date: was.at }
+    out.splice(own, 0, { ...way, route: routeOf(text) })
   }
   return out
 }
