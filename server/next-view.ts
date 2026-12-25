@@ -142,7 +142,7 @@ export async function standing(e: Brief, now: Now, history: () => Promise<Offici
     state: ({ has: 'already_has_it', part: 'partly_has_it', moved: 'base_changed' } as const)[m.kind],
     ...(m.rooms && { rooms: m.rooms }),
     same_inputs: !!m.same,
-    same_find: !!m.told,
+    same_find: !!m.told && m.kind === 'has',
     commit: m.update?.commit,
     date: m.update?.date,
     by: m.update?.who,
@@ -288,19 +288,22 @@ function caughtUp({ caught, base }: Brief & Detail, o: Official): Page['caught_u
   const u = all.findLast((u) => u.commit === commit)
   return { was_frames: frames, rooms, commit, date: u?.date, by: u?.who, frames: u ? -u.d : null }
 }
-/** What came of a visitor's change in our file. Those from before this was written down have no `into`. */
+/** Whether our file has a change. All of ours are in it but those that gave way to the official version. */
 function merged(e: Brief & Detail, ours: Ours | undefined, older: Older[]): Page['merged'] {
+  if (!e.sender) return { state: ours && !e.taken ? 'now' : 'before', ours: ours?.frames }
+  // Those from before it was written down have no `into`.
   const was = e.into?.frames ?? e.on?.frames
-  if (!e.sender || was === undefined) return undefined
-  const frames = was - e.frames
   const has = (rooms?: Fingerprint[]) => {
     const keys = new Map(rooms)
     return e.after!.every(([room, h]) => keys.get(room) === h)
   }
-  const still = !!ours && (!!ours.sent?.includes(e.id) || has(ours.rooms))
-  const got = still || older.some((f) => f.frames < was && has(f.keys ?? f.rooms))
-  const state = !got ? 'not_yet' : ours?.frames === frames ? 'now' : 'before'
-  return { state, frames, was, ours: ours?.frames, still }
+  const now = !!ours && (!!ours.sent?.includes(e.id) || has(ours.rooms))
+  const once = older.some((f) => (was === undefined || f.frames < was) && has(f.keys ?? f.rooms))
+  return {
+    state: now ? 'now' : once ? 'before' : 'not_yet',
+    ours: ours?.frames,
+    ...(was !== undefined && { frames: was - e.frames, was }),
+  }
 }
 /** Every way one room was ever played: the official version today, ours, and older official ones. */
 export function ways(

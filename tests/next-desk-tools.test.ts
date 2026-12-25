@@ -542,7 +542,7 @@ test('what visitors sent in: the commands, their account and the backup', async 
     eq(is, { ...stored, d: { ...stored.d, entry: { ...entry, frames: 2, into } }, rev: stored.rev + 1, log })
     eq(await rev(), before + 1)
     const { answer: told } = await ask<Page>('Kai', id + '.json')
-    eq(told.merged, { state: 'not_yet', frames: total - 5, was: total - 3, ours: total - 3, still: false })
+    eq(told.merged, { state: 'not_yet', frames: total - 5, was: total - 3, ours: total - 3 })
 
     // It ran, and is ours from then on, with the entry of ours in the same room beside it.
     const now: Mine = {
@@ -571,7 +571,7 @@ test('what visitors sent in: the commands, their account and the backup', async 
     // The file it was made on is not ours any more, and it is still there to be compared with.
     const { answer: page } = await ask<Page>('Kai', id + '.json')
     eq([page.made_on!.frames, page.compare[0].against], [total - 3, 'on'])
-    eq(page.merged, { state: 'now', frames: total - 4, was: total - 3, ours: total - 4, still: true })
+    eq(page.merged, { state: 'now', frames: total - 4, was: total - 3, ours: total - 4 })
     await refused(tell({ frames: 1, into: hash(text) }), /帧）里已经有他这一处，并进去以前的是更早的一份$/)
     // Ours in that room is what they went on from. It is still told as it was found, with what came of it.
     const { answer: mineToo } = await ask<Page>('Kai', '3c-r-01.json')

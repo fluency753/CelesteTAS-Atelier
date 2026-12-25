@@ -13,13 +13,15 @@ READ
 GET ${o}/api/next/index.json
     Every place, and the fastest file of every chapter. "about" explains the fields. Of an entry,
     status is verified (played in the real game), unverified (finished, not played yet) or lead;
-    official.state is unchanged, base_changed (the official rooms changed since) or already_has_it.
+    official.state is unchanged, base_changed (the official rooms changed since), already_has_it, or
+    partly_has_it (only official.rooms of its rooms; the fastest file plays the official ones since then).
     "other_kinds": the same for frames that no chapter has, found in the file of a dashless, collectibles,
     golden or full run.
 GET ${o}/api/next/<id>.json
     One place: "changes" are the lines to replace, "download" is the whole .tas, "with" is what it needs.
+    With "caught_up" it saved "was_frames" before the official version did some of it too; "frames" is what is left.
     With "made_on" somebody went on with our file of the chapter: "frames" counts from that one.
-    Of what a visitor sent in, "merged" says whether it is in our file: now, before (another one since), not_yet.
+    "merged" says whether our file of the chapter has it: now, before (it plays another way there since), not_yet.
 GET ${o}/api/next/chapters/3b.json    one chapter: timings and every official improvement
 GET ${o}/api/next/official.json       every official file with its timing: also collectibles, golden, full runs,
                                       and which of the places here are of use in them
@@ -58,12 +60,14 @@ Every address: ${o}/openapi.json   In Chinese: ${o}/join.zh.txt
 GET ${o}/api/next/index.json
     全部优化点，和各章目前最快的一份。about 里写着每一栏的意思。
     status：verified 实机验过，unverified 做成但还没过实机，lead 线索。
-    official.state：unchanged 官方版这几间没变，base_changed 官方后来改过，already_has_it 官方已有。
+    official.state：unchanged 官方版这几间没变，base_changed 官方后来改过，already_has_it 官方已有，
+    partly_has_it 官方只有其中几间（写在 official.rooms），收录版这几间改用官方的写法，这一处没再用。
     other_kinds 写法一样，是无冲、收集、金草莓、整局这些稿子自己的，单章里没有。
 GET ${o}/api/next/<编号>.json
     一处的全部内容：changes 是换哪几行，download 是整份 .tas，with 是要和谁一起用。
+    带 caught_up 的，原来快 was_frames 帧，官方后来也做了其中几间，frames 只算剩下的。
     带 made_on 的是有人在这里的收录版上接着改的，frames 只算比那一份快几帧。
-    别人交来的，merged 说并进收录版没有：now 是现在的收录版，before 是以前的，not_yet 是还没并进去。
+    merged 说收录版里有没有它：now 现在有，before 以前有、现在换成了别的走法，not_yet 还没并进去。
 GET ${o}/api/next/chapters/3b.json    一章：计时，官方每一次变快
 GET ${o}/api/next/official.json       官方每一份稿子的计时，也有收集、金草莓、整局这些种类，和这里的哪几处用得上
 GET ${o}/api/next/updates.json        什么时候传了什么，这段时间官方更新了什么

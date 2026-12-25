@@ -96,9 +96,10 @@ export type RoomWays = {
 export type Page = Head & {
   /** Nobody has counted yet what it saves in our file: rooms and frames are what the site makes of it. */
   pending?: boolean
-  /** Of what a visitor sent in: whether it is in our file. `now`: ours is what came of it. `before`: ours is another
-   *  one since, and `still`: this is in there. `frames`: with it, and `was`: before it. */
-  merged?: { state: 'now' | 'before' | 'not_yet'; frames: number; was: number; ours?: number; still: boolean }
+  /** Whether our file of the chapter has it. `before`: it had it once, and plays another way there by now. `ours`: the
+   *  frames of our file today. Of what a visitor sent in also those of the file that came of it, and `was`: the one
+   *  before that. */
+  merged?: { state: 'now' | 'before' | 'not_yet'; ours?: number; frames?: number; was?: number }
   /** It saved more before the official version did some of it too, by the update of `commit`, in `rooms`. */
   caught_up?: {
     was_frames: number

@@ -455,7 +455,7 @@ try {
     eq(await h1(p), '2B r-03-1f')
     assert.match(
       await words(p.locator('main')),
-      /在收录版（402帧）上改的，整份401帧，比官方版快4帧。还没过实机。/,
+      /还没并进收录版。单独套在收录版（402帧）上就行，整章快1帧。还没过实机，帧数照交的人的计时。/,
     )
     eq((await sides()).slice(0, 2), ['甲，收录版', '乙，这处的改法'])
     await p.locator('#pa').selectOption('official')

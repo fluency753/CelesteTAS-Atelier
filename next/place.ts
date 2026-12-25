@@ -81,6 +81,12 @@ function alertOf(e: Place) {
   }</p>`
 }
 const fileOf = (e: Place) => baseline(e.chapter)!.path.replace(/^.*\//, '')
+/** Said first of every change, whoever found it and whatever it was made on. */
+const IN_OURS = {
+  now: '已经并进收录版。',
+  before: '以前并进过收录版，这里现在换成了别的走法。',
+  not_yet: '还没并进收录版。',
+}
 /** What to do with a change: copy the keys, or download a file with it put in. */
 function use(e: Place, own: boolean) {
   const changes = e.changes!
@@ -97,27 +103,33 @@ function use(e: Place, own: boolean) {
     if (e.official.state === 'partly_has_it')
       return '<b>不能直接套，有一部分官方已有。</b>想看这种走法，可以在旧版上换。'
     if (!fits) return '<b>不能直接套，底稿变了。</b>可以先在旧版上看。'
-    const m = e.merged
-    const faster = (frames: number) => `${frames} 帧，比官方版快 ${e.base.frames - frames} 帧`
     if (e.pending) return '<b>还没算并进收录版快几帧。</b>算完就公开。'
-    if (m?.state === 'now')
-      return `<b>现在的收录版</b>，${faster(m.frames)}。这一处并进来以前是 ${m.was} 帧。`
-    if (m?.state === 'before')
-      return `<b>以前的收录版</b>，${faster(m.frames)}。这一处并进来以前是 ${m.was} 帧。现在的收录版是 ${m.ours} 帧，${m.still ? '这一处还在里面' : '这里换成别的走法了'}。`
-    if (m) {
-      const ran =
-        e.status === 'verified' ? '' : file.replayed ? '模拟器里从头放到尾过，还没过实机。' : '还没过实机。'
-      return `<b>还没并进收录版。</b>${on ? `在收录版（${on.frames} 帧）上改的，` : ''}整份 ${faster(file.frames)}。${ran}`
-    }
-    if (e.sender && file.replayed === 'simulator')
-      return `<b>模拟器里从头放到尾过，还没过实机。</b>套上以后整章快 ${e.frames} 帧。`
-    if (e.sender && !file.replayed)
-      return `<b>还没过实机。</b>照交的人的计时，套上以后整章快 ${e.frames} 帧。`
-    if (e.alone)
-      return `<b>能单独用</b>，${e.alone_note ? esc(e.alone_note) : `套上以后整章快 ${e.frames} 帧`}。`
+    const ran =
+      e.status === 'verified'
+        ? ''
+        : file.replayed
+          ? '模拟器里从头放到尾过，还没过实机。'
+          : '还没过实机，帧数照交的人的计时。'
+    return `<b>${IN_OURS[state]}</b>${how()}${ran}`
+  }
+  const state = e.merged?.state ?? 'not_yet'
+  /** How to take it: on which file, and what the whole chapter saves with it. */
+  const how = () => {
+    const together = (list: string[]) => list.map(link).join('、')
     if (e.alone === false)
-      return `<b>不能单独用。</b>要和 ${others.map(link).join('、')} 一起套，整章快 ${total} 帧。`
-    return `<b>没单独试过。</b>${e.checked_with!.length ? `实机验的是和 ${e.checked_with!.map(link).join('、')} 一起。` : ''}`
+      return `不能单独套，要和 ${together(others)} 一起套在官方版上，整章快 ${total} 帧。`
+    if (!e.alone)
+      return `没单独试过。${e.checked_with!.length ? `实机验的是和 ${together(e.checked_with!)} 一起。` : ''}`
+    const n = e.rooms.length
+    const base = on ? `${state === 'not_yet' ? '' : '并进来以前的'}收录版（${on.frames} 帧）` : '官方版'
+    const saved = (on ?? e.base).frames - file.frames
+    const own =
+      e.alone_note && !/^.+间要一起套，整章快 \d+ 帧$/.test(e.alone_note) ? esc(e.alone_note) + '。' : ''
+    return (
+      `${n > 1 ? `${'零一两三四五六七八九'[n] ?? n}间要一起套在${base}上` : `单独套在${base}上就行`}，整章快 ${saved} 帧。` +
+      (saved === e.frames ? '' : `并进收录版快 ${e.frames} 帧。`) +
+      own
+    )
   }
   const at = (c: Change) =>
     `${several('room') ? esc(c.room) + '，' : ''}${several('file') ? esc(c.file) + ' ' : ''}${span(c)}`

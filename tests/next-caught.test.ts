@@ -124,6 +124,7 @@ test('the official version catches up, and nobody has to write anything down', a
       const page = await get<Page>(id + '.json')
       assert(page.official.state === 'already_has_it')
       eq([page.official.same_find, page.official.commit, page.frames], [true, sha, 1])
+      eq(page.merged!.state, 'before')
       eq(hash(await download(page)), was[id].download!.sha)
     }
     eq((await get<Index>('index.json')).chapters['4C'].faster_by, 0)
@@ -167,6 +168,7 @@ test('the official version catches up, and nobody has to write anything down', a
     assert.match(lines.join('\n'), /~ 6c-r-02-r-03：.*官方追上了一部分/)
     const page = await get<Page>('6c-r-02-r-03.json')
     eq([page.rooms, page.frames, page.how, page.official.state], [['r-03'], 1, '两间各早 1 帧', 'unchanged'])
+    eq(page.merged!.state, 'now')
     eq(page.caught_up, { was_frames: 2, rooms: ['r-02'], commit: sha2, date: at(4), by: 'Ada', frames: 1 })
     eq((await get<Index>('index.json')).chapters['6C'].faster_by, 2)
     const [batch] = (await get<Updates>('updates.json')).batches.filter((b) => b.change.length)
@@ -198,6 +200,7 @@ test('the official version catches up, and nobody has to write anything down', a
       [page.official.rooms, page.official.frames, page.rooms, page.frames],
       [['r-01'], 1, ['r-01', 'r-02'], 2],
     )
+    eq(page.official.same_find, false)
     eq(hash(await download(page)), was['8c-r-01-r-02'].download!.sha)
     const { chapters } = await get<Index>('index.json')
     eq([chapters['8C'].faster_by, chapters['8C'].state], [0, 'nothing_yet'])
