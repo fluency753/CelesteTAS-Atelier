@@ -112,7 +112,7 @@ function news(s: OurStep, first: boolean) {
     onto
       ? `挪到官方 ${ext(onto.url, minute(onto.date))} 的新版上${onto.by ? `（${signed(onto.by)}）` : ''}`
       : '',
-    keys.length ? `换成改得更少的写法：${all(keys)}` : '',
+    keys.length ? `化简：${all(keys)}` : '',
     labels.length ? `只挪了房间标签，按键没变：${all(labels)}` : '',
   ]
     .filter(Boolean)
@@ -123,7 +123,12 @@ export function ourUpdates(steps: OurStep[] = [], whole: boolean, scale: Scale) 
   if (!steps.length) return ''
   const shown = newest(steps, whole)
   const row = (s: OurStep) =>
-    `<li>${minute(s.date)}<span>${signed(s.by)}</span>${s.change ? change(s.change) : '<span></span>'}<span class="n">${s.frames}</span>${bar(s, scale)}
+    `<li>${minute(s.date)}<span>${s.by
+      .split('、')
+      .map((name) => `<b>${signed(name)}</b>`)
+      .join(
+        '<i class="vh">、</i>',
+      )}</span>${s.change ? change(s.change) : '<span></span>'}<span class="n">${s.frames}</span>${bar(s, scale)}
 <p>${news(s, s === steps[0])}。这一版 ${s.time}，<a href="${esc(here(s.file))}" download aria-label="下载 ${minute(s.date).replace(/<[^>]+>/g, '')} 的这一版">下载</a></p></li>`
   return `<h2>收录版更新记录</h2>
 <p class="sub">一共 ${steps.length} 版，计时没变的也列，最新的在上。条和上面官方的用同一把尺，${scale.from ? `从 ${scale.from} 帧画起` : '从 0 画起'}，绿的一截是那次省掉的。${zoned()}。</p>

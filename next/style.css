@@ -1589,11 +1589,16 @@ pre.code {
 .stairs.ours li {
   padding: 8px 0;
 }
+/* One name a line, however many found something. */
+.stairs.ours b {
+  display: block;
+  font-weight: inherit;
+}
 /* The bars of both lists begin and end at the same place, so that a frame is as long in one as in the other. */
 @media (min-width: 621px) {
   .stairs.ours li,
   .stairs:has(~ .stairs.ours) li {
-    grid-template-columns: minmax(max-content, 140px) minmax(0, 170px) 50px 56px minmax(40px, 1fr);
+    grid-template-columns: minmax(max-content, 140px) minmax(0, 210px) 50px 56px minmax(40px, 1fr);
   }
 }
 .stairs.ours p {
