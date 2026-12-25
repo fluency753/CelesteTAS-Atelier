@@ -9,7 +9,7 @@ import { build, type Extra } from '../scripts/next-build.js'
 import { load, missing, plan, write } from '../scripts/next-sync.js'
 import { seed } from '../scripts/fixtures.js'
 import type { DB } from '../server/store.js'
-import { EXTRA, OTHERS, ROOMS, at, change, folder, world, type Mine } from './next-world.js'
+import { EXTRA, OTHERS, ROOMS, at, change, drawn, folder, world, type Mine } from './next-world.js'
 
 /** The same keys, some frames shorter. */
 const shorter = (line: string, by = 1) => `${parseInt(line) - by},${line.split(/,(.*)/)[1]}`
@@ -40,6 +40,14 @@ export async function fill(db: DB) {
   const dir = mkdtempSync(join(tmpdir(), 'atelier-site-'))
   const words = ['-3f 2B 0:01.000(1) -> 0:01.000(1)', '-1f [r-01]: 早 1 帧起跳', '-2f [r-02]: 少等 2 帧']
   await folder(dir, repo, [mine], words, ['2B'])
+  // Ours had r-02 in another way before.
+  const was = line('2B', 1)
+  const older = change(official('2B'), [[was, ['1,L', shorter(was, 2)]]], 1)
+  mkdirSync(join(dir, '以前'))
+  writeFileSync(join(dir, '以前/2B_1.tas'), older)
+  const from = { 文件: '以前\\2B_1.tas', 改自: repo.commits[0].sha, 上线: '2030-01-04 16:34' }
+  const past = [drawn(dir, '2B', older, {}, { ...from, 换下: '2030-01-04 18:00' })]
+  writeFileSync(join(dir, 'routes/index_上一版.json'), JSON.stringify(past))
   // The golden run of 2B, played with ours in it.
   const played = { '2B.tas': mine.text, '2BG.tas': OTHERS['202/2BG.tas'] }
   const before = { ...played, '2B.tas': official('2B') }
@@ -47,11 +55,17 @@ export async function fill(db: DB) {
     mkdirSync(join(dir, name))
     for (const [file, text] of Object.entries(files)) writeFileSync(join(dir, name, file), text)
   }
+  const prologue = +/\((\d+)\)/.exec(OTHERS['0 - Prologue.tas'])![1]
   const runs = {
     放完: at(4),
     官方稿: 'before',
     我们的稿: 'played',
-    稿子: [{ 稿: '2BG.tas', 官方: 150, 我们: 147 }],
+    稿子: [
+      { 稿: '2BG.tas', 官方: 150, 我们: 147 },
+      // These two have a frame that no chapter has: the first one by itself, the other one because it plays it.
+      { 稿: '0 - Prologue.tas', 官方: prologue, 我们: prologue - 1 },
+      { 稿: '0 - Any%.tas', 官方: 900, 我们: 899 },
+    ],
   }
   extra.whole = join(dir, 'whole.json')
   writeFileSync(extra.whole, JSON.stringify(runs))

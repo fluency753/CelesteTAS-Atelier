@@ -164,14 +164,42 @@ try {
   console.log('Old addresses and the archive: OK')
 
   for (const width of [1280, 390]) {
+    // Two versions of a room: the official one and ours, until somebody picks another one. The address keeps that.
+    const p = await open('', width)
+    const picked = async () => {
+      await p.locator('.cmp[aria-busy=false]').waitFor()
+      const [a, b] = [p.locator('#pa'), p.locator('#pb')]
+      return [await a.inputValue(), await b.inputValue(), await p.locator('#work').isVisible()]
+    }
+    await go(p, '/#2b-r-01')
+    eq(await picked(), ['official', 'new', true])
+    eq(await p.locator('#pa option').allTextContents(), ['官方版（现在的）', '收录版'])
+    await go(p, '/#2b-r-02')
+    eq(await picked(), ['official', 'new', true])
+    const [, , last] = await p.locator('#pa option').allTextContents()
+    assert.match(last, /^上一版 (2030-)?01-0[45] \d\d:34$/)
+    await p.locator('#pa').selectOption('prev')
+    await p.waitForURL(origin + '/#2b-r-02-vs-prev-new')
+    eq(await picked(), ['prev', 'new', true])
+    eq(await p.locator('#na').innerText(), '甲，上一版')
+    assert.match(await p.locator('#ta').innerText(), /^\s*\d*\s*1,L$/m)
+    await fits(p, 'two versions of a room')
+    await p.reload()
+    eq(await picked(), ['prev', 'new', true])
+    await p.context().close()
+  }
+  console.log('Two versions of a room: OK')
+
+  for (const width of [1280, 390]) {
     const p = await open('', width)
     await go(p, '/')
     // The first page has the chapters, under them the few files that stand with them, and the way to the others.
     eq(await p.locator('.chs:not(.under) .ch').count(), 25)
     const few = p.locator('.under')
-    await few.locator('.nil').nth(1).waitFor()
-    const said = (await few.innerText()).split(/\s+/)
-    eq(said, ['无冲', '1D', '暂无线索', '序章和尾声', 'Prologue', '暂无线索'])
+    await few.locator('.nil').first().waitFor()
+    const words = async (e: Locator) => (await e.innerText()).replace(/\s+/g, '')
+    const said = '无冲1D暂无线索序章和尾声Prologue-1f，比官方版快1帧'
+    eq(await words(few), said)
     const [nine, below] = [p.locator('.chs .ch').nth(24), few.locator('.ch').first()]
     eq((await nine.boundingBox())!.x, (await below.boundingBox())!.x)
     eq((await nine.boundingBox())!.width, (await below.boundingBox())!.width)
@@ -183,7 +211,7 @@ try {
     await p.locator('.crumb a').click()
     await p.locator('main[data-page=home]').waitFor()
     // It is there at once the second time, and where the list of the one was before.
-    eq((await few.innerText()).split(/\s+/), said)
+    eq(await words(few), said)
     await go(p, '/#dashless')
     eq([await h1(p), await few.locator('.ch').count()], ['《蔚蓝》TAS 优化点', 2])
     await p.getByRole('link', { name: '金草莓' }).click()
@@ -195,7 +223,6 @@ try {
     eq([await two.getAttribute('title'), await three.getAttribute('title')], ['2B 金草莓', '3A 金草莓'])
     assert.doesNotMatch(await p.locator('.files').innerText(), /金草莓|\d:\d\d|20\d\d/)
     // The same tiles as for the chapters: what was found, and how much faster it is in the real game.
-    const words = async (tile: Locator) => (await tile.innerText()).replace(/\s+/g, '')
     eq([await words(two), await words(three)], ['2BG-3f，比官方版快3帧做成2处，实机验过', '3AG线索1'])
     const colour = (e: Locator) => e.evaluate((x) => getComputedStyle(x).backgroundColor)
     eq([await colour(two), await colour(three)], ['rgb(255, 215, 102)', 'rgb(228, 216, 252)'])
@@ -209,6 +236,8 @@ try {
     assert.match(await p.locator('.hero').innerText(), /2B 金草莓[^]*0:02\.499[^]*0:02\.550[^]*-3f/)
     eq(await p.locator('main h2').first().innerText(), '做成 2 处')
     eq(await p.locator('main .list a').count(), 2)
+    const played = (n: number) => p.locator('.note').nth(n).innerText()
+    assert.match(await played(1), /^把单章里做成的改动换进去，.*快 3 帧。.*下面每一处都能点进去看。$/)
     await fits(p, 'one that was played')
     await p.locator('.crumb a').click()
     // It leads to its page wherever it is clicked.
@@ -225,7 +254,7 @@ try {
 
     await p.getByRole('link', { name: '整局' }).click()
     await p.getByRole('heading', { name: '整局', exact: true }).waitFor()
-    eq(await p.locator('.files .nm > .n').allInnerTexts(), ['Any%'])
+    eq(await p.locator('.files .nm > .n:not(.up)').allInnerTexts(), ['Any%'])
     await p.getByRole('link', { name: 'Any%' }).click()
     await p.locator('.pieces').waitFor()
     eq(
@@ -235,6 +264,15 @@ try {
     assert.match(await p.locator('.pieces li').nth(1).innerText(), /到 h-01 为止/)
     assert.match(await p.locator('.pieces li').nth(2).innerText(), /从 r-03 起/)
     await fits(p, 'a whole run')
+    // Where a frame comes from that no chapter has: another file it plays, or this one.
+    assert.match(await played(1), /^Prologue 自己有改动，换进这一份，.*快 1 帧。换好的稿子还没放上来。$/)
+    await p.locator('.note a', { hasText: 'Prologue' }).click()
+    await p.locator('h1', { hasText: 'Prologue' }).waitFor()
+    assert.match(await p.locator('.hero').innerText(), /^[^]*Prologue[^]*-1f/)
+    assert.match(await played(1), /^这一份自己有改动，.*快 1 帧。换好的稿子还没放上来。$/)
+    eq(await p.locator('main h2').filter({ hasText: '做成' }).count(), 0)
+    await p.goBack()
+    await p.locator('.pieces').waitFor()
     await p.locator('.pieces a').filter({ hasText: '5A' }).click()
     await p.locator('main[data-page=chapter]').waitFor()
     assert.match(await p.locator('.others').innerText(), /^这一章还有\s+5S/)

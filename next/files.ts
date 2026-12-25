@@ -137,9 +137,10 @@ ${mine.some((f) => f.trip) ? '<p class="sub after">1/3 是三趟里的第一趟�
 
 /** One file. */
 export async function file(b: Baseline, whole: boolean, list: (es: Head[]) => string): Promise<Html> {
+  const every = () => get<FileList>('official.json' + rev())
   const [f, { files }] = await Promise.all([
     get<FilePage>(`official/${b.id.toLowerCase()}.json${rev()}`),
-    b.kind === 'full' ? get<FileList>('official.json' + rev()) : { files: [] },
+    b.kind === 'full' ? every() : { files: [] },
   ])
   const names = (ids: string[]) => ids.map(link).join('、')
   const timing = f.timing === '文件计时' ? 'FileTime，存档的总计时' : f.timing ? 'ChapterTime，本章计时' : ''
@@ -165,9 +166,22 @@ export async function file(b: Baseline, whole: boolean, list: (es: Head[]) => st
       ? `<details class="found-in"><summary>${head}</summary>${body}</details>`
       : head + body
   }
-  const passed = run
-    ? `把单章里做成的改动换进去，${date(run.date)} 在真实游戏里从头跑到尾，快 ${faster_by} 帧。换好的稿子还没放上来，下面每一处都能点进去看。`
-    : ''
+  let passed = ''
+  if (run) {
+    const went = `${date(run.date)} 在真实游戏里从头跑到尾，快 ${faster_by} 帧。换好的稿子还没放上来`
+    // Nothing of it was found in the chapters: it is in this file, or in one of another kind that this one plays.
+    const others = done.length
+      ? []
+      : (files.length ? files : (await every()).files).filter((x) => x.ours?.run)
+    const from = [...f.reads, ...(f.parts ?? []).map((x) => x.id)].filter((id) =>
+      others.some((x) => x.id === id),
+    )
+    passed = done.length
+      ? `把单章里做成的改动换进去，${went}，下面每一处都能点进去看。`
+      : from.length
+        ? `${names([...new Set(from)])} 自己有改动，换进这一份，${went}。`
+        : `这一份自己有改动，${went}。`
+  }
   const note = f.parts
     ? '整局的计时由程序重写，快在哪一份、是谁的，照它用到的稿子推，加起来对得上才写。'
     : '提交里没写是谁省的，就写提交的人。'
