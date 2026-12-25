@@ -14,6 +14,8 @@ GET ${o}/api/next/index.json
     Every place, and the fastest file of every chapter. "about" explains the fields. Of an entry,
     status is verified (played in the real game), unverified (finished, not played yet) or lead;
     official.state is unchanged, base_changed (the official rooms changed since) or already_has_it.
+    "other_kinds": the same for frames that no chapter has, found in the file of a dashless, collectibles,
+    golden or full run.
 GET ${o}/api/next/<id>.json
     One place: "changes" are the lines to replace, "download" is the whole .tas, "with" is what it needs.
 GET ${o}/api/next/chapters/3b.json    one chapter: timings and every official improvement
@@ -55,6 +57,7 @@ GET ${o}/api/next/index.json
     全部优化点，和各章目前最快的一份。about 里写着每一栏的意思。
     status：verified 实机验过，unverified 做成但还没过实机，lead 线索。
     official.state：unchanged 官方版这几间没变，base_changed 官方后来改过，already_has_it 官方已有。
+    other_kinds 写法一样，是无冲、收集、金草莓、整局这些稿子自己的，单章里没有。
 GET ${o}/api/next/<编号>.json
     一处的全部内容：changes 是换哪几行，download 是整份 .tas，with 是要和谁一起用。
 GET ${o}/api/next/chapters/3b.json    一章：计时，官方每一次变快

@@ -1,13 +1,13 @@
 // The files of the official repository that have a page here, of every kind: how long each takes today, when
-// that last changed, and what a whole run is put together from. Only the official side: what was found here
-// is in next.ts, for the 25 chapters.
+// that last changed, and what a whole run is put together from. Also which of the changes found here each of
+// them has: next.ts knows those.
 import type { Pool } from 'pg'
 import type { FileHead, FilePage, FileStep, OfficialBatch } from '../next/api.js'
 import { BASELINES, baseline, type Baseline } from '../next/baselines.js'
 import { clock, roomOf, type Fingerprint } from '../next/core.js'
-import type { Brief, Other } from './next-data.js'
+import type { Brief, Other, Ours } from './next-data.js'
 import { REPOSITORY, moment, type Now, type Step } from './next-official.js'
-import { there } from './next-view.js'
+import { fileUrl, there } from './next-view.js'
 
 type File = {
   b: Baseline
@@ -136,8 +136,8 @@ function played(f: File, all: Files): Set<string> {
     }),
   )
 }
-/** What was found in the chapters and is of use in a file of another kind too: every room it changes is played
- *  there with the same keys. */
+/** What was found in the chapters, or in another file, and is of use in a file of another kind too: every room it
+ *  changes is played there with the same keys. */
 export function ours(f: File, all: Files, entries: Brief[], own?: Other): NonNullable<FileHead['ours']> {
   const rooms = played(f, all)
   const fits = entries.filter((e) => e.before.every((r) => rooms.has(r.join('|'))))
@@ -238,8 +238,9 @@ export async function since(pool: Pool, all: Files, from: string): Promise<Offic
   }
   return [...out.values()].sort((x, y) => y.at.localeCompare(x.at))
 }
-export const filePage = (origin: string, f: File, found?: FileHead['ours']): FilePage => ({
+export const filePage = (origin: string, f: File, found?: FileHead['ours'], own?: Ours): FilePage => ({
   ...fileHead(origin, f, found),
+  ...(own && { file: { url: fileUrl(origin, own), name: own.name, needs: own.reads } }),
   steps: f.steps,
   ...(f.now.parts && { parts: partsOf(f) }),
   reads: f.now.reads.flatMap((path) => BY_PATH.get(path)?.id ?? []),

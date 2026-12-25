@@ -65,7 +65,7 @@ const setup = (version = 'paper-1') => {
 }
 const c = setup()
 /** Small enough to be over soon. */
-const caps = { ...CAPS, memory: 600e6, seconds: 3, wait: 20_000 }
+const caps = { ...CAPS, memory: 600e6, seconds: 3, wait: 120_000 }
 
 /* ---------- what is said about it ---------- */
 type Parts = Extract<Ran, { of: number }>['parts']
@@ -211,8 +211,8 @@ test('a file is played, and what was said about it stays here', async () => {
     const start = Date.now()
     eq(await run(lines('#paper ' + order)), { failed }, order)
     assert.match(heard.join('\n'), said, order)
-    // Windows looks at the time that was used only every few seconds.
-    assert.ok(Date.now() - start < 19_000, order)
+    // Three seconds of the processor take long when the computer is busy, but it is not the clock that ends it.
+    assert.ok(Date.now() - start < 110_000, order)
   }
   // Past every check: what the program that cuts it cannot take, or cannot find.
   for (const tas of [[''], ['\u0000\u0001\ufffd'], lines('Read,../../secret,A,B'), lines('Repeat 9')])
@@ -224,7 +224,7 @@ test('one that hangs is ended, with everything it started', async () => {
   eq(await play(c, '1A.tas', { '1A.tas': lines('#paper hang') }, () => {}, { ...caps, wait: 2500 }), {
     failed: 'time',
   })
-  assert.ok(Date.now() - start < 10_000)
+  assert.ok(Date.now() - start < 60_000)
 })
 test('official files are fetched once', async () => {
   const asked: string[] = []

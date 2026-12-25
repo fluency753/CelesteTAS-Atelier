@@ -1,9 +1,9 @@
 // A made-up official repository and a made-up folder of verified files, for the tests.
 // Rooms, keys and names are invented. Real changes are never used here: this repository is public.
 import { mkdirSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { clock, flat, frames, rooms, split, type Reads } from '../next/core.js'
-import { BASELINES } from '../next/baselines.js'
+import { BASELINES, baseline } from '../next/baselines.js'
 import { pad } from '../next/keys.js'
 import { hash } from '../server/core.js'
 import {
@@ -230,6 +230,32 @@ export function drawn(dir: string, chapter: string, text: string, reads: Reads, 
   return { 章, sha256, 总计时, 计时种类, 路线: at, ...more }
 }
 
+/** A file of another kind with one frame less in one of its rooms, and what the folder says about it. */
+export function ownChange(dir: string, repo: Repo, id: string, room: string, more: object = {}) {
+  const { path } = baseline(id)!
+  const was = repo.at(repo.head, path)!
+  const line = split(was)[2].trim()
+  const [n, keys] = line.split(/,(.*)/)
+  const lines = ['1,D', `${+n - 2},${keys}`]
+  const text = change(was, [[line, lines]], 1)
+  const clockOf = (s: string) => {
+    const [, kind, time, frames] = /(\w+)Time: ([\d:.]+)\((\d+)\)/.exec(s)!
+    return { 种类: kind === 'File' ? '文件计时' : '章节计时', 时间: time, 帧: +frames }
+  }
+  const [文件名, 文件] = [basename(path), '别的种类/' + basename(path)]
+  mkdirSync(join(dir, '别的种类'), { recursive: true })
+  writeFileSync(join(dir, 文件), text)
+  const row = {
+    稿: id,
+    官方: { 计时: clockOf(was), 'SHA-256': hash(was) },
+    我们: { 计时: clockOf(text), 文件名, 文件, 'SHA-256': hash(text), 比官方快几帧: 1 },
+    改动: [{ 房间: room, 帧: 1, 谁找到的: '乙', 说明: '早 1 帧起跳。后面照搬。', 状态: '在用', 也用在: [] }],
+    核对: { 实机: '通过 2030-01-04' },
+    ...more,
+  }
+  return { was, text, line, lines, row }
+}
+
 /** What the folder says about one chapter of ours. */
 export type Mine = {
   chapter: string
@@ -285,7 +311,7 @@ export async function folder(dir: string, repo: Repo, mine: Mine[], words: strin
     if (id === '5S') continue
     put(
       `routes/rooms/${id}.json`,
-      JSON.stringify({ 格式: 'celeste-rooms/2', rooms: ['r-01', 'r-02', 'r-03'].map(map) }),
+      JSON.stringify({ 格式: 'celeste-rooms/2', rooms: ['r-01', 'r-02', 'r-03', 'd-01'].map(map) }),
     )
     if (!tracks.includes(id)) continue
     const { reads } = await repo.textAt(repo.head, id + '.tas')

@@ -105,6 +105,7 @@ export type Older = Timing &
     rooms: Fingerprint[]
   }
 export type Chapter = {
+  /** Of the 25, or of a file of another kind that has changes of its own: see `Other`. */
   id: string
   ours: Ours[]
   /** The latest first. No two of them have the same room. */
@@ -113,8 +114,9 @@ export type Chapter = {
   tested: { sig: string; failed?: boolean; note?: string }
   /** Commands its official files use. */
   commands: string[]
-}
-/** How a file of another kind went in the real game with ours in it. Kept beside the chapters. */
+} & Partial<Omit<Other, 'id'>>
+/** How a file of another kind went in the real game with ours in it. Kept beside the chapters, and where that
+ *  file has changes of its own, both are one row. */
 export type Other = {
   id: string
   /** Played from start to finish and faster than the official one: how long that took, and when, in UTC. */

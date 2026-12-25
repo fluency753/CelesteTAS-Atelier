@@ -154,7 +154,12 @@ async function sync() {
     if (old) say(await look(db, true))
     const have = await load(db, flag('online') ? join(extraAt, 'seen') : undefined)
     const official = { ...seeds.chapters, ...Object.fromEntries(have.official) }
-    const known = { entries: [...have.entries.values()], tracks: have.tracks, sent: have.sent }
+    const known = {
+      entries: [...have.entries.values()],
+      tracks: have.tracks,
+      sent: have.sent,
+      chapters: have.chapters,
+    }
     let last = 0
     const rows = await build(resolve(folder), extra, official, known, texts(), (s) => {
       if (Date.now() - last < 5000) return

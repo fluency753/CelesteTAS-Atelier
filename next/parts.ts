@@ -1,6 +1,7 @@
 // What every page is put together from: safe text, times by the reader's clock, names and marks of the
 // places, and the list of everything on the site.
 import type { ChapterView, Head, Index, Standing, Status } from './api.js'
+import { baseline } from './baselines.js'
 import { here as local, zone } from './time.js'
 
 export { CHAPTERS } from './chapters.js'
@@ -24,9 +25,12 @@ export let INDEX: Index
 export const setIndex = (index: Index) => {
   INDEX = index
 }
+/** Of the chapters. What is only in a file of another kind is on the page of that. */
 export const all = () => INDEX.entries
 export const of = (chapter: string) => all().filter((e) => e.chapter === chapter)
-export const byId = (id: string) => all().find((e) => e.id === id)
+export const byId = (id: string) => [...all(), ...(INDEX.other_kinds ?? [])].find((e) => e.id === id)
+/** What a file is called there: 1A, 3HC, Any%. */
+export const short = (id: string) => baseline(id)?.short ?? id
 /** Added to addresses, so that an answer can be kept until something on the site changes. */
 export const rev = () => '?rev=' + INDEX.rev
 
@@ -91,7 +95,7 @@ export const roomList = (r: string[]) => r.map(room).join('、')
 export const few = (r: string[], n = 6) =>
   roomList(r.slice(0, n)) + (r.length > n ? ` 等 ${r.length} 间` : '')
 export const partOf = (e: Head) => (e.part ? `<em>${esc(e.part)}</em>` : '')
-export const name = (e: Head) => `${e.chapter} ${e.rooms.join('、')}${e.part ? ' ' + e.part : ''}`
+export const name = (e: Head) => `${short(e.chapter)} ${e.rooms.join('、')}${e.part ? ' ' + e.part : ''}`
 /** A lead that nobody made come true yet. */
 export const isOpen = (e: Head) => e.status === 'lead' && !e.done_by
 export const named = (id: string) => esc(byId(id) ? name(byId(id)!) : id)

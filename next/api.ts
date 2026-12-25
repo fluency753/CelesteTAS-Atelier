@@ -153,6 +153,8 @@ export type Index = {
   chapters: Record<string, ChapterView>
   count: number
   entries: Head[]
+  /** The same for what was found in files of other kinds and is in no chapter: `chapter` is an id of official.json. */
+  other_kinds: Head[]
 }
 export type ChapterPage = ChapterView & {
   id: string
@@ -197,7 +199,8 @@ export type FileHead = {
   url: string
   history: string
   json: string
-  /** What was found in the chapters and is of use here too. Not for the 25 chapters: index.json has theirs. */
+  /** What was found in the chapters and is of use here too, and what was found in this file itself. Not for the
+   *  25 chapters: index.json has theirs. */
   ours?: {
     state: ChapterView['state']
     /** By how many frames it is faster than the official version with ours in it, */
@@ -221,6 +224,8 @@ export type FilePage = FileHead & {
   parts?: { id: string; from?: string; to?: string }[]
   /** Other files here that it takes rooms from. */
   reads: string[]
+  /** The whole file with the changes of its own. `needs`: official files to be put beside it. */
+  file?: { url: string; name: string; needs: string[] }
 }
 export type HistoryPage = {
   id: string

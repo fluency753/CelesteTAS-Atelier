@@ -196,9 +196,9 @@ try {
     // The first page has the chapters, under them the few files that stand with them, and the way to the others.
     eq(await p.locator('.chs:not(.under) .ch').count(), 25)
     const few = p.locator('.under')
-    await few.locator('.nil').first().waitFor()
+    await few.locator('.up').nth(1).waitFor()
     const words = async (e: Locator) => (await e.innerText()).replace(/\s+/g, '')
-    const said = '无冲1D暂无线索序章和尾声Prologue-1f，比官方版快1帧'
+    const said = '无冲1D-1f，比官方版快1帧做成1处，实机验过序章和尾声Prologue-1f，比官方版快1帧'
     eq(await words(few), said)
     const [nine, below] = [p.locator('.chs .ch').nth(24), few.locator('.ch').first()]
     eq((await nine.boundingBox())!.x, (await below.boundingBox())!.x)
@@ -208,6 +208,25 @@ try {
     await below.click()
     await p.locator('main[data-page=file]').waitFor()
     assert.match(await p.locator('.hero').innerText(), /全部章节\s+1D\s+1A 无冲/)
+    // It has a change of its own: from here to its keys and both routes, and the whole file.
+    assert.match(
+      await p.locator('.note').nth(1).innerText(),
+      /^这一份自己有改动，.*快 1 帧。下面每一处都能点进去看。$/,
+    )
+    const whole = p.getByRole('link', { name: '下载 1D.tas' })
+    const [file] = await Promise.all([p.waitForEvent('download'), whole.click()])
+    eq(file.suggestedFilename(), '1D.tas')
+    eq(await p.locator('main h2').first().innerText(), '做成 1 处')
+    await fits(p, 'one with a change of its own')
+    await p.locator('main .list a').click()
+    await p.locator('.cmp[aria-busy=false]').waitFor()
+    assert.match(await h1(p), /^1D d-01\s*-1f/)
+    eq(await p.locator('main h2').first().innerText(), '两条路线')
+    eq(await p.locator('#work').isVisible(), true)
+    eq(await p.getByRole('link', { name: '下载改好的 1D.tas' }).count(), 1)
+    await fits(p, 'a change of its own')
+    await p.getByRole('link', { name: '回到 1D' }).click()
+    await p.locator('main[data-page=file]').waitFor()
     await p.locator('.crumb a').click()
     await p.locator('main[data-page=home]').waitFor()
     // It is there at once the second time, and where the list of the one was before.
@@ -265,7 +284,7 @@ try {
     assert.match(await p.locator('.pieces li').nth(2).innerText(), /从 r-03 起/)
     await fits(p, 'a whole run')
     // Where a frame comes from that no chapter has: another file it plays, or this one.
-    assert.match(await played(1), /^Prologue 自己有改动，换进这一份，.*快 1 帧。换好的稿子还没放上来。$/)
+    assert.match(await played(1), /^把 Prologue 里做成的改动换进去，.*快 1 帧。换好的稿子还没放上来。$/)
     await p.locator('.note a', { hasText: 'Prologue' }).click()
     await p.locator('h1', { hasText: 'Prologue' }).waitFor()
     assert.match(await p.locator('.hero').innerText(), /^[^]*Prologue[^]*-1f/)

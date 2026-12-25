@@ -28,7 +28,7 @@ import { hash } from '../server/core.js'
 import { makeApp } from '../server/http.js'
 import { CHAPTERS, checkOfficial, type Now } from '../server/next-official.js'
 import { pool } from '../server/store.js'
-import { EXTRA, ROOMS, at, change, drawn, folder, timed, world, type Mine } from './next-world.js'
+import { EXTRA, ROOMS, at, change, drawn, folder, ownChange, timed, world, type Mine } from './next-world.js'
 
 const eq: (a: unknown, b: unknown, why?: string) => void = assert.deepEqual
 const A = 'Player A with Model X'
@@ -129,7 +129,7 @@ test('the new site: sync, pages and the official repository', async (t) => {
     const have = await load(to, seen)
     eq(have, await load(to), 'the same with what was read before')
     const official = { ...seeds.chapters, ...Object.fromEntries(have.official) }
-    const known = { entries: [...have.entries.values()], tracks: have.tracks }
+    const known = { entries: [...have.entries.values()], tracks: have.tracks, chapters: have.chapters }
     const rows = await build(dir, { ...extra, ...more }, official, known, repo.textAt)
     const p = plan(rows, have, missing(have, seeds))
     return {
@@ -1114,6 +1114,121 @@ test('the new site: sync, pages and the official repository', async (t) => {
     await last.go()
     eq((await prev('2b-r-01')).way, undefined)
     eq((await call(`text/2b/${one.way!.text}.json`)).status, 404)
+    eq((await sync({ leads: [] }, true)).n, 0)
+  })
+  await t.test('files of other kinds have changes of their own', async () => {
+    const lists = [join(dir, '别的种类.json'), join(dir, 'routes/index_别的种类.json')]
+    const put = (rows: object[], routes: object[] = []) =>
+      [{ 稿子: rows }, routes].forEach((x, i) => writeFileSync(lists[i], JSON.stringify(x)))
+    const d = ownChange(dir, repo, '1D', 'd-01', { 用谁的房间图: '1A' })
+    const p = ownChange(dir, repo, 'prologue', 'p-01')
+    const official = drawn(
+      dir,
+      '1D',
+      d.was,
+      {},
+      { 提交: repo.log('1D.tas')[0].sha.slice(0, 7), 房间图: '1A' },
+    )
+    const ours = drawn(dir, '1D', d.text, {}, { 版本: '我们的', 房间图: '1A' })
+    const was = await get<Index>('index.json')
+    eq(was.other_kinds, [])
+
+    put([d.row, p.row], [official, ours])
+    const next = await sync({ leads: [] }, true)
+    eq([next.p.entries.add, next.p.chapters.add, next.p.tracks.add.length], [['1d-d-01', 'prologue-p-01'], [], 2]) // prettier-ignore
+    await next.go()
+    eq((await sync({ leads: [] }, true)).n, 0)
+
+    // The chapters are what they were, and so is every number about them.
+    const is = await get<Index>('index.json')
+    const same = ({ rev: _, other_kinds: __, ...x }: Index) => ({ ...x, official_checked: '' })
+    eq(same(is), same(was))
+    eq(
+      is.other_kinds.map((e) => [e.id, e.chapter, e.status, e.frames, e.how, e.by, e.official.state]),
+      [
+        ['1d-d-01', '1D', 'verified', 1, '早 1 帧起跳。后面接续官方版。', ['Player B'], 'unchanged'],
+        [
+          'prologue-p-01',
+          'prologue',
+          'verified',
+          1,
+          '早 1 帧起跳。后面接续官方版。',
+          ['Player B'],
+          'unchanged',
+        ],
+      ],
+    )
+    const [batch] = (await get<Updates>('updates.json')).batches
+    eq([batch.add.map((e) => e.id), batch.files.map((f) => f.chapter)], [['1d-d-01', 'prologue-p-01'], ['1D', 'prologue']]) // prettier-ignore
+
+    // Its own page has it, with the whole file, and so has a run that plays it.
+    const file = await get<FilePage>('official/1d.json')
+    const frames = file.frames! - 1
+    eq([file.ours!.state, file.ours!.faster_by, file.ours!.done], ['faster_than_official', 1, ['1d-d-01']])
+    eq([file.ours!.run!.frames, file.ours!.run!.date], [frames, batch.at])
+    eq([file.file!.name, file.file!.needs], ['1D.tas', []])
+    eq(await (await app.request(new URL(file.file!.url).pathname)).text(), d.text)
+    eq((await get<FilePage>('official/any.json')).ours!.waiting.includes('prologue-p-01'), true)
+    eq((await get<FilePage>('official/3hc.json')).file, undefined)
+
+    const page = await get<Page>('1d-d-01.json')
+    const [change1] = page.changes!
+    eq([change1.file, change1.old, change1.new], ['1D.tas', [d.line], d.lines])
+    eq([page.download!.name, page.download!.replayed, page.alone], ['1D.tas', 'game', true])
+    const [place] = page.compare
+    eq(
+      place.versions.map((v) => [v.id, !!v.route]),
+      [
+        ['official', true],
+        ['new', true],
+      ],
+    )
+    eq((await get<RoomMap>(`maps/${place.map}.json`)).ents.length, 2, 'drawn in the rooms of the chapter')
+    for (const v of place.versions) {
+      const text = await get<TextPage>(`text/1d/${v.text}.json`)
+      eq(text.lines.join('\n'), v.id === 'new' ? d.text : d.was)
+    }
+    const other = await get<Page>('prologue-p-01.json')
+    eq([other.changes![0].file, other.compare[0].map], ['0 - Prologue.tas', undefined])
+
+    // Played once more with all the others: that is how it went then, unless what came since is faster.
+    const list = join(dir, 'whole.json')
+    for (const [name, text] of Object.entries({ before: d.was, played: d.text })) {
+      mkdirSync(join(dir, name), { recursive: true })
+      writeFileSync(join(dir, name, '1D.tas'), text)
+    }
+    const play = (we: number) => {
+      const 稿子 = [{ 稿: '1D.tas', 官方: file.frames, 我们: we }]
+      writeFileSync(list, JSON.stringify({ 放完: at(4), 官方稿: 'before', 我们的稿: 'played', 稿子 }))
+      return sync({ leads: [], whole: list }, true)
+    }
+    await (await play(frames)).go()
+    const [now] = (await get<FileList>('official.json')).files.filter((f) => f.id === '1D')
+    eq([now.ours!.run!.date, now.ours!.done], [at(4), ['1d-d-01']])
+    writeFileSync(list, '{')
+    const kept = await sync({ leads: [], whole: list }, true)
+    eq([kept.n, kept.rows.chapters.find((c) => c.id === '1D')!.run], [0, { frames, at: at(4) }])
+
+    // What does not add up stops everything, as with the chapters.
+    const no = async (what: RegExp, ...rows: object[]) => {
+      put(rows, [official, ours])
+      await assert.rejects(sync({ leads: [] }), (e) => e instanceof Refused && what.test(e.message))
+    }
+    await no(/^别的种类\.json：官方历史里没有 9D$/, { ...d.row, 稿: '9D' })
+    await no(/^别的种类\.json：1D 用的是 1A 的房间图，不是 2A$/, { ...d.row, 用谁的房间图: '2A' })
+    await no(/^1D：收录版还没过实机，先不放$/, { ...d.row, 核对: { 实机: '没跑' } })
+    await no(/^1D：清单写的官方版不在官方历史里$/, {
+      ...d.row,
+      官方: { ...d.row.官方, 'SHA-256': 'f'.repeat(64) },
+    })
+    await no(/^1D：在用的改动加起来是 1 帧，清单写的是 2 帧$/, { ...d.row, 我们: { ...d.row.我们, 比官方快几帧: 2 } }) // prettier-ignore
+    await no(/^1D：d-01 里有一处不同，清单里没有认领它的改动$/, { ...d.row, 改动: [{ ...d.row.改动[0], 房间: 'd-09' }] }) // prettier-ignore
+
+    for (const x of lists) rmSync(x)
+    const last = await sync({ leads: [] }, true)
+    eq(last.p.entries.gone.sort(), ['1d-d-01', 'prologue-p-01'])
+    await last.go()
+    eq((await get<Index>('index.json')).other_kinds, [])
     eq((await sync({ leads: [] }, true)).n, 0)
   })
   await t.test('a label put where it belongs is no news either, but the page has it', async () => {

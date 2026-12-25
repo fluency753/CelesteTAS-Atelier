@@ -45,6 +45,7 @@ import {
   type Files,
 } from '../server/next-diff.js'
 import { cut, mapOf, type RoomMap, type Track } from './next-routes.js'
+import { baseline } from '../next/baselines.js'
 import { readLeads, type Lead } from './next-leads.js'
 import { wholeRuns } from './next-whole.js'
 
@@ -73,6 +74,15 @@ type Row = {
   改动: { 房间: string; 帧: number; 谁找到的: string; 单处文件: string; 状态: string; 编号?: string }[]
   核对: { 实机: string }
   附属文件: string[]
+}
+/** A file of another kind with changes of its own, and which rooms it is drawn in. The sentences are in it. */
+type Own = {
+  稿: string
+  用谁的房间图?: string
+  官方: Row['上游']
+  我们: Omit<Row['我们'], '比上游快几帧'> & { 文件: string; 比官方快几帧: number }
+  改动: (Omit<Row['改动'][number], '单处文件'> & { 单处文件?: string; 说明: string })[]
+  核对: Row['核对']
 }
 /** What the folder does not say. Kept next to the database, never in the repository. */
 export type Extra = {
@@ -121,7 +131,9 @@ const names = (label: string, known: Set<string>) =>
 /** `r-01 前一处` is the first of two changes in r-01, `r-01 开头` is one at its beginning. */
 const partOf = (label: string) => /\s(\S*处|开头|末尾)$/.exec(label)?.[1]
 /** A route in the lists of the folder. */
-type Listed = { 章: string; sha256: string; 总计时: number; 计时种类: Kind; 路线: string }
+type Listed = { 章: string; sha256: string; 总计时: number; 计时种类: Kind; 路线: string; 房间图?: string }
+/** The chapter whose rooms a file plays. */
+const roomsOf = (id: string) => baseline(id)?.of ?? id
 /** One of a file with a single change in it, and the rooms where ours has another one. */
 type Single = Listed & { 单处: string; 不一样的房间: string[] }
 /** One of a file that was ours: where it lies, the official commit it was made on, and from when to when it was
@@ -188,7 +200,12 @@ export async function build(
   folder: string,
   extra: Extra,
   official: Record<string, Official>,
-  before: { entries: Entry[]; tracks: Map<string, string>; sent?: Map<string, Entry> },
+  before: {
+    entries: Entry[]
+    tracks: Map<string, string>
+    sent?: Map<string, Entry>
+    chapters?: Map<string, Chapter | Other>
+  },
   textAt: (commit: string, path: string) => Promise<Text>,
   say: (line: string) => void = () => {},
 ): Promise<Rows> {
@@ -258,13 +275,8 @@ export async function build(
   const relabelled: string[] = []
   const notes = [`说明用的是 ${words}`]
   const chapters: Chapter[] = []
-  let total = 0
-  for (const id of CHAPTERS) {
-    const x = row.get(id)
-    must(x, `清单里没有 ${id}`)
-    const o = official[id]
-    must(o, `官方历史里没有 ${id}`)
-    // The official version the list was made against: this file and everything it reads.
+  /** The official version the list was made against: this file and everything it reads. */
+  const madeOn = (id: string, x: Row) => {
     const reads = new Set<string>()
     for (const todo = [...x.附属文件]; todo.length;) {
       const name = todo.pop()!
@@ -277,7 +289,12 @@ export async function build(
       must(other, `清单里没有 ${name}`)
       return other.上游['SHA-256'].slice(0, 12)
     }
-    const n = versionOf(o, [x.上游['SHA-256'].slice(0, 12), ...[...reads].sort().map(sha)].join('-'))
+    return versionOf(official[id], [x.上游['SHA-256'].slice(0, 12), ...[...reads].sort().map(sha)].join('-'))
+  }
+  /** The changes in one file, and all of them together. `n`: the official version they were made on. `told`:
+   *  what the list itself says about each. Gives back how many frames they save. */
+  const take = async (id: string, x: Row, n: number, told?: string[]) => {
+    const o = official[id]
     must(n >= 0, `${id}：清单写的官方版不在官方历史里`)
     const f = await openFiles(id, n)
     const base = baseOf(id, n, f)
@@ -295,7 +312,6 @@ export async function build(
       saved === x.我们.比上游快几帧,
       `${id}：在用的改动加起来是 ${saved} 帧，清单写的是 ${x.我们.比上游快几帧} 帧`,
     )
-    total += saved
     const chapter: Chapter = {
       id,
       ours: [],
@@ -307,7 +323,7 @@ export async function build(
     if (!live.length) {
       must(x.我们['SHA-256'] === x.上游['SHA-256'], `${id}：没有在用的改动，文件却和官方版不同`)
       must(ran || extra.unclear[id], `${id}：没有写实机跑得怎么样`)
-      continue
+      return 0
     }
     must(ran, `${id}：收录版还没过实机，先不放`)
     const lines = split(body.toString())
@@ -384,8 +400,9 @@ export async function build(
       )
       // Two changes of the same size in the same room are told apart by their order.
       const twins = live.flatMap((d, j) => (d.帧 === c.帧 && named[j].join() === named[i].join() ? [j] : []))
-      const text = singles[i] ? about[Math.min(twins.indexOf(i), about.length - 1)] : undefined
-      if (text) used.add(text)
+      const line = singles[i] && !told ? about[Math.min(twins.indexOf(i), about.length - 1)] : undefined
+      if (line) used.add(line)
+      const text = told ? { how: inOurWords(told[x.改动.indexOf(c)]), flag: undefined } : line
       const sent = sentIn(id, c, s.rooms)
       const by = sent?.by ?? signed(c.谁找到的)
       return { c, blocks: own[i], s, text, single: singles[i], sent, by }
@@ -437,8 +454,8 @@ export async function build(
       const i = made.indexOf(m)
       const id2 = ids[i]!
       const note = extra.notes[id2] ?? {}
-      const words = m.text ?? extra.texts[id2]
-      must(words, `${id2}：没有说明。在说明汇总里补一行，或者写进 extra.json 的 texts`)
+      const say = m.text ?? extra.texts[id2]
+      must(say, `${id2}：没有说明。在说明汇总里补一行，或者写进 extra.json 的 texts`)
       const group = [i, ...(note.with ?? []).map((w) => ids.indexOf(w))]
       must(!group.includes(-1), `${id2}：要一起用的那一处不在这一章里`)
       const together = group.flatMap((k) => own[k])
@@ -452,7 +469,7 @@ export async function build(
       const parts = inOrder.flatMap((k) => (group.length > 1 ? made[k].s.rooms[0] : made[k].s.rooms))
       const alone = live.length === 1
       const file = alone
-        ? keep(id, x.我们.文件名, body)
+        ? keep(id, x.我们.文件名.replace(/^.*[\\/]/, ''), body)
         : single
           ? keep(id, single.replace(/^.*\//, ''), read(single))
           : keep(
@@ -469,14 +486,14 @@ export async function build(
         order: first[i],
         frames: m.c.帧,
         status: 'verified',
-        how: words.how,
+        how: say.how,
         by: m.by,
         base,
         before: m.s.before,
         after: m.s.after,
         alone: note.alone !== undefined ? note.alone : m.single || alone ? true : null,
         with: note.with ?? [],
-        detail: 'detail' in words ? words.detail : undefined,
+        detail: 'detail' in say ? say.detail : undefined,
         flag: m.text?.flag,
         alone_note:
           note.alone_note ??
@@ -498,7 +515,7 @@ export async function build(
     const sent = made.flatMap((m) => m.sent?.id ?? [])
     chapter.ours.push({
       ...mine,
-      ...keep(id, x.我们.文件名, body),
+      ...keep(id, x.我们.文件名.replace(/^.*[\\/]/, ''), body),
       timing: base.timing,
       by: [...new Set(made.flatMap((m) => m.by))].join('、'),
       sig: signature(fingerprints(ours)),
@@ -508,10 +525,43 @@ export async function build(
       ...(sent.length > 0 && { sent }),
       game: true,
     } satisfies Ours)
+    return saved
+  }
+  let total = 0
+  for (const id of CHAPTERS) {
+    const x = row.get(id)
+    must(x, `清单里没有 ${id}`)
+    must(official[id], `官方历史里没有 ${id}`)
+    total += await take(id, x, madeOn(id, x))
   }
   must(total === list.合计快几帧, `各章加起来是 ${total} 帧，清单写的合计是 ${list.合计快几帧} 帧`)
   for (const t of said.filter((t) => !used.has(t)))
     notes.push(`说明里有一句没有对应的改动，没用上：${t.chapter} ${t.rooms.join('、')} -${t.frames}f`)
+
+  // Changes in the files of other kinds. They are not among the frames of the chapters.
+  const kindsIn = '别的种类.json'
+  const kinds = existsSync(join(folder, kindsIn))
+    ? (JSON.parse(read(kindsIn).toString()) as { 稿子: Own[] }).稿子.filter((x) =>
+        x.改动.some((c) => c.状态 === '在用'),
+      )
+    : []
+  for (const { 稿: id, 用谁的房间图: plan, 官方, 我们, 改动, 核对 } of kinds) {
+    const b = baseline(id)
+    must(b?.id === id && b.kind !== 'side' && official[id], `${kindsIn}：官方历史里没有 ${id}`)
+    must(!plan || plan === roomsOf(id), `${kindsIn}：${id} 用的是 ${roomsOf(id)} 的房间图，不是 ${plan}`)
+    const n = official[id].history.v.findLastIndex((v) => v[6].startsWith(官方['SHA-256'].slice(0, 12)))
+    const x: Row = {
+      ...{ 章: id, 上游: 官方, 核对, 附属文件: [] },
+      我们: { ...我们, 文件名: 我们.文件, 比上游快几帧: 我们.比官方快几帧 },
+      改动: 改动.map((c) => ({ 单处文件: '', ...c })),
+    }
+    await take(
+      id,
+      x,
+      n,
+      改动.map((c) => c.说明),
+    )
+  }
 
   /** The update that the list names for a change the official version has by now. */
   const takenBy = (chapter: string, at: string[], frames: number) => {
@@ -641,7 +691,8 @@ export async function build(
   /** `only`: the rooms to keep of it. */
   const draw = (t: Listed, { lines, reads, path, commit }: From, only?: string[]) => {
     const sha = t.sha256.slice(0, 12)
-    const plan = plans.get(t.章)!
+    const plan = plans.get(roomsOf(t.章))
+    must(plan, `${t.路线}：没有它的房间图`)
     const raw = read('routes/' + t.路线)
     const some = only ? '-' + hash(only.join()).slice(0, 6) : ''
     const made = `${CUTTER}-${hash(raw).slice(0, 12)}-${plan.made}${some}`
@@ -675,7 +726,13 @@ export async function build(
       pieces: visits.map((n) => gzip(all.visits[n].body)),
     })
   }
-  const index = JSON.parse(read('routes/index.json').toString()) as (Listed & { 提交?: string })[]
+  type Whole = Listed & { 提交?: string }
+  const index = JSON.parse(read('routes/index.json').toString()) as Whole[]
+  const other = 'routes/index_别的种类.json'
+  if (kinds.length && existsSync(join(folder, other)))
+    index.push(
+      ...(JSON.parse(read(other).toString()) as Whole[]).filter((t) => kinds.some((x) => x.稿 === t.章)),
+    )
   for (const [i, t] of index.entries()) {
     const o = official[t.章]
     if (t.提交) {
@@ -773,12 +830,20 @@ export async function build(
       notes.push(`${c.id}：收录版的路线还没导出，页面上先只比按键`)
   const { uploader } = extra
   must(uploader, 'extra.json 里没有写 uploader，也就是谁上传的')
-  const others = await (
+  const runs = await (
     extra.whole ? wholeRuns(extra.whole, [...entries, ...sent]) : Promise.resolve([])
   ).catch((e) => {
     // New changes do not have to wait for this. What the site says about it stays as it is.
     notes.push(`整份实机的结果先不动，${extra.whole} 读不了：${(e as Error).message}`)
     return []
   })
+  // A file with changes of its own has one row for them and for how it went.
+  for (const [i, c] of chapters.entries()) {
+    if (CHAPTERS.includes(c.id)) continue
+    const was = before.chapters?.get(c.id)
+    const run = runs.find((o) => o.id === c.id) ?? (was && 'with' in was ? was : { with: [], not: [] })
+    chapters[i] = { ...c, ...('run' in run && { run: run.run }), with: run.with, not: run.not }
+  }
+  const others = runs.filter((o) => !chapters.some((c) => c.id === o.id))
   return { uploader, entries, chapters, others, files: [...files.values()], tracks, maps, relabelled, notes }
 }

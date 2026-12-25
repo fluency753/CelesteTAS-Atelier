@@ -11,7 +11,7 @@ import {
   type Log,
   type Other,
 } from '../server/next-data.js'
-import { CHAPTERS, checkOfficial, saveOfficial, type Fetch, type Official } from '../server/next-official.js'
+import { checkOfficial, saveOfficial, type Fetch, type Official } from '../server/next-official.js'
 import { Refused, type Rows } from './next-build.js'
 import { known } from './next-copy.js'
 import { hasDesk } from './next-desk.js'
@@ -69,6 +69,8 @@ const NAMES: Record<string, string> = {
   older: '各间的上一版',
   tested: '实机验证',
   commands: '指令表',
+  run: '整份实机的结果',
+  not: '走不通的几处',
 }
 const differ = (a: object, b: object) => {
   const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])]
@@ -194,13 +196,14 @@ export type Plan = ReturnType<typeof plan>
 /** What visitors sent in and our files have now, but did not have before. */
 const joined = (rows: Rows, have: Stored) =>
   rows.chapters.flatMap(({ id, ours: [file] }) => {
-    const was = have.chapters.get(id)?.ours[0]?.sent ?? []
+    const was = have.chapters.get(id)?.ours?.[0]?.sent ?? []
     return (file?.sent ?? []).filter((e) => !was.includes(e))
   })
 const keysOf = (e: Entry) => e.blocks?.map((b) => b.new) ?? []
 /** What somebody wrote down about a lead. Where it is comes from the official file. */
 const told = ({ rooms, frames, how, by, gap, gap_size, tried, sure, done_by, base }: Entry) =>
   plain([rooms, frames, how, by, gap, gap_size, tried, sure, done_by, base.commit])
+const nth = (chapter: string) => BASELINES.findIndex((b) => b.id === chapter)
 /** What visitors are told about a sync. */
 export function log(p: Plan, rows: Rows, have: Stored, remove = false): Log {
   const entries = new Map(rows.entries.map((e) => [e.id, e]))
@@ -208,9 +211,9 @@ export function log(p: Plan, rows: Rows, have: Stored, remove = false): Log {
   const spots = (ids: string[], all: Map<string, Entry>, files: Map<string, Chapter>) =>
     ids
       .map((id) => all.get(id)!)
-      .sort((a, b) => CHAPTERS.indexOf(a.chapter) - CHAPTERS.indexOf(b.chapter) || a.order - b.order)
+      .sort((a, b) => nth(a.chapter) - nth(b.chapter) || a.order - b.order)
       .map(({ id, chapter, rooms, part, flag, frames, status, by, base, sender }): Spot => {
-        const apart = status !== 'lead' && !sender && base.text !== files.get(chapter)?.ours[0]?.base.text
+        const apart = status !== 'lead' && !sender && base.text !== files.get(chapter)?.ours?.[0]?.base.text
         return { id, chapter, rooms, part, flag, frames, status, by, ...(apart && { apart }) }
       })
   /** Not when the same keys are only written down in other lines, or a label was moved. A lead has no keys: there
@@ -277,7 +280,8 @@ export function describe(p: Plan, rows: Rows, have: Stored, remove = false) {
     out.push(`  ${remove ? '-' : '?'} ${id}：${line(e)}${other}`)
   }
   const chapter = new Map(rows.chapters.map((c) => [c.id, c]))
-  const time = (c: Chapter) => (c.ours[0] ? `收录版 ${c.ours[0].time}（${c.ours[0].frames}）` : '没有收录版')
+  const time = ({ ours: [own] = [] }: Partial<Chapter>) =>
+    own ? `收录版 ${own.time}（${own.frames}）` : '没有收录版'
   const [added, changed] = [p.chapters.add, p.chapters.change].map((ids) =>
     ids.filter((id) => chapter.has(id)),
   )

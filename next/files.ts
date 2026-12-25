@@ -11,6 +11,7 @@ import {
   empty,
   esc,
   ext,
+  here,
   key,
   moment,
   rev,
@@ -166,22 +167,33 @@ export async function file(b: Baseline, whole: boolean, list: (es: Head[]) => st
       ? `<details class="found-in"><summary>${head}</summary>${body}</details>`
       : head + body
   }
-  let passed = ''
-  if (run) {
-    const went = `${date(run.date)} 在真实游戏里从头跑到尾，快 ${faster_by} 帧。换好的稿子还没放上来`
-    // Nothing of it was found in the chapters: it is in this file, or in one of another kind that this one plays.
-    const others = done.length
-      ? []
-      : (files.length ? files : (await every()).files).filter((x) => x.ours?.run)
-    const from = [...f.reads, ...(f.parts ?? []).map((x) => x.id)].filter((id) =>
-      others.some((x) => x.id === id),
-    )
-    passed = done.length
-      ? `把单章里做成的改动换进去，${went}，下面每一处都能点进去看。`
-      : from.length
-        ? `${names([...new Set(from)])} 自己有改动，换进这一份，${went}。`
-        : `这一份自己有改动，${went}。`
+  /** Where the frames come from: this file, others of these kinds that it plays, or the chapters. */
+  const from = done.map((id) => byId(id)?.chapter ?? b.id)
+  // Before it had an address of its own, all that is known of such a change is that some file got faster.
+  if (run && !from.length) {
+    const others = (files.length ? files : (await every()).files).filter((x) => x.ours?.run)
+    const plays = [...f.reads, ...(f.parts ?? []).map((x) => x.id)]
+    from.push(...plays.filter((id) => others.some((x) => x.id === id)))
+    if (!from.length) from.push(b.id)
   }
+  const went = run && `${date(run.date)} 在真实游戏里从头跑到尾，快 ${faster_by} 帧。`
+  const theirs = [...new Set(from)].filter((id) => id !== b.id && baseline(id)!.kind !== 'side')
+  const whose = [
+    from.some((id) => baseline(id)!.kind === 'side') ? '单章里' : '',
+    theirs.length ? `${names(theirs)} 里` : '',
+    from.includes(b.id) ? '这一份自己' : '',
+  ].filter(Boolean)
+  const only = whose.length === 1 && from.includes(b.id)
+  const rest = `${f.file && only ? '' : '换好的稿子还没放上来，'}${done.length ? '下面每一处都能点进去看。' : ''}`
+  const passed =
+    went &&
+    `${only ? '这一份自己有改动' : `把${theirs.length && whose.length === 1 ? ' ' : ''}${whose.join('、')}做成的改动换进去`}，${went}${rest.replace(/，$/, '。')}`
+  const { file: own } = f
+  const beside = own?.needs.length ? `要和官方的 ${own.needs.join('、')} 放在一起。` : ''
+  const download =
+    run && own
+      ? `<p class="after"><a class="btn main" href="${esc(here(own.url))}" download>下载 ${esc(own.name)}</a>${beside && ` <span class="sub">${beside}</span>`}</p>`
+      : ''
   const note = f.parts
     ? '整局的计时由程序重写，快在哪一份、是谁的，照它用到的稿子推，加起来对得上才写。'
     : '提交里没写是谁省的，就写提交的人。'
@@ -191,10 +203,10 @@ export async function file(b: Baseline, whole: boolean, list: (es: Head[]) => st
 <div class="chead"><h1 class="n chn" data-s="${colourOf(state)}" tabindex="-1">${b.short}</h1>
 <p class="times">${b.name === b.short ? '' : `<span class="zh">${b.name}</span>`}${run ? `<span>换上我们的<b class="n">${run.time}</b><small>${run.frames} 帧</small></span>` : ''}${f.time ? `<span>官方版<b class="n">${f.time}</b><small>${f.frames} 帧</small></span>` : ''}${run ? `<span class="n up">-${faster_by}f<span class="vh">，比官方版快 ${faster_by} 帧</span></span>` : ''}</p></div>`,
     html: `<p class="note">${about.join('')} ${ext(f.url, `去看 ${esc(b.path)}`)}</p>
-${passed && `<p class="note">${passed}</p>`}
+${passed ? `<p class="note">${passed}</p>` : ''}${download}
 ${others(b.id)}
 ${found('做成', '处', done)}
-${found('待实机', '处', waiting, '状态写的是单章里的。这一份里按键一样，还没换进来整份跑过。')}
+${found('待实机', '处', waiting, '按键和这一份里的一样，还没换进来整份跑过。状态写的是在它自己那份里的。')}
 ${found('线索', '条', [...stuck, ...leads], stuck.length ? `前 ${stuck.length} 条在单章里做成了，直接换进这一份走不通，要重新接。` : '')}
 ${f.parts?.length ? `<h2>由这些拼成</h2><ol class="pieces">${f.parts.map(part).join('')}</ol>` : ''}
 ${f.steps.length ? updates(f.steps, whole, f.history, note) : `<p class="after">${ext(f.history, '在官方仓库看每次改动')}</p>`}`,

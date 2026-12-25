@@ -9,7 +9,7 @@ import { build, type Extra } from '../scripts/next-build.js'
 import { load, missing, plan, write } from '../scripts/next-sync.js'
 import { seed } from '../scripts/fixtures.js'
 import type { DB } from '../server/store.js'
-import { EXTRA, OTHERS, ROOMS, at, change, drawn, folder, world, type Mine } from './next-world.js'
+import { EXTRA, OTHERS, ROOMS, at, change, drawn, folder, ownChange, world, type Mine } from './next-world.js'
 
 /** The same keys, some frames shorter. */
 const shorter = (line: string, by = 1) => `${parseInt(line) - by},${line.split(/,(.*)/)[1]}`
@@ -48,6 +48,14 @@ export async function fill(db: DB) {
   const from = { 文件: '以前\\2B_1.tas', 改自: repo.commits[0].sha, 上线: '2030-01-04 16:34' }
   const past = [drawn(dir, '2B', older, {}, { ...from, 换下: '2030-01-04 18:00' })]
   writeFileSync(join(dir, 'routes/index_上一版.json'), JSON.stringify(past))
+  // A frame that only the one without dashes has.
+  const own = ownChange(dir, repo, '1D', 'd-01', { 用谁的房间图: '1A' })
+  const [was1, now1] = [
+    drawn(dir, '1D', own.was, {}, { 提交: repo.commits[0].sha }),
+    drawn(dir, '1D', own.text, {}, {}),
+  ]
+  writeFileSync(join(dir, '别的种类.json'), JSON.stringify({ 稿子: [own.row] }))
+  writeFileSync(join(dir, 'routes/index_别的种类.json'), JSON.stringify([was1, now1]))
   // The golden run of 2B, played with ours in it.
   const played = { '2B.tas': mine.text, '2BG.tas': OTHERS['202/2BG.tas'] }
   const before = { ...played, '2B.tas': official('2B') }

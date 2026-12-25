@@ -48,6 +48,7 @@ import {
   partOf,
   rev,
   roomList,
+  short,
   saves,
   setIndex,
   signed,
@@ -105,7 +106,7 @@ function line(e: Head, inChapter: boolean) {
   const first = e.done_by ? `已做成，见 ${named(e.done_by)}` : e.gap && esc(e.gap)
   const gap = first ? `<b>${first}。</b>` : ''
   return `<li><a class="row" data-s="${tone(e)}" href="#${e.id}">
-<span class="rm">${inChapter ? '' : `<b>${e.chapter}</b> `}${roomList(e.rooms)}${partOf(e)}</span>${saves(e)}
+<span class="rm">${inChapter ? '' : `<b>${short(e.chapter)}</b> `}${roomList(e.rooms)}${partOf(e)}</span>${saves(e)}
 <span class="how">${gap}${how(e)}</span><span class="meta">
 <span class="stc">${status(e.status)}${marked(e.official)}</span>
 <span class="who">${esc(e.by.join('、'))}</span>${stamp(e.uploaded)}</span></a></li>`
@@ -328,7 +329,10 @@ function batch(b: Batch) {
     const more = e.apart ? ' (官方已有)' : e.status === 'unverified' ? ' (待实机)' : ''
     return `${more}${by === b.by ? '' : ` <small>${signed(by)}</small>`}`
   }
-  const news = CHAPTERS.map((c) => {
+  const spots: Spot[] = [...b.add, ...b.change, ...b.gone]
+  /** The chapters, and behind them the files of other kinds that have something of their own. */
+  const all = [...new Set([...CHAPTERS, ...[...spots, ...b.files].map((e) => e.chapter)])]
+  const news = all.map((c) => {
     const of = <T extends { chapter: string }>(list: T[]) => list.filter((e) => e.chapter === c)
     const places = [
       each(of(done), (e) => `${saves(e.frames)} ${at(e)}${who(e)}`),
@@ -338,20 +342,24 @@ function batch(b: Batch) {
     ].join('')
     const [f] = of(b.files)
     // One a visitor sent in has the colour it has in its chapter by now.
-    if (!f) return places && came(b.sent ? TONE[of(done)[0].status] : 'out', page(c), places)
-    return came('fast', `${change(lost(f))} ${page(c)} ${times(f)}`, places)
+    if (!f) return places && came(b.sent ? TONE[of(done)[0].status] : 'out', page(c, short(c)), places)
+    return came('fast', `${change(lost(f))} ${page(c, short(c))} ${times(f)}`, places)
   })
-  const open = CHAPTERS.map((c) => {
-    const text = (e: Spot) =>
-      `${b.sent ? '线索 ' : ''}${e.frames ? `可能省 ${e.frames}f ` : ''}${at(e)}${again.includes(e) ? ' (改过)' : ''}${who(e)}`
-    const mine = [...found, ...again].filter((e) => e.chapter === c)
-    return mine.length ? came('lead', page(c), each(mine, text)) : ''
-  }).join('')
+  const open = all
+    .map((c) => {
+      const text = (e: Spot) =>
+        `${b.sent ? '线索 ' : ''}${e.frames ? `可能省 ${e.frames}f ` : ''}${at(e)}${again.includes(e) ? ' (改过)' : ''}${who(e)}`
+      const mine = [...found, ...again].filter((e) => e.chapter === c)
+      return mine.length ? came('lead', page(c, short(c)), each(mine, text)) : ''
+    })
+    .join('')
   const count = [found.length && `新增 ${found.length} 条`, again.length && `改 ${again.length} 条`]
   // One a visitor sent in changes no time before it goes into our file, so there is nothing to add up.
-  // Neither does a batch that brought nothing but leads.
-  const only = b.sent || [...b.add, ...b.change, ...b.gone].every(lead)
-  const sum = only && !b.files.length ? '' : total(b.files.reduce((n, f) => n + lost(f), 0))
+  // Neither does a batch that brought nothing but leads. Only the chapters are added up.
+  const inChapters = (e: { chapter: string }) => CHAPTERS.includes(e.chapter)
+  const files = b.files.filter(inChapters)
+  const only = b.sent || !spots.some((e) => inChapters(e) && !lead(e))
+  const sum = !files.length && (only || b.files.length) ? '' : total(files.reduce((n, f) => n + lost(f), 0))
   const told =
     b.sent || !open
       ? open
@@ -452,7 +460,8 @@ function back(e: Head) {
 }
 function backTo(e: Head) {
   const to = back(e)
-  if (to.startsWith('#c-')) return '返回 ' + to.slice(3).split('-')[0].toUpperCase()
+  if (to.startsWith('#c-'))
+    return '返回 ' + (baseline(to.slice(3))?.short ?? to.slice(3).split('-')[0].toUpperCase())
   return to.startsWith('#all') ? '返回列表' : '全部章节'
 }
 /** Another pair of versions was picked on the page of a place: the address says which. */

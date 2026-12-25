@@ -2,7 +2,7 @@
 // them leaves whole.json and the files. Which of our changes were in each is seen by looking at its rooms.
 import { existsSync, readFileSync } from 'node:fs'
 import { basename, dirname, resolve } from 'node:path'
-import { BASELINES } from '../next/baselines.js'
+import { BASELINES, baseline } from '../next/baselines.js'
 import { flat, rooms, type Room } from '../next/core.js'
 import type { Block, Entry, Other } from '../server/next-data.js'
 import { gather } from '../server/next-official.js'
@@ -67,7 +67,7 @@ export async function wholeRuns(file: string, entries: Entry[]): Promise<Other[]
     const [before, after] = await Promise.all([official(name), played(name)])
     const found = { with: [] as string[], not: [] as string[] }
     for (const e of done) {
-      const home = e.chapter + '.tas'
+      const home = basename(baseline(e.chapter)!.path)
       const [was, own] = await Promise.all([official(home), played(home)])
       const spots = [...new Set(e.blocks!.map((k) => k.room))].map((room) => {
         const at = (book: Book) => book.get(label(room)) ?? []

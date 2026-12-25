@@ -61,7 +61,8 @@ const ABOUT =
   '每条 json 的 compare 里，每个版本的原文在 text/<章>/<text>.json，这间房的逐帧路线在 routes/<route>.json；' +
   'id 是 prev 的是这一间的上一版：以前的收录版里，和现在的收录版、现在的官方版都不一样的最近一份，date 是它传到这里的时间。' +
   '每一批传了什么在 updates.json，里面的 official 是官方版那边同一段时间的更新，' +
-  '官方仓库里各种类的稿子（无冲、收集、金草莓、整局）在 official.json，' +
+  '官方仓库里各种类的稿子（无冲、收集、金草莓、整局）在 official.json。它们自己的改动，单章里没有的，在 other_kinds，' +
+  '写法和 entries 一样，chapter 是 official.json 里的 id，不算进 count。' +
   '旧版网站的归档在 archive/index.json。时间都是 UTC。'
 const ABOUT_FILES =
   `官方仓库里算成绩的 ${BASELINES.length} 份稿子，每一份现在的计时、上一次变是什么时候、谁做的。稿子本身在 url，这里不转存。` +
@@ -69,10 +70,10 @@ const ABOUT_FILES =
   'time 是 null 的，官方文件里没写计时。timing 不同的两份不能互相比。trip 是分几趟才拿得全的，这一份是第几趟。' +
   '整局的计时由程序重写，提交里没有人名：through 和 by 是照它用到的各章稿子推出来的，加起来对得上才写。' +
   '每一份的 json 里有计时的每一次变化，整局的 parts 是它依次用了哪几份、从哪一间到哪一间。' +
-  'ours 是单章里找到、这一份也用得上的，写的是 index.json 里的编号，单章自己没有这一栏：' +
+  'ours 是单章里找到、这一份也用得上的，还有这一份自己的，写的是 index.json 里的编号，单章自己没有这一栏：' +
   'run 是换上我们的以后，整份在真实游戏里从头放到尾的计时，faster_by 是它比官方版快几帧，done 是放的时候在里面的；' +
   'waiting 是单章里做成了、这一份里按键一样、还没整份放过的；stuck 是单章里做成了、直接换进这一份走不通的；leads 是线索。' +
-  '各处的帧数加起来不等于整份快几帧，没有 run 的别自己加。'
+  '各处的帧数加起来不等于整份快几帧，没有 run 的别自己加。这一份自己有改动的，json 里的 file 是改好的整份。'
 const ABOUT_DESK =
   '有 sender 的条目是访客交的，在模拟器里从头放到尾、计时对得上，或者审核员看过，才放进来：' +
   'sender 是交的人的账号名，how 和 by 是他自己写的。moved 里是换成了更快的一条的旧编号。' +
@@ -83,6 +84,8 @@ const DETAIL = '{detail,flag,alone_note,checked_with,blocks,places,starts,downlo
 type State = { rev: number; checked: Date | null; head: string | null; mode: Mode }
 type Rows = {
   entries: Brief[]
+  /** Changes in files of other kinds, that no chapter has. */
+  own: Brief[]
   chapters: Map<string, Chapter>
   others: Map<string, Other>
   today: Map<string, Today>
@@ -125,7 +128,8 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
       rows<{ brief: Brief }>('select brief from atelier_next.entries'),
       rows<{ d: Chapter | Other }>('select d from atelier_next.chapters'),
       rows<{ chapter: string; now: Omit<Today, 'last'>; last: Today['last'] }>(
-        'select chapter,now,steps->-1 as last from atelier_next.official where chapter=any($1)',
+        `select chapter,now,steps->-1 as last from atelier_next.official
+         where chapter=any($1) or chapter in (select brief->>'chapter' from atelier_next.entries)`,
         [CHAPTERS],
       ),
       dates(pool, CHAPTERS),
@@ -143,7 +147,7 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
           ),
       mode === 'off' ? [] : rows<{ id: string; to: string | null }>(MOVED),
     ])
-    const order = (e: Brief) => CHAPTERS.indexOf(e.chapter) * 1e6 + e.order
+    const order = (e: Brief) => BASELINES.findIndex((b) => b.id === e.chapter) * 1e6 + e.order
     // Two at the same spot stay in the same order, however the database holds them.
     const inOrder = (a: Brief, b: Brief) => order(a) - order(b) || (a.id < b.id ? -1 : 1)
     const came = new Map([
@@ -156,11 +160,13 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
       next.has(id) && n < next.size ? end(next.get(id)!, n + 1) : id
     const here = new Set(sent.map((r) => r.id))
     const moved = [...next.keys()].map((id) => [id, end(id)] as const).filter(([, to]) => here.has(to))
+    const list = [...entries.map((r) => r.brief), ...sent.map((r) => visitor(r))].sort(inOrder)
     return {
-      entries: [...entries.map((r) => r.brief), ...sent.map((r) => visitor(r))].sort(inOrder),
+      entries: list.filter((e) => CHAPTERS.includes(e.chapter)),
+      own: list.filter((e) => !CHAPTERS.includes(e.chapter)),
       moved: new Map(moved),
       chapters: new Map(chapters.flatMap(({ d }) => ('ours' in d ? [[d.id, d]] : []))),
-      others: new Map(chapters.flatMap(({ d }) => ('ours' in d ? [] : [[d.id, d]]))),
+      others: new Map(chapters.flatMap(({ d }) => ('with' in d ? [[d.id, d as Other]] : []))),
       today: new Map(official.map((r) => [r.chapter, { ...r.now, last: r.last }])),
       at: {
         commit,
@@ -212,7 +218,16 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
     const found = async (id: string) => {
       const files = await official()
       const f = files.get(id)!
-      return f.b.kind === 'side' ? undefined : ours(f, files, all.entries, all.others.get(id))
+      if (f.b.kind === 'side') return undefined
+      let went = all.others.get(id)
+      // Its own file passed in the real game as well, before it came here. The newer one counts.
+      const [own] = all.chapters.get(id)?.ours ?? []
+      if (own && !(went?.run && went.run.frames <= own.frames)) {
+        const mine = all.own.filter((e) => e.chapter === id).map((e) => e.id)
+        const run = { frames: own.frames, at: all.at.upload(own.sha) }
+        went = { id, run, with: mine, not: went?.not ?? [] }
+      }
+      return ours(f, files, [...all.entries, ...all.own], went)
     }
     return { ...all, rev, checked, head, mode, history, view, official, found }
   }
@@ -256,6 +271,8 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
         (r) => r.chapter,
       ),
     )
+    const top = (e: Brief) =>
+      head(origin, e, s.today.get(e.chapter)!, () => s.history(e.chapter), routed.has(e.chapter), s.at)
     keep(c, s)
     return c.json({
       about: s.mode === 'off' ? ABOUT : ABOUT + ABOUT_DESK,
@@ -268,11 +285,8 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
       ...(s.moved.size > 0 && { moved: Object.fromEntries(s.moved) }),
       chapters: Object.fromEntries(await Promise.all(CHAPTERS.map(async (id) => [id, await s.view(id)]))),
       count: s.entries.length,
-      entries: await Promise.all(
-        s.entries.map((e) =>
-          head(origin, e, s.today.get(e.chapter)!, () => s.history(e.chapter), routed.has(e.chapter), s.at),
-        ),
-      ),
+      entries: await Promise.all(s.entries.map(top)),
+      other_kinds: await Promise.all(s.own.map(top)),
     } satisfies Index)
   })
   app.post('/api/next/check', async (c) => {
@@ -316,7 +330,8 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
     const found = id && (await s.official()).get(id)
     check(found, 'NOT_FOUND', 404)
     keep(c, s)
-    return c.json(filePage(origin, found, await s.found(id)) satisfies FilePage)
+    const [own] = found.b.kind === 'side' ? [] : (s.chapters.get(id)?.ours ?? [])
+    return c.json(filePage(origin, found, await s.found(id), own) satisfies FilePage)
   })
   /** For comparing a file: every version it could have been made from, and what is already here. */
   app.get('/api/next/history/:chapter', async (c) => {
@@ -366,7 +381,8 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
   })
   /** A chapter file as lines: the official one by commit, from GitHub, or ours by its SHA-256. */
   app.get('/api/next/text/:chapter/:version{[0-9a-f]+\\.json}', async (c) => {
-    const id = chapterId(c.req.param('chapter'))
+    const id = baseline(c.req.param('chapter'))?.id
+    check(id, 'NOT_FOUND', 404)
     const version = c.req.param('version').slice(0, -5)
     const { chapters, history, mode } = await site()
     if (version.length === 40) {
@@ -390,7 +406,7 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
          where chapter=$1 and left(d->'download'->>'sha',12)=$2 limit 1`,
         [id, version],
       )
-      const { ours: files, older = [] } = chapters.get(id)!
+      const { ours: files = [], older = [] } = chapters.get(id) ?? {}
       const whole = [...files, ...older].find((v) => v.sha.startsWith(version))
       const commit = whole?.base.commit ?? entry?.commit ?? theirs?.commit
       check(commit, 'NOT_FOUND', 404)
@@ -447,7 +463,7 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
       s.history(e.chapter),
       tracksOf(e.chapter),
       rows<{ room: string; sha: string }>('select room,sha from atelier_next.maps where chapter=$1', [
-        e.chapter,
+        baseline(e.chapter)!.of ?? e.chapter,
       ]),
     ])
     const at = uploaded ? { ...s.at, upload: () => uploaded } : s.at
@@ -457,10 +473,13 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
     const [ours] = files
     const inside = (x: Brief) => !x.sender || !!ours?.sent?.includes(x.id)
     const near = (x: Brief) => x.id !== e.id && x.chapter === e.chapter && x.status !== 'lead'
-    const others = e.status === 'lead' ? [] : s.entries.filter((x) => near(x) && (e.sender || inside(x)))
+    const others =
+      e.status === 'lead' ? [] : [...s.entries, ...s.own].filter((x) => near(x) && (e.sender || inside(x)))
     return page(origin, top, e, o, ours, tracks, new Map(maps.map((m) => [m.room, m.sha])), others, older)
   }
-  app.get('/api/next/:id{[0-9][a-z0-9-]*\\.json}', async (c) => {
+  // The number of a chapter comes first, or the name of a file that has none. Other names are other addresses.
+  const named = BASELINES.flatMap(({ id }) => (/^\d/.test(id) ? [] : [id])).join('|')
+  app.get(`/api/next/:id{(?:[0-9]|(?:${named})-)[a-z0-9-]*\\.json}`, async (c) => {
     const id = c.req.param('id').slice(0, -5)
     const s = await site()
     const [ours] = await rows<{ brief: Brief; d: Detail }>(

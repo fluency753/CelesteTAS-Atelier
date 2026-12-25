@@ -1,5 +1,6 @@
 // One place: what to do with it, and its rooms side by side.
 import { get, type Page } from './api.js'
+import { baseline } from './baselines.js'
 import { mount, type Compared, type Options } from './compare.js'
 import { pad } from './keys.js'
 import {
@@ -22,6 +23,7 @@ import {
   room,
   roomList,
   saves,
+  short,
   signed,
   slug,
   status,
@@ -65,6 +67,7 @@ function alertOf(e: Place) {
       : '下面是照旧版改的，不能直接替换，要重新对一遍。'
   }</p>`
 }
+const fileOf = (e: Place) => baseline(e.chapter)!.path.replace(/^.*\//, '')
 /** What to do with a change: copy the keys, or download a file with it put in. */
 function use(e: Place, own: boolean) {
   const changes = e.changes!
@@ -91,7 +94,7 @@ function use(e: Place, own: boolean) {
   const at = (c: Change) =>
     `${several('room') ? esc(c.room) + '，' : ''}${several('file') ? esc(c.file) + ' ' : ''}${span(c)}`
   const download = (first: boolean) =>
-    `<a class="btn${first ? ' main' : ''}" href="${esc(here(file.url))}" download>下载改好的 ${e.chapter}.tas</a>`
+    `<a class="btn${first ? ' main' : ''}" href="${esc(here(file.url))}" download>下载改好的 ${fileOf(e)}</a>`
   const old = fits ? '' : '照旧版算，'
   const [one] = changes
   const gone = (c: Change) => `<code>${esc(c.old.join(' / '))}</code>`
@@ -216,13 +219,13 @@ export function placeOf(e: Place, crumb: string, view: View = {}, top?: string):
   return {
     title: name(e),
     head: `${crumb}
-<h1 class="place" tabindex="-1"><b>${e.chapter}</b> ${roomList(e.rooms)}${partOf(e)}${saves(e)}</h1>
+<h1 class="place" tabindex="-1"><b>${short(e.chapter)}</b> ${roomList(e.rooms)}${partOf(e)}${saves(e)}</h1>
 <p class="say">${how(e)}${/[！？!?]$/.test(e.how) ? '' : '。'}</p>`,
     html: `<article>${top ?? ''}${alertOf(e)}${lead ? missing() : use(e, own)}
 ${e.tried?.length ? `<h2>试过什么</h2><ul class="tried">${e.tried.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
 <h2>${lead ? '官方版现在怎么走' : drawn ? '两条路线' : '新旧按键'}</h2>
 ${others.length && !lead ? `<p class="sub">${also}</p>` : ''}<div id="cmp"></div>
-${own ? '' : `<p class="next"><a class="btn" href="#c-${e.chapter.toLowerCase()}">${e.chapter} 的其他优化点</a></p>`}</article>`,
+${own ? '' : `<p class="next"><a class="btn" href="#c-${e.chapter.toLowerCase()}">${baseline(e.chapter)!.kind === 'side' ? `${e.chapter} 的其他优化点` : `回到 ${short(e.chapter)}`}</a></p>`}</article>`,
     after() {
       compare(e.compare, {
         chapter: e.chapter,
