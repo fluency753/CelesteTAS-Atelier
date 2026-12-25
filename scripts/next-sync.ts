@@ -238,6 +238,11 @@ export function plan(rows: Rows, have: Stored, seeds: string[]) {
     have.files,
     (a, name) => a.name === name,
   )
+  const tracks = compare(
+    by(rows.tracks, (t) => t.sha),
+    have.tracks,
+    (a, made) => a.d.made === made,
+  )
   return {
     entries,
     // What is not in the list any more stays: it is what was played last.
@@ -250,13 +255,7 @@ export function plan(rows: Rows, have: Stored, seeds: string[]) {
       gone: [],
     },
     files: left({ ...files, gone: files.gone.filter((sha) => !kept.has(sha)) }),
-    tracks: left(
-      compare(
-        by(rows.tracks, (t) => t.sha),
-        have.tracks,
-        (a, made) => a.d.made === made,
-      ),
-    ),
+    tracks: left({ ...tracks, gone: tracks.gone.filter((sha) => !rows.keeps.includes(sha)) }),
     maps: compare(
       by(rows.maps, (m) => `${m.chapter} ${m.room}`),
       have.maps,

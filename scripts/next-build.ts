@@ -122,6 +122,8 @@ export type Rows = {
   relabelled: string[]
   /** Files of other kinds whose part of the list is not right: what the site has of them is not gone. */
   stays: string[]
+  /** Routes that could not be read this time: what the site has of them is not gone. */
+  keeps: string[]
   /** What to tell whoever runs the command. */
   notes: string[]
 }
@@ -138,7 +140,17 @@ const names = (label: string, known: Set<string>) =>
 /** `r-01 前一处` is the first of two changes in r-01, `r-01 开头` is one at its beginning. */
 const partOf = (label: string) => /\s(\S*处|开头|末尾)$/.exec(label)?.[1]
 /** A route in the lists of the folder. */
-type Listed = { 章: string; sha256: string; 总计时: number; 计时种类: Kind; 路线: string; 房间图?: string }
+type Listed = {
+  章: string
+  sha256: string
+  总计时: number
+  /** Old official files do not say their time. Then it is that of the simulator, and there is nothing to compare. */
+  计时种类: Kind | '没写'
+  路线: string
+  房间图?: string
+  /** The first 12 letters of the checksum of the route itself. With it the file is only opened when it is new. */
+  路线指纹?: string
+}
 /** The chapter whose rooms a file plays. */
 const roomsOf = (id: string) => baseline(id)?.of ?? id
 /** One of a file with a single change in it, and the rooms where ours has another one. */
@@ -857,21 +869,36 @@ export async function build(
     }
   }
   const tracks: Rows['tracks'] = []
+  const keeps: string[] = []
   type From = { lines: string[]; reads: Reads; path: string; commit?: string }
+  const planOf = (t: Listed) => {
+    const plan = plans.get(roomsOf(t.章))
+    must(plan, `${t.路线}：没有它的房间图`)
+    return plan
+  }
+  /** What a route in the database says it was made of. */
+  const madeOf = (t: Listed, print: string, only?: string[]) =>
+    [CUTTER, print, planOf(t).made, ...(only ? [hash(only.join()).slice(0, 6)] : [])].join('-')
+  /** The site has it, cut in the very same way. */
+  const stored = (t: Listed, made: string) => {
+    const sha = t.sha256.slice(0, 12)
+    if (before.tracks.get(sha) !== made) return false
+    tracks.push({ sha, chapter: t.章, d: { made } as TrackInfo, pieces: null })
+    return true
+  }
   /** `only`: the rooms to keep of it. */
   const draw = (t: Listed, { lines, reads, path, commit }: From, only?: string[]) => {
     const sha = t.sha256.slice(0, 12)
-    const plan = plans.get(roomsOf(t.章))
-    must(plan, `${t.路线}：没有它的房间图`)
+    const plan = planOf(t)
     const raw = read('routes/' + t.路线)
-    const some = only ? '-' + hash(only.join()).slice(0, 6) : ''
-    const made = `${CUTTER}-${hash(raw).slice(0, 12)}-${plan.made}${some}`
+    const print = hash(raw).slice(0, 12)
+    must((t.路线指纹 ?? print) === print, `${t.路线}：路线指纹对不上`)
+    const made = madeOf(t, print, only)
     must(hash(unsplit(lines)) === t.sha256, `${t.路线}：和它对应的 .tas 对不上`)
-    must(times(lines)[t.计时种类]?.frames === t.总计时, `${t.路线}：计时和 .tas 对不上`)
-    if (before.tracks.get(sha) === made) {
-      tracks.push({ sha, chapter: t.章, d: { made } as TrackInfo, pieces: null })
-      return
-    }
+    const told = times(lines)
+    if (t.计时种类 === '没写') must(!Object.keys(told).length, `${t.路线}：写着没写计时，可是 .tas 里有`)
+    else must(told[t.计时种类]?.frames === t.总计时, `${t.路线}：计时和 .tas 对不上`)
+    if (stored(t, made)) return
     const track = JSON.parse(raw.toString()) as Track
     must(track.格式 === 'celeste-route/2', `${t.路线}：格式是 ${track.格式}，要用现在的工具重导`)
     const timed = track.t.split('1').length - 1 + track.没放的
@@ -972,8 +999,9 @@ export async function build(
       const body = read(t.文件.replaceAll('\\', '/'))
       must(hash(body) === t.sha256, `${t.文件}：SHA-256 对不上`)
       const lines = split(body.toString())
-      const timing = times(lines)[t.计时种类]
-      must(timing, `${t.文件}：没有${t.计时种类}`)
+      const kind = t.计时种类 as Kind
+      const timing = times(lines)[kind]
+      must(timing, `${t.文件}：没有${kind}`)
       const o = official[t.章]
       const n = versionAt(t.章, t.改自, t.文件)
       const { reads, name: path } = await openFiles(t.章, n)
@@ -991,7 +1019,7 @@ export async function build(
       const file: Older = {
         ...timing,
         ...keep(t.章, t.文件.replace(/^.*[\\/]/, ''), body),
-        timing: t.计时种类,
+        timing: kind,
         reads: readsOf(lines),
         base: { commit: o.history.v[n][3] },
         at: time ? moment(`${day}T${time.padEnd(8, ':00')}`) : day,
@@ -1048,6 +1076,58 @@ export async function build(
   }
   for (const { t, from, only } of some.values())
     await late('没放上去的路线', () => draw(t, from, [...only].sort()))
+  // Older official versions. Each other way that a room with a change or a lead in it was ever played is taken from
+  // the newest version that has it, and nothing else is cut out of that one.
+  const OLD = 'routes/index_旧版.json'
+  const old = await listed<Whole>(OLD)
+  const versionIn = (t: Whole) => {
+    const v = official[t.章]?.history.v ?? []
+    const is = (x: (typeof v)[number]) => x[6].startsWith(t.sha256.slice(0, 12))
+    const n = v.findIndex((x) => !!t.提交 && x[3].startsWith(t.提交) && is(x))
+    return n < 0 ? v.findLastIndex(is) : n
+  }
+  const failed: string[] = []
+  if (existsSync(join(folder, OLD)) && !old.length) {
+    const theirs = Object.values(official).flatMap((o) => o.history.v.map((x) => x[6].slice(0, 12)))
+    keeps.push(...theirs.filter((sha) => before.tracks.has(sha)))
+  }
+  for (const id of new Set(old.map((t) => t.章))) {
+    const own = new Set([...entries, ...sent].filter((e) => e.chapter === id).flatMap((e) => e.rooms))
+    const o = official[id]
+    if (!o) {
+      failed.push(`没有 ${id} 这一章`)
+      continue
+    }
+    const ways = (n: number) =>
+      (n < 0 ? [] : roomsAt(o, n)).map(([room, h]) => ({ room, way: `${room} ${h}` }))
+    const has = new Set(roomsNow(o.now).map(([room, h]) => `${room} ${h}`))
+    for (const t of index.filter((t) => t.章 === id && t.提交))
+      ways(versionIn(t)).forEach((w) => has.add(w.way))
+    const mine = old.filter((t) => t.章 === id).map((t) => ({ t, n: versionIn(t) }))
+    for (const [i, { t, n }] of mine.sort((a, b) => b.n - a.n).entries()) {
+      const sha = t.sha256.slice(0, 12)
+      if (tracks.some((x) => x.sha === sha)) continue
+      try {
+        must(n >= 0, `${t.路线}：官方历史里没有这一份`)
+        const news = ways(n).filter(({ room, way }) => own.has(room) && !has.has(way))
+        if (!news.length) continue
+        const only = news.map((w) => w.room).sort()
+        if (!t.路线指纹 || !stored(t, madeOf(t, t.路线指纹, only))) {
+          say(`路线，${id} 的旧版 ${i + 1}/${mine.length}`)
+          const { name: path, ...text } = await openFiles(id, n)
+          draw(t, { ...text, path, commit: o.history.v[n][3] }, only)
+        }
+        news.forEach((w) => has.add(w.way))
+      } catch (e) {
+        failed.push((e as Error).message)
+        if (before.tracks.has(sha)) keeps.push(sha)
+      }
+    }
+  }
+  if (failed.length) {
+    const more = failed.length > 5 ? `，一共 ${failed.length} 份` : ''
+    notes.push(`没放上去的旧版路线：${failed.slice(0, 5).join('；')}${more}`)
+  }
   const drawn = (c: Chapter) => {
     const sha = c.ours[0].sha.slice(0, 12)
     return tracks.some((t) => t.sha === sha) || (stays.includes(c.id) && before.tracks.has(sha))
@@ -1072,5 +1152,5 @@ export async function build(
   }
   const others = runs.filter((o) => !chapters.some((c) => c.id === o.id))
   const all = { files: [...files.values()], tracks, maps }
-  return { uploader, entries, chapters, others, ...all, relabelled, stays, notes }
+  return { uploader, entries, chapters, others, ...all, relabelled, stays, keeps, notes }
 }

@@ -96,7 +96,8 @@ const HTML = `
 
 /** What each version is called, in full and behind 甲 or 乙, with days by the calendar of this computer. */
 function called(ways: Compared['versions'], base?: string) {
-  const taken = new Set<string>()
+  const all = ways.filter((v) => v.id[0] === 'y').map((v) => here(v.date!).join(' '))
+  const alone = (when: string) => all.filter((x) => x.startsWith(when)).length === 1
   return ways.map((v) => {
     if (v.id === 'base') {
       const short = `官方版 ${here(base!)[0]}`
@@ -109,9 +110,8 @@ function called(ways: Compared['versions'], base?: string) {
     }
     if (v.id[0] !== 'y') return { ...v, short: v.id === 'official' ? '官方版' : v.name }
     const [day, time] = here(v.date!)
-    // The month will do for the first one in it, and the day for the first one of that day.
-    const when = [day.slice(0, 7), day].find((w) => !taken.has(w)) ?? `${day} ${time}`
-    taken.add(when)
+    // The month will do for the only one in it, and the day for the only one of that day.
+    const when = [day.slice(0, 7), day].find(alone) ?? `${day} ${time}`
     return { ...v, name: `旧版 ${when}`, short: `${when} 旧版` }
   })
 }
