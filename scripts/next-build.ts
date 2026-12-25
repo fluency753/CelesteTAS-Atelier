@@ -48,7 +48,7 @@ import { readLeads, type Lead } from './next-leads.js'
 import { wholeRuns } from './next-whole.js'
 
 /** Raise this when the way routes are cut changes, so that a sync replaces the pieces. */
-const CUTTER = 3
+const CUTTER = 4
 /** Exports of the first format have nothing new to cut: what the site has of them stays, and stays as it is
  *  named, until those of the second take their place. */
 const cutter = (raw: Buffer) => (raw.subarray(0, 40).includes('"celeste-route/1"') ? 2 : CUTTER)

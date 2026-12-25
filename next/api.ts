@@ -318,6 +318,7 @@ export type Piece = {
   pn: Record<string, string | Runs> & { jk: [row: number, kind: string][] }
   mv: Record<string, [row: number, x: number, y: number][]>
   on: Record<string, [row: number, awake: number][]>
+  /** The last row on which something is there. -1: it never was on this visit. */
   gone: Record<string, number>
   runs: [frames: number, line: number][]
   /** Things the map does not have: they came later, or came along from another room. `mv` says from when on. */

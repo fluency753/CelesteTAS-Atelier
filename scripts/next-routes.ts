@@ -158,11 +158,12 @@ export function cut(track: Track, lines: Line[], maps: Map<string, RoomMap>) {
     Object.entries(things).flatMap(
       ([id, v]): { room: string; id: string; e: Omit<Entity, 'id'>; v: Thing }[] => {
         const type = id.split(/[#~]/)[0]
-        if (hidden(type) || !(v.t || v.拿)) return []
         const e = v.t
           ? { t: v.t, k: v.k!, d: v.d, b: v.b, b2: v.b2 }
           : maps.get(room)?.ents.find((e) => `${e.t}#${e.id}` === id)
-        if (!e) return []
+        // Theo and a jellyfish are carried, what can be collected follows. The rest stays in its room.
+        const held = e?.b2?.some(([use]) => use === '抓')
+        if (!e || hidden(type) || !(v.t || v.拿 || held)) return []
         const at = {
           t: e.t,
           x: v.s[0][1],
@@ -250,6 +251,12 @@ export function cut(track: Track, lines: Line[], maps: Map<string, RoomMap>) {
       add(key, v)
       own.push({ ...e, id: key } as Entity)
     }
+    // Whoever comes in with Theo does not find the one who waits in that room.
+    if (own.some((e) => e.t === 'TheoCrystal'))
+      for (const e of plan?.ents ?? []) {
+        const id = `${e.t}#${e.id}`
+        if (e.t === 'TheoCrystal' && !track.mv[name]?.[id]) gone[id] = -1
+      }
     // Row r shows what was pressed on row r-1, so the first line belongs to row 1.
     const runs: [frames: number, line: number][] = []
     const until = Math.min(starts.find((row) => row > from) ?? Infinity, segment(from)[1])

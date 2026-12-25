@@ -60,10 +60,10 @@ function route(mv: Track['mv']): Track {
     mv,
   }
 }
-const pieces = (mv: Track['mv']) => {
+const pieces = (mv: Track['mv'], on = maps) => {
   const lines = flat(split(text), {}, '1A.tas')
   eq(frames(lines).length, 60)
-  return cut(route(mv), lines, maps).visits.map((v) => v.body as unknown as Piece)
+  return cut(route(mv), lines, on).visits.map((v) => v.body as unknown as Piece)
 }
 
 test('the map has what touches the player, and areas that change how a room is played', () => {
@@ -98,6 +98,24 @@ test('a berry follows into the next room until it counts, and one that lies ther
   eq([b.mv[id].map((m) => m[0]), b.gone[id]], [[0, 1, 10], 15])
   const [, none] = pieces({ a: { 'Strawberry#5': { s: [[0, 40, 80, 1]], e: 29 } } })
   eq(none.own, undefined)
+})
+
+test('Theo stays when he is carried into the next room, and then nobody else waits there', () => {
+  const theo = (id: number, x: number): RoomMap['ents'][number] => ({
+    ...{ t: 'TheoCrystal', id, x, y: 100, k: '触发' },
+    b: [['方', 8, 10, -4, -10]],
+    b2: [['抓', '方', 16, 22, -8, -16]],
+  })
+  const two = new Map([room('a', 0, [theo(3, 60)]), room('b', 320, [theo(3, 340)])].map((r) => [r.name, r]))
+  const way: [number, number, number, number][] = [[0, 60, 100, 1], [10, 80, 90, 1], [30, 330, 90, 1], [50, 480, 90, 1]] // prettier-ignore
+  const [a, b] = pieces({ a: { 'TheoCrystal#3': { s: way, e: 59 } } }, two)
+  eq([a.own, a.gone, a.mv['TheoCrystal#3'].length], [undefined, {}, 2])
+  const id = 'TheoCrystal#3@a'
+  eq([b.own!.map((e) => [e.id, e.b2]), b.mv[id][0]], [[[id, [['抓', 16, 22, -8, -16]]]], [0, 330, 90]])
+  eq(b.gone, { 'TheoCrystal#3': -1 })
+  // Left behind in his room, he is not there in the next one, where another one waits.
+  const [, alone] = pieces({ a: { 'TheoCrystal#3': { s: way.slice(0, 2), e: 28 } } }, two)
+  eq([alone.own, alone.gone], [undefined, {}])
 })
 
 test('what the map does not have is in the room where it is, not where it was noted down', () => {

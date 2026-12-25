@@ -259,7 +259,7 @@ test('the new site: sync, pages and the official repository', async (t) => {
       const { tracks } = await build(other, EXTRA, seeds.chapters, none, repo.textAt)
       return tracks.map((x) => x.d.made.split('-')[0])
     }
-    eq([await cutter(1), await cutter(2)], [['2'], ['3']])
+    eq([await cutter(1), await cutter(2)], [['2'], ['4']])
   })
   await t.test('two changes that meet on the same lines: our file says how that room is played', async () => {
     const [r1, r2, r3] = ROOMS['2B'].map(([, lines]) => lines)
