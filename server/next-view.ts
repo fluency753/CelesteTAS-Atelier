@@ -7,6 +7,7 @@ import {
   gameCheck,
   mark,
   roomOf,
+  type Fingerprint,
   type GameCheck,
   type Version,
 } from '../next/core.js'
@@ -220,7 +221,12 @@ export function page(
   }
   const official = tracks.find((t) => t.sha === now.text.split('-')[0])
   const compare = e.before.map(([room]): RoomWays => {
-    const versions = ways(room, e, o, ours, tracks, older)
+    // Somebody went on from the very way it has here, and ours plays the room their way by now.
+    const [mine, is] = [e.after, ours?.rooms].map((keys) => new Map(keys).get(room))
+    const has = (keys: Fingerprint[] | undefined, h?: string) =>
+      h !== undefined && !!keys?.some(([r, k]) => r === room && k === h)
+    const left = others.some((x) => has(x.on?.keys, mine) && has(x.after, is))
+    const versions = ways(room, e, o, ours, tracks, older, left)
     const [sha, , n] = versions.find((v) => v.route)?.route?.split(/[-/]/) ?? []
     const name = sha && tracks.find((t) => t.sha === sha)!.rooms[+n]
     return {
@@ -278,6 +284,8 @@ export function ways(
   ours: Ours | undefined,
   tracks: Track[],
   older: Older[] = [],
+  /** Our file has something better there that began with this one. */
+  left = false,
 ): Way[] {
   const { h, v } = o.history
   const routeOf = (text: string) => {
@@ -328,7 +336,7 @@ export function ways(
       out.push({ id, name, source: 'atelier', text, hash, route: routeOf(text) })
     const its = () =>
       e.download && after !== undefined && add('new', '这处的改法', e.download.sha.slice(0, 12), after)
-    if (e.sender && !(kept && mine === after)) {
+    if ((e.sender || left) && !(kept && mine === after)) {
       // Our file does not have it, or has it in another form, and may play the room in a third way.
       its()
       if (kept && mine !== today?.[1]) add('ours', '收录版', ours!.sha.slice(0, 12), mine)

@@ -521,6 +521,12 @@ test('what visitors sent in: the commands, their account and the backup', async 
     // The file it was made on is not ours any more, and it is still there to be compared with.
     const { answer: page } = await ask<Page>('Kai', id + '.json')
     eq([page.made_on!.frames, page.compare[0].against], [total - 3, 'on'])
+    // Ours in that room is what they went on from. It is still told as it was found, with what came of it.
+    const { answer: mineToo } = await ask<Page>('Kai', '3c-r-01.json')
+    const shown = (p: Page) => p.compare[0].versions.map((v) => [v.id, v.name])
+    eq(shown(mineToo), [['official', '官方版（现在的）'], ['new', '这处的改法'], ['ours', '收录版']]) // prettier-ignore
+    const { answer: beside } = await ask<Page>('Kai', '3c-r-02.json')
+    eq(shown(beside), [['official', '官方版（现在的）'], ['new', '收录版']]) // prettier-ignore
     const { answer: there } = await ask<TextPage>('Kai', `text/3c/${hash(first).slice(0, 12)}.json`)
     eq(there.lines, split(first))
     eq(await sync(ours('r-01')), [[], ['3c-r-01', '3c-r-02']])
