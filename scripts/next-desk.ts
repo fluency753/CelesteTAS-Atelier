@@ -10,7 +10,7 @@ import { HIDDEN, LIMITS, simulatedOf, type Event, type Kind, type Mode, type Sta
 import { here } from '../next/time.js'
 import { Problem, hash, now } from '../server/core.js'
 import { again, fromFile } from '../server/next-check.js'
-import type { Brief, Entry } from '../server/next-data.js'
+import type { Brief, Detail, Entry } from '../server/next-data.js'
 import { COME_BACK } from '../server/next-desk.js'
 import { moment, type Fetch } from '../server/next-official.js'
 import { Refused } from './next-build.js'
@@ -148,66 +148,103 @@ export async function failed(db: Pool, id: string, why: string, write: boolean) 
   })
 }
 
-/** Works out once more what these change. It is for what was sent in before the site could tell that a file was
- *  made on ours: those say from then on what is new about them. The others are not touched. */
-export async function recount(db: Pool, ids: string[], write: boolean, github: Fetch) {
+/** What the simulator made of a file in ours. `rooms`: the ones that are another way in our file with it, and
+ *  `frames`: by how much that is faster. `into`: our file before that, and `on`: the one it was made on, each by its
+ *  checksum or the first letters of it, or `OFFICIAL`. */
+export type Count = { id: string; rooms: string[]; frames: number; into: string; on: string }
+export const OFFICIAL = /^(官方版|official)$/
+/** Writes down what a file is worth in ours. The site only shows it. One that waited for this comes on the list. */
+export async function count(db: Pool, c: Count, write: boolean, github: Fetch) {
   const said = (e: Brief) => `${e.chapter} ${e.rooms.join('、')}，-${e.frames}f`
+  const { id, frames, rooms } = c
+  if (!Number.isInteger(frames) || frames < 1 || frames > LIMITS.frames)
+    throw new Refused(`帧数要是 1 到 ${LIMITS.frames} 的整数，这里是 ${c.frames}`)
   return run(db, write, async (sql) => {
-    const out: string[] = []
-    const { rows } = await sql.query(
-      `select id,stage,sha,body,chapter,d from atelier_desk.submissions
-       where id=any($1) and kind='tas' and stage in ('waiting','listed') order by id${write ? ' for update' : ''}`,
-      [ids],
-    )
-    const lost = ids.filter((id) => !rows.some((r) => r.id === id))
-    if (lost.length) throw new Refused(`交来的里没有 ${lost.join('、')}，或者它不是文件，或者撤回、退回了`)
-    for (const { id, stage, sha, body, chapter, d } of rows) {
-      const text = unpack(body, sha)?.toString()
-      if (!text) throw new Refused(`${id}：库里的文件和它的 SHA-256 对不上`)
-      const known = await knownOf(sql, github)
-      // Nobody can have gone on with a file of ours that already had all of this in it.
-      const c = known.chapters.get(chapter)
-      const had = (rooms?: Fingerprint[]) => {
-        const keys = new Map(rooms)
-        return (d.entry as Entry).after!.every(([room, h]) => keys.get(room) === h)
-      }
-      if (c)
-        known.chapters.set(chapter, {
-          ...c,
-          ours: c.ours.filter((f) => !had(f.rooms)),
-          older: c.older?.filter((f) => !had(f.keys)),
-        })
-      const made = await fromFile(text, chapter, {
-        ...known,
-        entries: known.entries.filter((e) => e.id !== id),
-      }).catch((e) => {
-        if (e instanceof Problem) return String(e.details.say ?? e.code)
-        throw e
-      })
-      const stays =
-        typeof made === 'string'
-          ? made
-          : !made.entry.on
-            ? '照官方版改的'
-            : made.entry.on.sha === d.entry.on?.sha
-              ? '已经照收录版算了'
-              : ''
-      if (typeof made === 'string' || stays) {
-        out.push(`  ${id}：${said(d.entry)}，不动：${stays}`)
-        continue
-      }
-      const entry = again(made, d.entry)
-      out.push(`  ${id}：${said(d.entry)}`, `    改成 ${said(entry)}，照 ${entry.on!.frames} 帧的收录版算`)
-      if (!write) continue
-      await sql.query(
-        `update atelier_desk.submissions set d=jsonb_set(d,'{entry}',$2::jsonb),rev=rev+1,log=log||$3::jsonb
-         where id=$1`,
-        [id, JSON.stringify(entry), event({ what: 'recounted' })],
-      )
-      if (stage === 'listed') await changed(sql)
+    const { row, held } = await toCount(sql, id, write)
+    const known = await knownOf(sql, github)
+    const { chapter, d } = row
+    const there = known.rooms.find((r) => r.id === chapter)!.rooms.map(([r]) => r.split('#')[0])
+    const odd = rooms.filter((r) => !there.includes(r))
+    if (odd.length || !rooms.length) throw new Refused(`${chapter} 没有这间房：${odd.join('、')}`)
+    const mine = known.chapters.get(chapter)
+    const fileOf = (sha: string) => {
+      if (OFFICIAL.test(sha)) return undefined
+      const f = [...(mine?.ours ?? []), ...(mine?.older ?? [])].find((f) => f.sha.startsWith(sha))
+      if (sha.length < 12 || !f) throw new Refused(`${chapter} 的收录版里没有 ${sha}，现在的和以前的都没有`)
+      return f
     }
-    return [...out, write ? '改好了。' : NOT_YET]
+    const [into, on] = [fileOf(c.into), fileOf(c.on)]
+    const has = (e: Pick<Brief, 'before'>, room: string) => e.before.some(([r]) => r.split('#')[0] === room)
+    // The lines to replace are those against the file it was made on, and only where it counts.
+    let entry: Brief & Detail = d.entry
+    if (entry.on?.sha !== on?.sha || !rooms.every((r) => has(entry, r))) {
+      const text = unpack(row.body, row.sha)?.toString()
+      if (!text) throw new Refused(`${id}：库里的文件和它的 SHA-256 对不上`)
+      const entries = known.entries.filter((e) => e.id !== id)
+      const made = await fromFile(text, chapter, { ...known, entries, on: on?.sha ?? null }).catch((e) => {
+        throw e instanceof Problem ? new Refused(`${id}：${e.details.say ?? e.code}`) : e
+      })
+      entry = again(made, entry)
+    }
+    if (!rooms.some((r) => has(entry, r))) throw new Refused(`${id}：${rooms.join('、')} 他都没改`)
+    const keep = (room: string) => rooms.includes(room.split('#')[0])
+    const then = new Map(into && 'keys' in into ? into.keys : into?.rooms)
+    if (entry.after!.filter(([r]) => keep(r)).every(([r, h]) => then.get(r) === h))
+      throw new Refused(
+        `${chapter} 的那份收录版（${into?.frames} 帧）里已经有他这一处，并进去以前的是更早的一份`,
+      )
+    const keys = (list: Fingerprint[]) => list.filter(([r]) => keep(r))
+    const only = <T>(all: Record<string, T>) =>
+      Object.fromEntries(Object.entries(all).filter(([r]) => keep(r)))
+    const now: Brief & Detail = {
+      ...entry,
+      ...{ rooms, frames, before: keys(entry.before), after: keys(entry.after!) },
+      ...(entry.on && { on: { ...entry.on, keys: keys(entry.on.keys) } }),
+      into: { sha: into?.sha, frames: into?.frames ?? entry.base.frames },
+      blocks: entry.blocks!.filter((b) => keep(b.room)),
+      places: only(entry.places),
+      starts: entry.starts && only(entry.starts),
+    }
+    const was = `  ${id}：${said(d.entry)}${held ? '，待算' : ''}`
+    const is = `    写成 ${said(now)}，并进去以前是 ${now.into!.frames} 帧${held ? '，写完就公开' : ''}`
+    if (!write) return [was, is, NOT_YET]
+    const sim = held && { what: 'listed' as const, sim: simulatedOf(row.log)!.sim }
+    await sql.query(
+      `update atelier_desk.submissions set d=jsonb_set(d,'{entry}',$2::jsonb),rev=rev+1,
+         log=log||$3::jsonb||coalesce($4::jsonb,'[]'),stage='listed',listed=coalesce(listed,now()) where id=$1`,
+      [id, JSON.stringify(now), event({ what: 'counted' }), sim ? event(sim) : null],
+    )
+    await changed(sql)
+    return [was, is, '写好了。']
   })
+}
+/** One that saves nothing in our file goes back to its sender. */
+export const useless = (db: Pool, id: string, write: boolean) =>
+  run(db, write, async (sql) => {
+    const { row, held } = await toCount(sql, id, write)
+    if (!held) throw new Refused(`${id} 已经公开了，要撤下来用 failed`)
+    const reason = '收录版里这一间已经一样快，或者更快，并进来不省帧'
+    if (write)
+      await sql.query(
+        `update atelier_desk.submissions set stage='returned',rev=rev+1,log=log||$2::jsonb where id=$1`,
+        [id, event({ what: 'returned', reason })],
+      )
+    return [`  ${id}：退回给交的人，原因：${reason}`, write ? '退回了。' : NOT_YET]
+  })
+/** A file that the simulator let through and that waits for this, or one that is on the list. */
+async function toCount(sql: PoolClient, id: string, write: boolean) {
+  const [row] = (
+    await sql.query(
+      `select id,stage,sha,body,chapter,d,log from atelier_desk.submissions
+       where id=$1 and kind='tas'${write ? ' for update' : ''}`,
+      [id],
+    )
+  ).rows
+  if (!row) throw new Refused(`交来的里没有 ${id}，或者它不是文件`)
+  const held = row.stage === 'waiting' && simulatedOf(row.log)?.is === 'passed'
+  if (!held && row.stage !== 'listed')
+    throw new Refused(`${id} ${STAGES[row.stage as Exclude<Stage, 'listed'>]}，还不能算`)
+  return { row, held }
 }
 
 /** Where a file goes in the folder. Neither part can lead out of it, and Windows takes both: it has names
@@ -228,6 +265,8 @@ function about({ id, sha, log, d: { entry: e, sender } }: Row) {
     章: e.chapter,
     房间: e.rooms,
     省几帧: e.frames,
+    /** Then the two above are only what the site makes of it, and `count` is still to come. */
+    待算: !e.into,
     文件: spot(id, name),
     'SHA-256': sha,
     计时: { 种类: e.base.timing, 时间: time, 帧: frames },
@@ -268,8 +307,9 @@ export async function waiting(db: Pool, dir: string) {
   if (existsSync(dir) && (!statSync(dir).isDirectory() || readdirSync(dir).length))
     throw new Refused(`${dir} 里已经有东西了，换一个空文件夹`)
   const rows: (Row & { body: Buffer | null })[] = await run(db, false, async (sql) => {
-    const found = await sql.query(`select id,d,log,sha,body from atelier_desk.submissions
-      where stage='listed' and kind='tas' and not played order by listed,id`)
+    const found = await sql.query(`select id,stage,d,log,sha,body from atelier_desk.submissions
+      where kind='tas' and not played and (stage='listed' or stage='waiting' and log->-1->>'what'='passed')
+      order by listed,sent,id`)
     return found.rows
   })
   if (!rows.length) return ['没有待实机的文件。']

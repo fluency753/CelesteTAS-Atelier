@@ -11,7 +11,7 @@ import type { Form, SentPage } from '../next/desk.js'
 import { seed, users } from '../scripts/fixtures.js'
 import { local } from '../scripts/local.js'
 import { Refused, build, type Extra } from '../scripts/next-build.js'
-import { NOT_YET, desk, failed, played, recount, spot, turn, waiting } from '../scripts/next-desk.js'
+import { NOT_YET, count, desk, failed, played, spot, turn, useless, waiting } from '../scripts/next-desk.js'
 import { accountSql, keep, putBack } from '../scripts/next-online.js'
 import { load, missing, plan, total, write } from '../scripts/next-sync.js'
 import { hash } from '../server/core.js'
@@ -237,6 +237,7 @@ test('what visitors sent in: the commands, their account and the backup', async 
       'SHA-256': hash(text),
       计时: { 种类: '章节计时', 时间: time, 帧: frames },
       改自: { 文件: '5C.tas', 提交: repo.commits[0].sha, 日期: day(1), 帧: frames + 2 },
+      待算: true,
       照收录版改: null,
       附属文件: ['5S.tas'],
       模拟器: null,
@@ -511,35 +512,37 @@ test('what visitors sent in: the commands, their account and the backup', async 
       new RegExp(`照收录版改：3C\\.tas，${total - 3} 帧`),
     )
 
-    // Sent in before the site could tell: then everything that ours had already was under their name.
-    const was = {
-      ...(await row(id)).d,
-      entry: { ...entry, on: undefined, rooms: ['r-01', 'r-02'], frames: 4 },
-    }
-    await host.query('update atelier_desk.submissions set d=$2 where id=$1', [id, was])
-    const count = (ids: string[], db = mine, write = false) => recount(db, ids, write, repo.fetch)
+    // The simulator tells what it saves in ours, and nothing on the site works that out again.
+    const c = { id, rooms: ['r-01'], frames: 2, into: hash(first).slice(0, 12), on: hash(first) }
+    const tell = (more: object = {}, db = mine, write = false) =>
+      count(db, { ...c, ...more }, write, repo.fetch)
     await quiet(async () => {
-      eq(await count([id]), [
-        `  ${id}：3C r-01、r-02，-4f`,
-        `    改成 3C r-01，-1f，照 ${total - 3} 帧的收录版算`,
+      eq(await tell(), [
+        `  ${id}：3C r-01，-1f`,
+        `    写成 3C r-01，-2f，并进去以前是 ${total - 3} 帧`,
         NOT_YET,
       ])
-      eq((await count([one], host, true))[0], `  ${one}：2B r-01，-1f，不动：照官方版改的`)
-      await refused(count([id, gone, 'x'], host, true), new RegExp(`^交来的里没有 ${gone}、x，或者`))
-      await assert.rejects(count([id], mine, true), /permission denied/)
+      await refused(tell({ id: gone }), /撤回了，还不能算$/)
+      await refused(tell({ id: 'x' }), /^交来的里没有 x，/)
+      await refused(tell({ frames: 0 }), /^帧数要是 1 到/)
+      await refused(tell({ rooms: ['r-01', 'z-9'] }), /^3C 没有这间房：z-9$/)
+      await refused(tell({ rooms: ['r-02'] }), /r-02 他都没改$/)
+      await refused(tell({ into: 'f'.repeat(12) }), /^3C 的收录版里没有 f+，/)
+      await refused(useless(mine, id, true), /已经公开了，要撤下来用 failed$/)
+      await assert.rejects(tell({}, mine, true), /permission denied/)
     })
     const [stored, before] = [await row(id), await rev()]
-    eq((await count([id], host, true)).at(-1), '改好了。')
+    eq((await tell({}, host, true)).at(-1), '写好了。')
     const is = await row(id)
-    eq(is.log.at(-1).what, 'recounted')
-    eq(is, { ...stored, d: { ...was, entry }, rev: stored.rev + 1, log: [...stored.log, is.log.at(-1)] })
+    const into = { sha: hash(first), frames: total - 3 }
+    eq(is.log.at(-1).what, 'counted')
+    const log = [...stored.log, is.log.at(-1)]
+    eq(is, { ...stored, d: { ...stored.d, entry: { ...entry, frames: 2, into } }, rev: stored.rev + 1, log })
     eq(await rev(), before + 1)
-    eq((await ask<Page>('Kai', id + '.json')).answer.frames, 1)
-    const { answer } = await ask<SentPage>('Lin', `submissions/${id}.json`)
-    eq([answer.frames, answer.log.at(-1)!.what], [1, 'recounted'])
+    const { answer: told } = await ask<Page>('Kai', id + '.json')
+    eq(told.merged, { state: 'not_yet', frames: total - 5, was: total - 3, ours: total - 3, still: false })
 
     // It ran, and is ours from then on, with the entry of ours in the same room beside it.
-    await played(mine, [id], true)
     const now: Mine = {
       chapter: '3C',
       text,
@@ -548,6 +551,10 @@ test('what visitors sent in: the commands, their account and the backup', async 
         { room: 'r-01', frames: 1, single: 'single/3C_r-01_3f.tas', text: faster('3C', 'r-01', 3), sent: id },
       ],
     }
+    const other = new RegExp(`和交来的对不上，${id} 是 3C r-01 -2f`)
+    await refused(sync([...ours('r-01'), now], {}, [first]), other)
+    eq((await tell({ frames: 1 }, host, true)).at(-1), '写好了。')
+    await played(mine, [id], true)
     eq(await sync([...ours('r-01'), now], {}, [first]), [[], []])
     const { answer: index } = await ask<Index>('Kai', 'index.json')
     eq(
@@ -559,13 +566,11 @@ test('what visitors sent in: the commands, their account and the backup', async 
       ],
     )
     eq(index.chapters['3C'].faster_by, 4)
-    await quiet(async () => {
-      // Our file is theirs by now, and once more changes nothing.
-      eq((await count([id], host, true))[0], `  ${id}：3C r-01，-1f，不动：已经照收录版算了`)
-    })
     // The file it was made on is not ours any more, and it is still there to be compared with.
     const { answer: page } = await ask<Page>('Kai', id + '.json')
     eq([page.made_on!.frames, page.compare[0].against], [total - 3, 'on'])
+    eq(page.merged, { state: 'now', frames: total - 4, was: total - 3, ours: total - 4, still: true })
+    await refused(tell({ frames: 1, into: hash(text) }), /帧）里已经有他这一处，并进去以前的是更早的一份$/)
     // Ours in that room is what they went on from. It is still told as it was found, with what came of it.
     const { answer: mineToo } = await ask<Page>('Kai', '3c-r-01.json')
     const shown = (p: Page) => p.compare[0].versions.map((v) => [v.id, v.name])
@@ -586,6 +591,42 @@ test('what visitors sent in: the commands, their account and the backup', async 
     const { answer: there } = await ask<TextPage>('Kai', `text/3c/${hash(first).slice(0, 12)}.json`)
     eq(there.lines, split(first))
     eq(await sync(ours('r-01')), [[], ['3c-r-01', '3c-r-02']])
+    await host.query('delete from atelier_desk.submissions where id=$1', [id])
+  })
+
+  await t.test('nobody else sees it before it is counted', async () => {
+    const id = await file('8B', 'r-02', 2)
+    const event = JSON.stringify({ at: day(4), what: 'passed', sim: 'paper-1' })
+    const c = { id, rooms: ['r-02'], frames: 1, into: '官方版', on: '官方版' }
+    await refused(count(host, c, true, repo.fetch), /还没审，还不能算$/)
+    await host.query('update atelier_desk.submissions set log=log||$2::jsonb where id=$1', [id, event])
+    const own = async () => (await ask<SentPage>('Lin', `submissions/${id}.json`)).answer
+    const waits = await own()
+    eq(
+      [waits.stage, waits.simulated!.is, waits.pending, waits.entry!.pending],
+      ['waiting', 'passed', true, true],
+    )
+    eq((await ask('Kai', id + '.json')).status, 404)
+    const dir = join(empty(), 'x')
+    await waiting(mine, dir)
+    const list = JSON.parse(readFileSync(join(dir, '清单.json'), 'utf8')) as { 编号: string; 待算: boolean }[]
+    eq(
+      list.filter((x) => x.编号 === id).map((x) => x.待算),
+      [true],
+    )
+    const saved = await row(id)
+    eq((await count(host, c, true, repo.fetch)).at(-1), '写好了。')
+    const { answer: p } = await ask<Page>('Kai', id + '.json')
+    eq([p.frames, p.pending, p.download!.replayed, p.merged!.state], [1, undefined, 'simulator', 'not_yet'])
+    eq(
+      (await own()).log.map((e) => e.what),
+      ['sent', 'passed', 'counted', 'listed'],
+    )
+    // Another one that is no faster in ours goes back.
+    await host.query('update atelier_desk.submissions set stage=$2,listed=null,log=$3 where id=$1', [id, 'waiting', JSON.stringify(saved.log)]) // prettier-ignore
+    eq((await useless(mine, id, true)).at(-1), '退回了。')
+    const back = await own()
+    eq([back.stage, back.reason], ['returned', '收录版里这一间已经一样快，或者更快，并进来不省帧'])
     await host.query('delete from atelier_desk.submissions where id=$1', [id])
   })
 

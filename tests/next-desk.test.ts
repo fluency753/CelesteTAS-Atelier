@@ -800,7 +800,7 @@ function justNow(time?: string) {
 }
 const SENT = [
   ...['id', 'kind', 'stage', 'played', 'rev', 'chapter', 'rooms', 'frames', 'how', 'by', 'sender', 'agent'],
-  ...['mine', 'sent', 'listed', 'reason'],
+  ...['mine', 'pending', 'sent', 'listed', 'reason'],
 ] as (keyof Sent)[]
 const SENT_PAGE = [
   ...['entry', 'video', 'file', 'text', 'gap', 'tried', 'comments', 'same_room', 'same', 'also_waiting'],

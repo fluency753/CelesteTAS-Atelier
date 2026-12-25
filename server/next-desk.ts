@@ -339,6 +339,7 @@ export function deskRoutes(
       sender: sender ?? '',
       agent,
       mine: own(r, a),
+      pending: (r.stage === 'waiting' && r.kind === 'tas') || undefined,
       sent: time(r.sent),
       listed: r.listed ? time(r.listed) : undefined,
       reason: back?.reason,
@@ -424,6 +425,7 @@ export function deskRoutes(
       base.listed ?? base.sent,
     )
     if (video) page.video = video
+    if (base.pending) page.pending = true
     const url = `${origin}/api/next/submissions/${r.id}/file.tas`
     if (text !== undefined) {
       // Nobody else can fetch these keys yet, so they come along.

@@ -676,6 +676,15 @@ test('files that wait', async (t) => {
     ])
     await put([])
   })
+  await t.test('held back until somebody has counted what it saves', async () => {
+    const id = await send(faster('8A', 1, 1))
+    eq(await run({ hold: true }), [`  ${id}：通过，从头放到尾，没死，计时对得上。等着算快几帧，先不公开。`])
+    const { stage, log, rev } = await row(id)
+    eq([stage, rev, log.at(-1).what, log.at(-1).sim], ['waiting', 1, 'passed', 'paper-2'])
+    eq((await ask('', id + '.json')).status, 404)
+    eq(await run({ hold: true }), ['没有新稿。'], 'once is enough')
+    await host.query('delete from atelier_desk.submissions where id=$1', [id])
+  })
   await t.test('whoever runs them in the real game sees which the simulator let in', async () => {
     const dir = join(folder, 'waiting')
     await waiting(mine, dir)

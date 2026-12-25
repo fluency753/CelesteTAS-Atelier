@@ -16,7 +16,7 @@
 //   npm run next -- desk off|paused|open     sets it
 //   npm run next -- waiting <empty folder>   copies the files that still have to run in the real game there
 //   npm run next -- played <id>...           notes down that they ran from start to finish
-//   npm run next -- recount <id>...          says of files that were made on ours only what is new about them
+//   npm run next -- count <id> <rooms> <frames> <into> <on>   what a file saves in ours, as the simulator had it
 //   npm run next -- failed <id> "<reason>"   takes one that did not off the list, back to who sent it
 //   npm run next -- archive [<backup>]       makes the read-only archive out of the tables of the old site,
 //                                            which are in this database or in that backup
@@ -38,7 +38,7 @@ import { gather, officialFile, type Text } from '../server/next-official.js'
 import { archive, archiveOf } from './next-archive.js'
 import { Refused, build, type Extra } from './next-build.js'
 import { inWords } from './next-copy.js'
-import { MODES, NOT_YET, desk, failed, played, recount, turn, waiting } from './next-desk.js'
+import { MODES, NOT_YET, count, desk, failed, played, turn, useless, waiting } from './next-desk.js'
 import { history } from './next-history.js'
 import { account, addTables, asOwner, byUrl, fill, keep, online, putBack } from './next-online.js'
 import { judge, kept } from './next-judge.js'
@@ -251,14 +251,21 @@ try {
   } else if (command === 'played') {
     if (!folder) throw new Refused('要写明是哪几条，写它们的编号')
     await on((db) => played(db, given, flag('write')))
-  } else if (command === 'recount') {
-    if (!folder) throw new Refused('要写明是哪几条，写它们的编号')
+  } else if (command === 'count') {
+    const [id, rooms, frames, into, base] = given
+    if (given.length !== 5 && !(given.length === 2 && rooms === '0'))
+      throw new Refused(
+        '要写明编号、房间、帧数、并进去以前的那份收录版、照哪一份改的；并进来不快的，编号后面写 0',
+      )
     const github = kept(join(extraAt, 'official'), fetch)
+    const c = { id, rooms: (rooms ?? '').split(/[、,]/).filter(Boolean), frames: +frames, into, on: base }
+    const work = (db: Pool) =>
+      given.length === 2 ? useless(db, id, flag('write')) : count(db, c, flag('write'), github)
     await on(async (db) => {
-      if (!flag('online') || !flag('write')) return recount(db, given, flag('write'), github)
+      if (!flag('online') || !flag('write')) return work(db)
       // The account of this computer may not change what was sent in. The administrator does this one thing.
       const owner = asOwner(extraAt, '改交来的内容要用管理账号，这台电脑上没有')
-      return recount(owner, given, true, github).finally(() => owner.end())
+      return work(owner).finally(() => owner.end())
     })
   } else if (command === 'failed') {
     if (given.length !== 2) throw new Refused('要写明编号和原因，原因放在一对引号里')
@@ -266,7 +273,7 @@ try {
   } else if (command === 'judge') {
     // Each result is said when it is there: the next file can take some seconds.
     await on(async (db) => {
-      await judge(db, { folder: extraAt, write: flag('write'), say })
+      await judge(db, { folder: extraAt, write: flag('write'), hold: flag('hold'), say })
       return []
     })
   } else if (command === 'archive') {
@@ -288,7 +295,7 @@ try {
   } else
     throw new Refused(
       '可用的命令：sync <清单文件夹>，history <官方仓库副本>，account <项目编号> <地区>，backup，' +
-        'restore <备份文件夹>，desk [off|paused|open]，waiting <空文件夹>，played <编号>…，recount <编号>…，failed <编号> "<原因>"，' +
+        'restore <备份文件夹>，desk [off|paused|open]，waiting <空文件夹>，played <编号>…，count <编号> <房间> <帧数> <并之前> <照哪一份>，failed <编号> "<原因>"，' +
         'judge，archive [<备份文件夹>]',
     )
 } catch (e) {

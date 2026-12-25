@@ -32,6 +32,9 @@ export type Brief = {
    *  the frames, and the lines to replace, are those against this file, and `base` is the official version
    *  under it. `keys`: the rooms it changes, as they are in this file. */
   on?: Timing & { sha: string; name: string; keys: Fingerprint[] }
+  /** Of what a visitor sent in: our file before this was put into it. `rooms` and `frames` are how the two differ,
+   *  as the simulator had it, and nobody works them out here. Without a checksum it is the official file. */
+  into?: { sha?: string; frames: number }
   /** The rooms it changes: their keys on the official version, and ours. */
   before: Fingerprint[]
   after?: Fingerprint[]

@@ -91,6 +91,11 @@ export type RoomWays = {
   against?: string
 }
 export type Page = Head & {
+  /** Nobody has counted yet what it saves in our file: rooms and frames are what the site makes of it. */
+  pending?: boolean
+  /** Of what a visitor sent in: whether it is in our file. `now`: ours is what came of it. `before`: ours is another
+   *  one since, and `still`: this is in there. `frames`: with it, and `was`: before it. */
+  merged?: { state: 'now' | 'before' | 'not_yet'; frames: number; was: number; ours?: number; still: boolean }
   detail?: string
   /** The numbered flag it is near, in the rooms of the summit that have several. */
   flag?: string

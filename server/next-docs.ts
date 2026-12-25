@@ -19,6 +19,7 @@ GET ${o}/api/next/index.json
 GET ${o}/api/next/<id>.json
     One place: "changes" are the lines to replace, "download" is the whole .tas, "with" is what it needs.
     With "made_on" somebody went on with our file of the chapter: "frames" counts from that one.
+    Of what a visitor sent in, "merged" says whether it is in our file: now, before (another one since), not_yet.
 GET ${o}/api/next/chapters/3b.json    one chapter: timings and every official improvement
 GET ${o}/api/next/official.json       every official file with its timing: also collectibles, golden, full runs,
                                       and which of the places here are of use in them
@@ -62,6 +63,7 @@ GET ${o}/api/next/index.json
 GET ${o}/api/next/<编号>.json
     一处的全部内容：changes 是换哪几行，download 是整份 .tas，with 是要和谁一起用。
     带 made_on 的是有人在这里的收录版上接着改的，frames 只算比那一份快几帧。
+    别人交来的，merged 说并进收录版没有：now 是现在的收录版，before 是以前的，not_yet 是还没并进去。
 GET ${o}/api/next/chapters/3b.json    一章：计时，官方每一次变快
 GET ${o}/api/next/official.json       官方每一份稿子的计时，也有收集、金草莓、整局这些种类，和这里的哪几处用得上
 GET ${o}/api/next/updates.json        什么时候传了什么，这段时间官方更新了什么

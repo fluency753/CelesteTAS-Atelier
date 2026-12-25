@@ -286,6 +286,7 @@ const ASIDE = `select distinct on (a.id) a.id,a.played,a.listed,b.id as "to"
     on b.owner=a.owner and b.chapter=a.chapter and b.id<>a.id and b.stage='listed' and b.kind='tas'
   where a.stage='listed' and a.kind='tas' and (b.played or not a.played)
     and (b.d->'entry'->>'frames')::int>(a.d->'entry'->>'frames')::int
+    and b.d#>>'{entry,into,sha}' is not distinct from a.d#>>'{entry,into,sha}'
     and coalesce(b.d#>'{entry,on,keys}',b.d->'entry'->'before')
       @>coalesce(a.d#>'{entry,on,keys}',a.d->'entry'->'before')
     and not exists(select from jsonb_array_elements(a.d->'entry'->'blocks') x where not exists(
@@ -387,12 +388,14 @@ export type Options = {
   /** Where judge.json is, and where official files are kept. */
   folder: string
   write: boolean
+  /** What passes is not public before somebody has counted what it saves in our file. */
+  hold?: boolean
   say: (line: string) => void
   fetcher?: Fetch
   caps?: typeof CAPS
 }
 /** Plays everything that waits, one after the other, and writes each result down before the next. */
-export async function judge(db: Pool, { folder, write, say, fetcher = fetch, caps }: Options) {
+export async function judge(db: Pool, { folder, write, hold = false, say, fetcher = fetch, caps }: Options) {
   const c = config(folder)
   const sql = await db.connect()
   let mine = false
@@ -423,7 +426,9 @@ export async function judge(db: Pool, { folder, write, say, fetcher = fetch, cap
         const done = write
           ? await settle(row, v, made)
           : v.is === 'passed'
-            ? '会进列表'
+            ? hold
+              ? '会等着算快几帧'
+              : '会进列表'
             : '会记下原因，留在待审'
         say(
           `  ${id}：${v.is === 'passed' ? '通过，' : v.is === 'unsure' ? '没核成，' : '没通过，'}${told(v)}。${done}`,
@@ -510,6 +515,11 @@ export async function judge(db: Pool, { folder, write, say, fetcher = fetch, cap
         }
         // A reviewer may just have let in the same keys.
         if (already(made!.entry.after!, row.chapter, await knownOf(sql, github))) return stale
+        if (hold) {
+          const q = `update atelier_desk.submissions set log=log||$3::jsonb where id=$1 and rev=$2 and stage='waiting'`
+          const log = event({ what: 'passed', sim: c.version })
+          return (await sql.query(q, [row.id, row.rev, log])).rowCount ? '等着算快几帧，先不公开。' : stale
+        }
         const { rowCount } = await sql.query(
           `update atelier_desk.submissions set stage='listed',listed=now(),played=false,rev=rev+1,log=log||$3::jsonb
            where id=$1 and rev=$2 and stage='waiting'`,

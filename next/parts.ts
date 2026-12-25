@@ -115,7 +115,8 @@ export const marked = (o: Standing) =>
   o.state === 'unchanged'
     ? ''
     : `<span class="mk ${o.state === 'already_has_it' ? 'has' : ''}">${MARK[o.state]}</span>`
-export function saves(e: Head) {
+export function saves(e: Head & { pending?: boolean }) {
+  if (e.pending) return '<span class="fr wait">待算</span>'
   if (e.status === 'lead')
     return `<span class="fr lead">${isOpen(e) && e.frames ? `<small>可能省</small> ${e.frames}f` : ''}</span>`
   const kind = e.official.state === 'already_has_it' ? ' out' : e.status === 'verified' ? '' : ' wait'

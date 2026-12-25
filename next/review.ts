@@ -48,9 +48,11 @@ const against = ({ stage, simulated: s }: Sent) =>
 const said = (e: Sent) => against(e) && against(e) + '<br>'
 const dotted = ([text, , dot]: string[]) => `<span class="st ${dot}">${text}</span>`
 const saves = (e: Sent) =>
-  e.kind === 'lead'
-    ? `<span class="fr lead">${e.frames ? `<small>可能省</small> ${e.frames}f` : ''}</span>`
-    : `<span class="fr${e.stage === 'withdrawn' ? ' out' : e.played ? '' : ' wait'}">-${e.frames}f</span>`
+  e.pending
+    ? '<span class="fr wait">待算</span>'
+    : e.kind === 'lead'
+      ? `<span class="fr lead">${e.frames ? `<small>可能省</small> ${e.frames}f` : ''}</span>`
+      : `<span class="fr${e.stage === 'withdrawn' ? ' out' : e.played ? '' : ' wait'}">-${e.frames}f</span>`
 const row = (to: string, color: string, e: Sent, mark: string, how: string, who = '', time = e.sent) =>
   `<li><a class="row" data-s="${color}" href="#${to}-${e.id}">
 <span class="rm"><b>${e.chapter}</b> ${roomList(e.rooms)}</span>${saves(e)}
@@ -145,7 +147,9 @@ function own(e: SentPage): Html {
       ? '等审核员看，通过以后才公开。'
       : sim === 'failed'
         ? '改好再交，会重新审一遍。不改的话，等审核员看。'
-        : '会自动用模拟器从头放一遍，一般几分钟出结果，有时要等几个小时。放通过就公开，没通过再等审核员看。'
+        : sim === 'passed'
+          ? '模拟器里从头放到尾过了，正在算并进收录版快几帧，算完就公开。'
+          : '会自动用模拟器从头放一遍，一般几分钟出结果，有时要等几个小时。放通过就公开，没通过再等审核员看。'
   const first = {
     waiting: `<b>${told() || '待审。'}</b>${waits}`,
     returned: `<b>${last === 'failed' ? '实机没对上，' : ''}${out ? '从列表里撤下来了' : '退回了'}。</b>改好再交，会再审一遍。`,
@@ -255,7 +259,7 @@ function decide(e: SentPage): Html {
   ].filter(Boolean)
   const checked = lead
     ? '网站只查了官方版里有这间房。说得对不对，要你看。'
-    : `网站查过：是 ${e.chapter}，改自${e.entry?.made_on ? `收录版（${e.entry.made_on.frames} 帧）` : base.current ? '现在的官方版' : ` ${date(base.date)} 的官方版`}，计时快 ${e.frames} 帧，没有官方没用过的指令${same.length ? '' : '，按键和已经收的不重'}。计时是文件里写的${
+    : `网站查过：是 ${e.chapter}，改自${e.entry?.made_on ? `收录版（${e.entry.made_on.frames} 帧）` : base.current ? '现在的官方版' : ` ${date(base.date)} 的官方版`}，${e.pending ? '并进收录版快几帧还没算' : `计时快 ${e.frames} 帧`}，没有官方没用过的指令${same.length ? '' : '，按键和已经收的不重'}。计时是文件里写的${
         !sim
           ? '，模拟器还没放过，一般几分钟，有时要等几个小时'
           : sim.is === 'passed'

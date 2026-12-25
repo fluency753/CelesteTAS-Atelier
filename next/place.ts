@@ -82,10 +82,17 @@ function use(e: Place, own: boolean) {
     if (e.official.state === 'already_has_it')
       return '<b>不用再套，官方已有。</b>想看这种走法，可以在旧版上换。'
     if (!fits) return '<b>不能直接套，底稿变了。</b>可以先在旧版上看。'
-    if (on) {
+    const m = e.merged
+    const faster = (frames: number) => `${frames} 帧，比官方版快 ${e.base.frames - frames} 帧`
+    if (e.pending) return '<b>还没算并进收录版快几帧。</b>算完就公开。'
+    if (m?.state === 'now')
+      return `<b>现在的收录版</b>，${faster(m.frames)}。这一处并进来以前是 ${m.was} 帧。`
+    if (m?.state === 'before')
+      return `<b>以前的收录版</b>，${faster(m.frames)}。这一处并进来以前是 ${m.was} 帧。现在的收录版是 ${m.ours} 帧，${m.still ? '这一处还在里面' : '这里换成别的走法了'}。`
+    if (m) {
       const ran =
         e.status === 'verified' ? '' : file.replayed ? '模拟器里从头放到尾过，还没过实机。' : '还没过实机。'
-      return `<b>在收录版（${on.frames} 帧）上改的</b>，整份 ${file.frames} 帧，比官方版快 ${e.base.frames - file.frames} 帧。${ran}`
+      return `<b>还没并进收录版。</b>${on ? `在收录版（${on.frames} 帧）上改的，` : ''}整份 ${faster(file.frames)}。${ran}`
     }
     if (e.sender && file.replayed === 'simulator')
       return `<b>模拟器里从头放到尾过，还没过实机。</b>套上以后整章快 ${e.frames} 帧。`

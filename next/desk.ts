@@ -62,6 +62,8 @@ export type Sent = {
   agent?: string
   /** Whether it is the reader's own. */
   mine: boolean
+  /** Nobody has counted yet what a file saves in ours: `rooms` and `frames` are what the site makes of it. */
+  pending?: boolean
   sent: Time
   listed?: Time
   /** Why it came back, for a returned one. */
@@ -114,8 +116,8 @@ export type SentPage = Sent & {
 export type Event = {
   at: Time
   /** `tried`: the simulator did not let it through. `replaced`: a better one of the same person took its place,
-   *  and `back`: that one is gone again. `recounted`: it was made on our file, and is told as what is new about it
-   *  since then. */
+   *  and `back`: that one is gone again. `passed`: the simulator let it through, and nobody but its sender and the
+   *  reviewers sees it before it is `counted`: then its rooms and its frames are what they are in our file. */
   what:
     | 'sent'
     | 'returned'
@@ -126,7 +128,8 @@ export type Event = {
     | 'tried'
     | 'replaced'
     | 'back'
-    | 'recounted'
+    | 'passed'
+    | 'counted'
   reason?: string
   /** The version of the simulator, for `tried`, and for `listed` when that was enough to let it in. */
   sim?: string
@@ -140,7 +143,7 @@ export function simulatedOf(log: Event[]): Simulated | undefined {
   const e = log.slice(log.findLastIndex((e) => e.what === 'sent')).findLast((e) => e.sim)
   if (!e) return undefined
   return {
-    is: e.what === 'listed' ? 'passed' : e.unsure ? 'unsure' : 'failed',
+    is: e.what === 'listed' || e.what === 'passed' ? 'passed' : e.unsure ? 'unsure' : 'failed',
     reason: e.reason,
     sim: e.sim!,
   }

@@ -255,6 +255,7 @@ export function page(
   return {
     ...top,
     detail: e.detail,
+    merged: merged(e, ours, older),
     flag: e.flag,
     alone_note: e.alone_note,
     checked_with: e.checked_with ?? [],
@@ -277,6 +278,20 @@ export function page(
   }
 }
 
+/** What came of a visitor's change in our file. Those from before this was written down have no `into`. */
+function merged(e: Brief & Detail, ours: Ours | undefined, older: Older[]): Page['merged'] {
+  const was = e.into?.frames ?? e.on?.frames
+  if (!e.sender || was === undefined) return undefined
+  const frames = was - e.frames
+  const has = (rooms?: Fingerprint[]) => {
+    const keys = new Map(rooms)
+    return e.after!.every(([room, h]) => keys.get(room) === h)
+  }
+  const still = !!ours && (!!ours.sent?.includes(e.id) || has(ours.rooms))
+  const got = still || older.some((f) => f.frames < was && has(f.keys ?? f.rooms))
+  const state = !got ? 'not_yet' : ours?.frames === frames ? 'now' : 'before'
+  return { state, frames, was, ours: ours?.frames, still }
+}
 /** Every way one room was ever played: the official version today, ours, and older official ones. */
 export function ways(
   room: string,

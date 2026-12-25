@@ -241,19 +241,14 @@ export async function build(
     const was = new Map(e?.before)
     return e?.on ? e.after!.flatMap(([room, h]) => (was.get(room) === h ? [room] : [])) : []
   }
-  /** What a visitor sent in is on the site already, signed by them: here it is only counted. `named`: the rooms in
-   *  the list. */
-  const sentIn = (chapter: string, c: Row['改动'][number], rooms: string[], named: string[]) => {
+  /** What a visitor sent in is on the site already, signed by them: here it is only counted. Its rooms and frames
+   *  are the ones that were written down with it. `named`: the rooms in the list. */
+  const sentIn = (chapter: string, c: Row['改动'][number], named: string[]) => {
     if (!c.编号) return undefined
     const e = before.sent?.get(c.编号)
     must(e, `${chapter} ${c.房间}：交来的里没有 ${c.编号}，或者它不在列表里`)
-    const back = putBack(e).map((r) => r.split('#')[0])
-    const there = new Set([...rooms, ...named.filter((r) => back.includes(r))])
     must(
-      e.chapter === chapter &&
-        e.rooms.length === there.size &&
-        e.rooms.every((r) => there.has(r)) &&
-        e.frames === c.帧,
+      e.chapter === chapter && [...e.rooms].sort().join() === [...named].sort().join() && e.frames === c.帧,
       `${chapter} ${c.房间}：和交来的对不上，${c.编号} 是 ${e.chapter} ${e.rooms.join('、')} -${e.frames}f`,
     )
     must(e.status === 'verified', `${c.编号} 还没标成实机验过。先跑 npm run next -- played ${c.编号}`)
@@ -422,7 +417,7 @@ export async function build(
       const line = singles[i] && !told ? about[Math.min(twins.indexOf(i), about.length - 1)] : undefined
       if (line) used.add(line)
       const text = told ? { how: inOurWords(told[x.改动.indexOf(c)]), flag: undefined } : line
-      const sent = sentIn(id, c, s.rooms, named[i])
+      const sent = sentIn(id, c, named[i])
       const by = sent?.by ?? signed(c.谁找到的)
       return { c, blocks: own[i], s, text, single: singles[i], sent, by }
     })
