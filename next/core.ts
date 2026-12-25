@@ -351,22 +351,23 @@ export type Collected = Timing & {
   commit: string
   rooms: Fingerprint[]
 }
-/** Which of ours a file was made from, if it was. It has some of what ours changed, and of the rest nothing went
- *  back to the official keys: whoever took a single change of ours to an official file did not go on with ours. */
+/** Which of ours a file was made from, if it was: the one that has the fewest rooms played another way. When an
+ *  official one has as few, it was made from that: whoever took a single change of ours to an official file did not
+ *  go on with ours. A room of ours can be back at the official keys. */
 export function whichOurs(rs: Pick<Room, 'id' | 'h'>[], ours: Collected[], history: History) {
   const mine = new Map(rs.map((r) => [r.id, r.h]))
+  const apart = (rooms: Fingerprint[]) => rooms.filter(([id, h]) => mine.get(id) !== h).length
   let best: { from: Collected; base: ReturnType<typeof described>; changed: number } | null = null
   for (const from of ours) {
     const version = history.v.findLast((v) => v[3] === from.commit)
     if (!version) continue
     const base = described(version, history)
-    const own = from.rooms.filter(([id, h]) => base.rooms.get(id) !== h)
-    if (!own.some(([id, h]) => mine.get(id) === h)) continue
-    if (own.some(([id, h]) => mine.get(id) !== h && mine.get(id) === base.rooms.get(id))) continue
-    const changed = from.rooms.filter(([id, h]) => mine.get(id) !== h).length
+    if (!from.rooms.some(([id, h]) => base.rooms.get(id) !== h && mine.get(id) === h)) continue
+    const changed = apart(from.rooms)
     if (!best || changed < best.changed) best = { from, base, changed }
   }
-  return best
+  const official = history.v.map((v) => apart(v[5].map((k) => roomOf(history.h[k]))))
+  return best && official.every((n) => best.changed < n) ? best : null
 }
 /** Commands no official file uses. Some commands make the game run code, so none of these is accepted. */
 export function strange(lines: string[], known: string[]) {
@@ -402,7 +403,8 @@ export function check(
   const was = own ? new Map(own.from.rooms) : under
   const mine = new Set(rs.map((r) => r.id))
   const changed = rs.filter((r) => now.has(r.id) && now.get(r.id) !== r.h)
-  const yours = changed.filter((r) => was.get(r.id) !== r.h)
+  // Held against ours, a room that is back at the official keys is another one too.
+  const yours = (own ? rs : changed).filter((r) => was.has(r.id) && was.get(r.id) !== r.h)
   return {
     rooms: rs,
     time,

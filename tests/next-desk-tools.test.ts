@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFil
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
-import type { Index, Page, TextPage, Updates } from '../next/api.js'
+import type { Index, Page, RoomWays, TextPage, Updates } from '../next/api.js'
 import { split, times } from '../next/core.js'
 import type { Form, SentPage } from '../next/desk.js'
 import { seed, users } from '../scripts/fixtures.js'
@@ -18,7 +18,7 @@ import { hash } from '../server/core.js'
 import { makeApp } from '../server/http.js'
 import { CHAPTERS } from '../server/next-official.js'
 import { DB, pool } from '../server/store.js'
-import { EXTRA, at as day, change, folder, world, type Mine } from './next-world.js'
+import { EXTRA, at as day, change, drawn, folder, timed, world, type Mine } from './next-world.js'
 
 const eq: (a: unknown, b: unknown, why?: string) => void = assert.deepEqual
 const migration = (file: string) => readFileSync(new URL('../migrations/' + file, import.meta.url), 'utf8')
@@ -27,6 +27,9 @@ const refused = (work: Promise<unknown>, what: RegExp) =>
   assert.rejects(work, (e) => e instanceof Refused && what.test(e.message))
 
 const repo = world()
+/** 6C with more rooms than the others that are made up. */
+const FIVE = [1, 2, 3, 4, 5].map((n): [string, string[]] => ['r-0' + n, [`${20 + n},R`, `${10 + n},R,J`]])
+repo.commit('More rooms', { '6C.tas': timed(FIVE) }, day(1))
 /** The official file of a chapter, with the first line of a room some frames shorter. */
 function faster(chapter: string, room: string, by: number) {
   const text = repo.at(repo.head, chapter + '.tas')!
@@ -114,12 +117,22 @@ test('what visitors sent in: the commands, their account and the backup', async 
   const seeds = await repo.record()
   /** How much the last sync had to write. */
   let changes = 0
-  const sync = async (mines: Mine[], extra: Partial<Extra> = {}, before: string[] = []) => {
+  const sync = async (mines: Mine[], extra: Partial<Extra> = {}, before: string[] = [], routes = false) => {
     const dir = empty()
     await folder(dir, repo, mines, ['-1f [r-01]: 早 1 帧起跳'])
     // What was ours is put aside there, the way the maintainers of the list do.
     mkdirSync(join(dir, '以前'))
-    for (const text of before) writeFileSync(join(dir, '以前', `3C_${hash(text).slice(0, 12)}.tas`), text)
+    for (const text of before) {
+      const chapter = mines.at(-1)!.chapter
+      const name = `${chapter}_${hash(text).slice(0, 12)}.tas`
+      writeFileSync(join(dir, '以前', name), text)
+      if (!routes) continue
+      const about = { 文件: '以前\\' + name, 改自: repo.head, 上线: '2030-01-04 16:34', 换下: '2030-01-04 18:00' } // prettier-ignore
+      writeFileSync(
+        join(dir, 'routes/index_上一版.json'),
+        JSON.stringify([drawn(dir, chapter, text, {}, about)]),
+      )
+    }
     const have = await load(mine)
     const official = Object.fromEntries(
       CHAPTERS.map((id) => [id, have.official.get(id) ?? seeds.chapters[id]]),
@@ -573,6 +586,57 @@ test('what visitors sent in: the commands, their account and the backup', async 
     const { answer: there } = await ask<TextPage>('Kai', `text/3c/${hash(first).slice(0, 12)}.json`)
     eq(there.lines, split(first))
     eq(await sync(ours('r-01')), [[], ['3c-r-01', '3c-r-02']])
+    await host.query('delete from atelier_desk.submissions where id=$1', [id])
+  })
+
+  await t.test('one that puts a room of ours back, on its way into our file', async () => {
+    const file = (less: number[]) => timed(FIVE.map(([room, [l, ...more]], n) => [room, [l.replace(/^\d+/, (k) => String(+k - (less[n] ?? 0))), ...more]])) // prettier-ignore
+    const [id4, four] = ['6c-r-01-r-02-r-03-r-04', 'r-01、r-02、r-03、r-04']
+    const texts = Object.fromEntries(['4c-r-01', id4].map((id) => [id, { how: '四间一起' }]))
+    const first = file([1, 1, 1, 1])
+    const mines = [{ room: four, frames: 4, single: 'single/6C_r-01_r-02_r-03_r-04_4f.tas', text: first }]
+    eq(await sync([...ours('r-01'), { chapter: '6C', text: first, changes: mines }], { texts }), [[id4], []])
+    // The fourth room is given back for two frames in the first.
+    const text = file([3, 1, 1])
+    const id = await decide(await send({ kind: 'tas', text, how: '第四间换回去' }), true)
+    const { entry } = (await row(id)).d
+    eq([entry.rooms, entry.frames, entry.on.sha], [['r-01', 'r-04'], 1, hash(first)])
+    await played(mine, [id], true)
+    // Put on the official file it is one room: the other one is like that there.
+    const theirs = { frames: 1, single: 'single/6C_r-01_1f.tas', text: file([3]), sent: id }
+    const into = (room: string, before = [first]) =>
+      sync([...ours('r-01'), { chapter: '6C', text, changes: [...mines, { room, ...theirs }] }], { texts }, before, true) // prettier-ignore
+    await refused(into('r-01'), new RegExp(`和交来的对不上，${id} 是 6C r-01、r-04 -1f`))
+    eq(await into('r-01、r-04'), [[], []])
+    await into('r-01、r-04')
+    eq(changes, 0, 'nothing more to write')
+    const { answer: index } = await ask<Index>('Kai', 'index.json')
+    eq(
+      index.entries.filter((e) => e.chapter === '6C').map((e) => [e.id, e.frames, e.official.state]),
+      [
+        [id4, 4, 'unchanged'],
+        [id, 1, 'unchanged'],
+      ],
+    )
+    eq(index.chapters['6C'].faster_by, 5)
+    const { compare } = (await ask<Page>('Kai', id4 + '.json')).answer
+    const [official, new_, collected] = ['官方版（现在的）', '这处的改法', '收录版']
+    eq(
+      compare.map((c) => c.versions.map((v) => v.name).filter((n) => n !== '旧版')),
+      [
+        [official, new_, collected],
+        [official, collected],
+        [official, collected],
+        [official, new_],
+      ],
+    )
+    // The file they went on with can be drawn in both of their rooms, and there it is ours as we found it.
+    const old = hash(first).slice(0, 12)
+    const { compare: theirsToo } = (await ask<Page>('Kai', id + '.json')).answer
+    const routed = (c: RoomWays, id = c.against) => c.versions.find((v) => v.id === id)!.route?.split('-')[0]
+    eq(theirsToo.map((c) => routed(c)), [old, old]) // prettier-ignore
+    eq([routed(compare[0], 'new'), routed(compare[3], 'new')], [old, old])
+    eq(await sync(ours('r-01')), [[], [id4]])
     await host.query('delete from atelier_desk.submissions where id=$1', [id])
   })
 

@@ -76,6 +76,9 @@ export async function wholeRuns(file: string, entries: Entry[]): Promise<Other[]
         const changed = (here: Room[], there: Room[], { old, new: own }: Block) =>
           old.length ? count(there, old) < count(here, old) : count(there, own) > count(here, own)
         const [old, ours] = [was, own].map((c) => at(c).filter((r) => r.id === room))
+        // Only back at the official keys: every run that plays the official room has that.
+        const now = e.after?.find(([r]) => r === room)?.[1]
+        if (e.on && e.before?.some(([r, h]) => r === room && h === now)) return 'newer'
         // Our own file of the chapter did not have it then, or had only others in the same room.
         // Lines that were changed in our file are not in the official one. Then the keys of the room tell.
         const took = () => e.on && e.after?.some(([r, h]) => r === room && h === ours[0]?.h)

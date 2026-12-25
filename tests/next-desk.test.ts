@@ -1034,6 +1034,45 @@ test('a room that ours had changed already is held against ours', async () => {
   eq([ours.text, others], [hash(OURS).slice(0, 12), ['2b-r-01']])
   assert.ok(versions.some((v) => v.id === 'official'))
 })
+test('a room of ours that is back at the official keys is one of those that changed', async (t) => {
+  await clean()
+  const was = (await db.query("select d from atelier_next.chapters where id='7A'")).rows[0].d as Chapter
+  const like = (await db.query("select d from atelier_next.chapters where id='2B'")).rows[0].d as Chapter
+  const put = async (d: object) => {
+    await db.query("update atelier_next.chapters set d=$1 where id='7A'", [JSON.stringify(d)])
+    await db.query('update atelier_next.state set rev=rev+1')
+  }
+  const total = frames(split(official('7A')).map((l, n) => [l, '', n + 1])).length
+  const text = long({ 3: 1, 9: 1, 12: 1 })
+  const [body, sha] = [Buffer.from(text), hash(text)]
+  const { now: today } = (await db.query("select now from atelier_next.official where chapter='7A'")).rows[0] as { now: Now } // prettier-ignore
+  const mine = {
+    ...like.ours[0],
+    ...{ sha, name: '7A.tas', time: clock(total - 3), frames: total - 3, sent: undefined },
+    ...{
+      rooms: fingerprints(rooms(flat(split(text)))),
+      base: { ...like.ours[0].base, commit: today.commit, text: today.text },
+    },
+  }
+  await db.query('insert into atelier_next.files(sha,chapter,name,body) values($1,$2,$3,$4)', [sha, '7A', '7A.tas', body]) // prettier-ignore
+  t.after(async () => {
+    await put(was)
+    await db.query('delete from atelier_next.files where sha=$1', [sha])
+  })
+  await put({ ...was, ours: [mine] })
+  // l-12 is given back for two frames in l-20.
+  const page = async (rooms: Record<number, number>) => {
+    await clean()
+    const { id } = await listed(Kai, file(long(rooms)))
+    return get<Page>(id + '.json')
+  }
+  const p = await page({ 3: 1, 9: 1, 20: 2 })
+  eq([p.rooms, p.frames, p.made_on!.frames], [['l-12', 'l-20'], 1, total - 3])
+  eq([p.official.state, p.compare.map((c) => c.against)], ['unchanged', ['ours', 'on']])
+  // As far from ours as from the official one: then it was made on that.
+  const q = await page({ 3: 1, 20: 2 })
+  eq([q.rooms, q.frames, q.made_on], [['l-3', 'l-20'], 3, undefined])
+})
 test('what is not made on ours is what it was', async () => {
   await clean()
   // One of the changes of ours and something else: then it is not clear, and it counts from the official file.

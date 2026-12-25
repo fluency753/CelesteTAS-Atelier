@@ -496,7 +496,9 @@ async function judge(
       `${say}${saved < 0 ? `慢了 ${-saved} 帧。` : '一样快。'}${what}`,
       `要是其实省了，先在 CelesteTAS 里从头跑到尾一遍，让文件末尾 ${timing} 那一行更新，再来交。`,
     )
-  if (!k.yours.length) return no('官方版已经有了', '现在的官方版就是这样按的，不用再交。')
+  const today = new Map(now.map((r) => [r.id, r.h]))
+  if (k.yours.every((r) => today.get(r.id) === r.h))
+    return no('官方版已经有了', '现在的官方版就是这样按的，不用再交。')
   const moved = changed.filter((r) => k.moved.includes(r))
   if (moved.length)
     return no(

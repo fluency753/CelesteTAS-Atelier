@@ -236,13 +236,24 @@ export async function build(
     })
     return [...new Set(found)]
   }
-  /** What a visitor sent in is on the site already, signed by them: here it is only counted. */
-  const sentIn = (chapter: string, c: Row['改动'][number], rooms: string[]) => {
+  /** Rooms that somebody who went on with ours put back to the official keys. No change of the official file says so. */
+  const putBack = (e?: Entry) => {
+    const was = new Map(e?.before)
+    return e?.on ? e.after!.flatMap(([room, h]) => (was.get(room) === h ? [room] : [])) : []
+  }
+  /** What a visitor sent in is on the site already, signed by them: here it is only counted. `named`: the rooms in
+   *  the list. */
+  const sentIn = (chapter: string, c: Row['改动'][number], rooms: string[], named: string[]) => {
     if (!c.编号) return undefined
     const e = before.sent?.get(c.编号)
     must(e, `${chapter} ${c.房间}：交来的里没有 ${c.编号}，或者它不在列表里`)
+    const back = putBack(e).map((r) => r.split('#')[0])
+    const there = new Set([...rooms, ...named.filter((r) => back.includes(r))])
     must(
-      e.chapter === chapter && e.rooms.join() === rooms.join() && e.frames === c.帧,
+      e.chapter === chapter &&
+        e.rooms.length === there.size &&
+        e.rooms.every((r) => there.has(r)) &&
+        e.frames === c.帧,
       `${chapter} ${c.房间}：和交来的对不上，${c.编号} 是 ${e.chapter} ${e.rooms.join('、')} -${e.frames}f`,
     )
     must(e.status === 'verified', `${c.编号} 还没标成实机验过。先跑 npm run next -- played ${c.编号}`)
@@ -363,6 +374,9 @@ export async function build(
           .map((a) => a.room),
       ),
     )
+    // So it is where somebody put a room of ours back: what was changed there is not in our file any more.
+    for (const room of live.flatMap((c) => (c.编号 ? putBack(before.sent?.get(c.编号)) : [])))
+      if (own.some((blocks) => blocks.some((b) => b.room === room))) met.add(room)
     const asRun = met.size ? diff(f, lines).filter((b) => met.has(b.room)) : []
     const inOurs = (blocks: Change[]) => [...blocks.filter((b) => !met.has(b.room)), ...asRun]
     for (const r of met) {
@@ -408,7 +422,7 @@ export async function build(
       const line = singles[i] && !told ? about[Math.min(twins.indexOf(i), about.length - 1)] : undefined
       if (line) used.add(line)
       const text = told ? { how: inOurWords(told[x.改动.indexOf(c)]), flag: undefined } : line
-      const sent = sentIn(id, c, s.rooms)
+      const sent = sentIn(id, c, s.rooms, named[i])
       const by = sent?.by ?? signed(c.谁找到的)
       return { c, blocks: own[i], s, text, single: singles[i], sent, by }
     })
@@ -865,7 +879,10 @@ export async function build(
       const changed = (id: string) => now.has(id) && now.get(id) !== today.get(id) && !taken.has(id)
       const keys = fingerprints(rooms(flat(lines, reads, path)))
       const own = keys.filter(([id, h]) => changed(id) && h !== now.get(id) && h !== today.get(id))
-      if (!own.length) return
+      // Somebody who went on with this file is compared with it in each of their rooms, also where ours is back at
+      // the official keys.
+      const compared = sent.flatMap((e) => (e.on?.sha === t.sha256 ? e.on.keys.map(([id]) => id) : []))
+      if (!own.length && !compared.length) return
       const [day, time] = t.上线.split(/[ T]/)
       const file: Older = {
         ...timing,
@@ -878,11 +895,7 @@ export async function build(
         keys,
       }
       chapter.older = [...older, file]
-      want(
-        t,
-        { lines, reads, path },
-        own.map(([id]) => id),
-      )
+      want(t, { lines, reads, path }, [...new Set([...own.map(([id]) => id), ...compared])])
     })
   // Whoever sends something in can have gone on with one that no room above is taken from: then something was put
   // into another room since. The last few of each chapter are kept to tell, and those somebody did go on with.
