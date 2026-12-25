@@ -137,6 +137,9 @@ const unsplit = (lines: string[]) => lines.join('\n')
 const ROOM = /[\w-]+(?: \([\d.]+\))?/g
 const names = (label: string, known: Set<string>) =>
   [...new Set(label.match(ROOM)?.filter((w) => known.has(w)))].sort()
+/** Some labels carry the visit: r-01 (0), r-01 (1). A lead that names r-01 means all of them. */
+const meant = (label: string, named: (id: string) => boolean) =>
+  named(label) || named(label.replace(/ \(\d+\)$/, ''))
 /** `r-01 前一处` is the first of two changes in r-01, `r-01 开头` is one at its beginning. */
 const partOf = (label: string) => /\s(\S*处|开头|末尾)$/.exec(label)?.[1]
 /** A route in the lists of the folder. */
@@ -806,8 +809,7 @@ export async function build(
     const { at, ...words } = lead
     const n = versionAt(lead.chapter, at, lead.id)
     const f = await openFiles(lead.chapter, n)
-    // Some labels carry the visit: r-01 (0), r-01 (1). A lead that names r-01 means all of them.
-    const is = (r: Room, id: string) => r.id === id || r.id.replace(/ \(\d+\)$/, '') === id
+    const is = (r: Room, id: string) => meant(r.id, (x) => x === id)
     const all = rooms(flat(f.lines, f.reads, f.name))
     const lost = lead.rooms.filter((id) => !all.some((r) => is(r, id)))
     must(!lost.length, `${lead.id}：官方文件里找不到 ${lost.join('、')}`)
@@ -1109,7 +1111,7 @@ export async function build(
       if (tracks.some((x) => x.sha === sha)) continue
       try {
         must(n >= 0, `${t.路线}：官方历史里没有这一份`)
-        const news = ways(n).filter(({ room, way }) => own.has(room) && !has.has(way))
+        const news = ways(n).filter(({ room, way }) => meant(room, (id) => own.has(id)) && !has.has(way))
         if (!news.length) continue
         const only = news.map((w) => w.room).sort()
         if (!t.路线指纹 || !stored(t, madeOf(t, t.路线指纹, only))) {

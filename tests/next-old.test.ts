@@ -8,7 +8,7 @@ import type { Page } from '../next/api.js'
 import { split } from '../next/core.js'
 import { users } from '../scripts/fixtures.js'
 import { local } from '../scripts/local.js'
-import { build } from '../scripts/next-build.js'
+import { build, type Extra } from '../scripts/next-build.js'
 import { describe, load, missing, plan, total, write } from '../scripts/next-sync.js'
 import { hash } from '../server/core.js'
 import { makeApp } from '../server/http.js'
@@ -45,7 +45,8 @@ test('old official versions are drawn where a room was played in another way', a
   t.after(() => env.stop())
   const db = env.db.pool
   const app = makeApp(env.db, 'http://localhost:5175', users, repo.fetch)
-  const seeds = await repo.record()
+  let seeds = await repo.record()
+  let leads: Extra['leads'] = []
   const dir = mkdtempSync(join(tmpdir(), 'atelier-old-'))
   await folder(dir, repo, mine, words, ['4C'])
   const list = join(dir, 'routes/index_旧版.json')
@@ -64,7 +65,7 @@ test('old official versions are drawn where a room was played in another way', a
     )
     asked = []
     const before = { ...have, entries: [...have.entries.values()] }
-    const built = await build(dir, extra, histories, before, (commit, path) => {
+    const built = await build(dir, { ...extra, leads }, histories, before, (commit, path) => {
       if (path === '4C.tas') asked.push(commit)
       return repo.textAt(commit, path)
     })
@@ -164,5 +165,32 @@ test('old official versions are drawn where a room was played in another way', a
       split(texts[1]).some((l) => /Time/.test(l)),
       false,
     )
+  })
+  await t.test('a lead that names a room means every visit to it', async () => {
+    const [one, two, three] = ROOMS['7C']
+    const twice = (a: string, b: string) =>
+      timed([[`${one[0]} (0)`, [a, ...one[1]]], two, [`${one[0]} (1)`, [b, ...three[1]]]])
+    const was = twice('41,L', '42,L')
+    const at7 = repo.commit('Twice in a room', { '7C.tas': was }, at(7))
+    repo.commit('Another way in both', { '7C.tas': twice('43,L', '44,L') }, at(8))
+    const lead = {
+      id: '7c-r-01-lead',
+      chapter: '7C',
+      rooms: ['r-01'],
+      frames: 1,
+      at: at7,
+      how: '再高一点就接得上',
+    }
+    leads = [
+      { ...lead, by: [EXTRA.uploader], gap: '高度差 0.5 像素', gap_size: 0.5, tried: ['小改了一遍，没有。'] },
+    ]
+    seeds = await repo.record()
+    await db.query("delete from atelier_next.official where chapter='7C'")
+    await db.query('update atelier_next.state set head=$1', [repo.head])
+    const row = drawn(dir, '7C', was, {}, { 提交: at7 })
+    const next = await sync([...old, { ...row, 路线指纹: print(row.路线) }])
+    eq(next.tracks.add, [short(row)])
+    await next.go()
+    eq((await labels())[short(row)], ['r-01 (0)', 'r-01 (1)'])
   })
 })

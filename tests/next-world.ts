@@ -180,10 +180,11 @@ function route(chapter: string, text: string, reads: Reads, kind: string) {
     没放的: 0,
     tas展开后行数: n,
     段: [{ 行: [0, n - 1] }],
-    房间: visits,
+    // The game has one name for a room, however often it is played.
+    房间: visits.map(([id, ...rows]) => [id.replace(/ \(\d+\)$/, ''), ...rows]),
     行号: [[0, 0]],
     插入: [],
-    事件: visits.slice(1).map(([id, from]) => [from - 3, 'room', id]),
+    事件: visits.slice(1).map(([id, from]) => [from - 3, 'room', id.replace(/ \(\d+\)$/, '')]),
     t: row('1'),
     px: zero.map((_, i) => (i ? 1 : 100)),
     py: zero.map((_, i) => (i ? 0 : 50)),
