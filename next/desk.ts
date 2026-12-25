@@ -114,8 +114,19 @@ export type SentPage = Sent & {
 export type Event = {
   at: Time
   /** `tried`: the simulator did not let it through. `replaced`: a better one of the same person took its place,
-   *  and `back`: that one is gone again. */
-  what: 'sent' | 'returned' | 'listed' | 'withdrawn' | 'played' | 'failed' | 'tried' | 'replaced' | 'back'
+   *  and `back`: that one is gone again. `recounted`: it was made on our file, and is told as what is new about it
+   *  since then. */
+  what:
+    | 'sent'
+    | 'returned'
+    | 'listed'
+    | 'withdrawn'
+    | 'played'
+    | 'failed'
+    | 'tried'
+    | 'replaced'
+    | 'back'
+    | 'recounted'
   reason?: string
   /** The version of the simulator, for `tried`, and for `listed` when that was enough to let it in. */
   sim?: string

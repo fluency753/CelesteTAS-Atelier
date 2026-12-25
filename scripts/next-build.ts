@@ -16,6 +16,7 @@ import {
   signature,
   split,
   times,
+  whichBase,
   type Fingerprint,
   type Kind,
   type Reads,
@@ -51,6 +52,8 @@ import { wholeRuns } from './next-whole.js'
 
 /** Raise this when the way routes are cut changes, so that a sync replaces the pieces. */
 const CUTTER = 4
+/** How many files of a chapter that were ours are known, for somebody who went on with one of them. */
+const KEPT = 8
 /** Words of the list for which the site has its own. */
 const WORDS: [theirs: RegExp, ours: string][] = [
   [/照[搬抄](?:官方版?)?/g, '接续官方版'],
@@ -860,9 +863,8 @@ export async function build(
       const older = chapter.older ?? []
       const taken = new Set(older.flatMap((f) => f.rooms.map(([id]) => id)))
       const changed = (id: string) => now.has(id) && now.get(id) !== today.get(id) && !taken.has(id)
-      const own = fingerprints(rooms(flat(lines, reads, path))).filter(
-        ([id, h]) => changed(id) && h !== now.get(id) && h !== today.get(id),
-      )
+      const keys = fingerprints(rooms(flat(lines, reads, path)))
+      const own = keys.filter(([id, h]) => changed(id) && h !== now.get(id) && h !== today.get(id))
       if (!own.length) return
       const [day, time] = t.上线.split(/[ T]/)
       const file: Older = {
@@ -873,6 +875,7 @@ export async function build(
         base: { commit: o.history.v[n][3] },
         at: time ? moment(`${day}T${time.padEnd(8, ':00')}`) : day,
         rooms: own,
+        keys,
       }
       chapter.older = [...older, file]
       want(
@@ -881,6 +884,51 @@ export async function build(
         own.map(([id]) => id),
       )
     })
+  // Whoever sends something in can have gone on with one that no room above is taken from: then something was put
+  // into another room since. The last few of each chapter are kept to tell, and those somebody did go on with.
+  const went = new Set(sent.flatMap((e) => e.on?.sha.slice(0, 12) ?? []))
+  /** What the site already knows of such a file. */
+  const bases = new Map([
+    ...sent.flatMap((e) => (e.on ? [[e.on.sha.slice(0, 12), e.base.commit] as const] : [])),
+    ...[...(before.chapters?.values() ?? [])].flatMap((c) =>
+      'ours' in c
+        ? [...c.ours, ...(c.older ?? [])].map((f) => [f.sha.slice(0, 12), f.base.commit] as const)
+        : [],
+    ),
+  ])
+  const put = join(folder, '以前')
+  const lying = (existsSync(put) ? readdirSync(put) : []).flatMap((name) => {
+    const [, id, sha] = /^(\w+)_([0-9a-f]{12})\.tas$/.exec(name) ?? []
+    return sha ? [{ name, id, sha, last: +went.has(sha), at: statSync(join(put, name)).mtimeMs }] : []
+  })
+  for (const chapter of chapters) {
+    const [ours] = chapter.ours
+    const has = (sha: string) =>
+      [...chapter.ours, ...(chapter.older ?? [])].some((f) => f.sha.startsWith(sha))
+    if (!ours || !CHAPTERS.includes(chapter.id)) continue
+    const more = lying.filter((f) => f.id === chapter.id && !has(f.sha))
+    for (const f of more.sort((a, b) => b.last - a.last || b.at - a.at)) {
+      if ((chapter.older?.length ?? 0) >= KEPT && !f.last) break
+      await late('没放上去的旧收录版', async () => {
+        const body = read(join('以前', f.name))
+        must(hash(body).startsWith(f.sha), `${f.name}：SHA-256 对不上`)
+        const lines = split(body.toString())
+        const timing = times(lines)[ours.timing]
+        const { history } = official[f.id]
+        const now = await openFiles(f.id, history.v.length - 1)
+        const commit = bases.get(f.sha) ?? whichBase(rooms(flat(lines, now.reads, now.name)), history)?.commit
+        must(timing && commit, `${f.name}：看不出是照官方哪一版改的`)
+        const { reads, name: path } = await openFiles(f.id, versionAt(f.id, commit, f.name))
+        const older: Older = {
+          ...timing,
+          ...keep(f.id, f.name, body),
+          ...{ timing: ours.timing, reads: readsOf(lines), base: { commit }, at: '', rooms: [] },
+          keys: fingerprints(rooms(flat(lines, reads, path))),
+        }
+        chapter.older = [...(chapter.older ?? []), older]
+      })
+    }
+  }
   for (const { t, from, only } of some.values())
     await late('没放上去的路线', () => draw(t, from, [...only].sort()))
   const drawn = (c: Chapter) => {

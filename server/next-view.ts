@@ -182,6 +182,7 @@ export async function head(
       current: text === now.text,
       url: `${GITHUB}/blob/${commit}/${file}`,
     },
+    ...(e.on && { made_on: { time: e.on.time, frames: e.on.frames, file: fileUrl(origin, e.on) } }),
     route,
     json: `${origin}/api/next/${e.id}.json`,
   }
@@ -190,6 +191,9 @@ export async function head(
 const APPLY =
   '在 file 里把 from 到 to 这几行换成 new。fits_official_now 为 true 时，行号按官方版现在的文件算；' +
   '为 false 时，按 base.commit 那一版算。几处一起套，从后往前换，行号才不会错位。'
+const APPLY_ON =
+  '这一条是在收录版上接着改的：先下载 made_on 里的 file，在那一份里把 from 到 to 这几行换成 new。' +
+  '几处一起套，从后往前换，行号才不会错位。改好的整份在 download。'
 /** Everything about one entry. */
 export function page(
   origin: string,
@@ -226,6 +230,7 @@ export function page(
       map: name ? maps.get(name) : undefined,
       never: !sha && !!official && !(room in official.labels),
       versions,
+      against: e.on && versions.find((v) => v.id !== 'new' && e.on!.sha.startsWith(v.text))?.id,
     }
   })
   if (e.status === 'lead')
@@ -247,10 +252,11 @@ export function page(
     alone_note: e.alone_note,
     checked_with: e.checked_with ?? [],
     changes: e.blocks!.map((b) => {
-      const by = moved(b.room)
+      // Those of a change that was made on our file are lines of that one.
+      const by = e.on ? null : moved(b.room)
       return { ...b, from: b.from + (by ?? 0), to: b.to + (by ?? 0), fits_official_now: by !== null }
     }),
-    apply: APPLY,
+    apply: e.on ? APPLY_ON : APPLY,
     download: {
       url: fileUrl(origin, file),
       name: file.name,
@@ -312,7 +318,7 @@ export function ways(
   const now = today && seen.get(today[1])
   if (now) official('official', '官方版（现在的）', now, [today[2], today[3], today[4]])
   if (before !== undefined && before !== today?.[1] && seen.has(before))
-    official('base', '官方版（底稿）', seen.get(before)!, e.places[room])
+    official('base', '官方版（底稿）', seen.get(before)!, e.on ? undefined : e.places[room])
   if (e.status !== 'lead') {
     const after = new Map(e.after).get(room)
     const mine = new Map(ours?.rooms).get(room)
@@ -351,6 +357,15 @@ export function ways(
     const text = was.sha.slice(0, 12)
     const way: Way = { id: 'prev', name: '上一版', source: 'atelier', text, hash: last, date: was.at }
     out.splice(own, 0, { ...way, route: routeOf(text) })
+  }
+  // The file of ours that it was made on, when that is not among them: the room can be the official one there.
+  const { on } = e
+  const file = on && [ours, ...older].find((f) => f?.sha === on.sha)
+  if (on && file && !out.some((way) => way.id !== 'new' && on.sha.startsWith(way.text))) {
+    const text = on.sha.slice(0, 12)
+    const name = file === ours ? '收录版' : '改自的收录版'
+    const hash = new Map(on.keys).get(room)!
+    out.splice(own, 0, { id: 'on', name, source: 'atelier', text, hash, route: routeOf(text) })
   }
   return out
 }

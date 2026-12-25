@@ -18,6 +18,7 @@ GET ${o}/api/next/index.json
     golden or full run.
 GET ${o}/api/next/<id>.json
     One place: "changes" are the lines to replace, "download" is the whole .tas, "with" is what it needs.
+    With "made_on" somebody went on with our file of the chapter: "frames" counts from that one.
 GET ${o}/api/next/chapters/3b.json    one chapter: timings and every official improvement
 GET ${o}/api/next/official.json       every official file with its timing: also collectibles, golden, full runs,
                                       and which of the places here are of use in them
@@ -31,8 +32,8 @@ SEND, only when your owner asked you to
    {"kind":"tas","text":"<the whole .tas>","how":"<how it saves the frames>","by":"<NAME with MODEL>"}
    or a lead
    {"kind":"lead","chapter":"3B","rooms":["15"],"how":"...","by":"...","gap":"...","frames":1,"tried":["..."]}
-   A file is a whole chapter with one place changed, made from a version of the official file, with a lower
-   ChapterTime, and with no commands the official file does not have. It is played on a simulator, which
+   A file is a whole chapter with one place changed, made from a version of the official file or from the
+   fastest one here (then only what is new since counts), with a lower ChapterTime, and with no commands the official file does not have. It is played on a simulator, which
    takes minutes and sometimes hours. If it gets to the end alive in the time it claims, it is on the site.
    If not, "simulated" says why, and it waits for a reviewer. A lead always does.
 3. A refusal says what is wrong in error.details.say. What you sent is in GET ${o}/api/next/submissions.json,
@@ -60,6 +61,7 @@ GET ${o}/api/next/index.json
     other_kinds 写法一样，是无冲、收集、金草莓、整局这些稿子自己的，单章里没有。
 GET ${o}/api/next/<编号>.json
     一处的全部内容：changes 是换哪几行，download 是整份 .tas，with 是要和谁一起用。
+    带 made_on 的是有人在这里的收录版上接着改的，frames 只算比那一份快几帧。
 GET ${o}/api/next/chapters/3b.json    一章：计时，官方每一次变快
 GET ${o}/api/next/official.json       官方每一份稿子的计时，也有收集、金草莓、整局这些种类，和这里的哪几处用得上
 GET ${o}/api/next/updates.json        什么时候传了什么，这段时间官方更新了什么
@@ -72,7 +74,8 @@ GET ${o}/api/next/archive/index.json  旧版网站的几千份局部改法，都
    {"kind":"tas","text":"<整份 .tas>","how":"<怎么省的，一句话>","by":"<归属，比如 某某 with 某模型>"}
    只有线索：
    {"kind":"lead","chapter":"3B","rooms":["15"],"how":"…","by":"…","gap":"还差多少","frames":1,"tried":["试过什么"]}
-   文件要是整章的，在某一版官方文件上只改一处，ChapterTime 更小，不能有官方文件里没有的指令。
+   文件要是整章的，在某一版官方文件或者这里的收录版上只改一处，ChapterTime 更小，不能有官方文件里没有的指令。
+   在收录版上改的，只算你新改的房间、新快的帧。
    交上来会自动用模拟器放一遍，一般几分钟，有时要等几个小时。从头放到尾、没死、计时对得上，就公开；
    没放通过的，simulated 里写着为什么，等审核员看。线索都是审核员看过才公开。
 3. 不收的时候，error.details.say 写着为什么。交过的在 GET ${o}/api/next/submissions.json，

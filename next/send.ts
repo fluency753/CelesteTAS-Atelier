@@ -11,14 +11,16 @@ import {
   split,
   strange,
   whichChapter,
-  type Fingerprint,
+  type Collected,
+  type ChapterRooms,
   type Room,
+  type Timing,
 } from './core.js'
 import { HIDDEN, LIMITS, forbidden, type Form, type SentPage } from './desk.js'
 import { $, CHAPTERS, INDEX, byId, date, esc, few, link, of, rev, room, type Html } from './parts.js'
 import { clear, compare } from './place.js'
 
-const known = () => get<{ chapters: { id: string; rooms: Fingerprint[] }[] }>('rooms.json' + rev())
+const known = () => get<{ chapters: ChapterRooms[] }>('rooms.json' + rev())
 const tabs = (lead: boolean) =>
   `<ul class="tabs"><li><a href="#submit"${lead ? '' : ' aria-current="true"'}>交改好的 .tas</a></li>
 <li><a href="#submit-lead"${lead ? ' aria-current="true"' : ''}>只交一条线索</a></li></ul>`
@@ -350,10 +352,29 @@ async function examine(text: string, file: string, fill?: () => void, still = fa
     if (late()) return
     show(html)
     if (fine) fill!()
-    const yours = check(text, { rooms: now, ...h.now }, h.history, official.reads).yours
+    const { yours, from } = check(text, { rooms: now, ...h.now }, h.history, official.reads, h.collected)
     if (yours.length) {
       const was = new Map(now.map((r) => [r.id, r]))
       const way = { source: 'official' as const, text: '', hash: '' }
+      // What it was made on stands beside it.
+      const sha = from?.sha.slice(0, 12)
+      const ours = sha && (await get<TextPage>(`text/${id.toLowerCase()}/${sha}.json`))
+      const there = new Map(ours ? rooms(flat(ours.lines, ours.reads, ours.path)).map((r) => [r.id, r]) : [])
+      if (late()) return
+      const collected = (room: string) => {
+        const r = there.get(room)
+        return r
+          ? [
+              {
+                ...way,
+                id: 'on',
+                name: `${nameOf(from!, h)}（${from!.frames} 帧）`,
+                raw: r.raw,
+                first: r.line,
+              },
+            ]
+          : []
+      }
       compare(
         yours.slice(0, 16).map((r) => ({
           room: r.id,
@@ -368,8 +389,10 @@ async function examine(text: string, file: string, fill?: () => void, still = fa
               raw: was.get(r.id)!.raw,
               first: was.get(r.id)!.line,
             },
+            ...collected(r.id),
             { ...way, id: 'new', name: '你这份', raw: r.raw, first: r.line },
           ],
+          against: there.has(r.id) ? 'on' : undefined,
         })),
         { chapter: id, fresh: true },
       )
@@ -408,14 +431,14 @@ async function judge(
   now: Room[],
   official: TextPage,
 ): Promise<[html: string, fine: boolean]> {
-  const k = check(text, { rooms: now, ...h.now }, h.history, official.reads)
-  const { base, time: t } = k
+  const k = check(text, { rooms: now, ...h.now }, h.history, official.reads, h.collected)
+  const { base, time: t, from } = k
   const answer = (fine: boolean, title: string, ...say: string[]): [string, boolean] => [
     `<h2>${id}，${title}</h2>${say.map((s) => s && `<p>${s}</p>`).join('')}${fine ? '<div id="fill"></div>' : ''}${k.yours.length ? DIFF : ''}`,
     fine,
   ]
   const no = (title: string, ...say: string[]) => answer(false, title, ...say)
-  if (!base) return no('认不出改自哪一版', '和官方的哪一版都差太多。在官方版上改，再来交。')
+  if (!base) return no('认不出改自哪一版', '和官方的哪一版都差太多。在官方版或者收录版上改，再来交。')
   const current = base.commit === h.now.commit
   const made = current ? official : await get<TextPage>(`text/${id.toLowerCase()}/${base.commit}.json`)
   const odd = forbidden(split(text), made)
@@ -432,7 +455,7 @@ async function judge(
     )
   }
 
-  const was = base.rooms
+  const was = from ? new Map(from.rooms) : base.rooms
   const names = (list: string[]) => few(list.map((r) => r || '开头'), 12) // prettier-ignore
   const order = [...was.keys()]
   const lost = order.filter((r) => !k.rooms.some((x) => x.id === r))
@@ -440,13 +463,16 @@ async function judge(
   if (lost.length || k.rooms.some((r, i) => r.id !== order[i])) {
     const what = [lost.length ? `少了 ${names(lost)}` : '', more.length ? `多了 ${names(more)}` : '']
     return no(
-      '房间和官方版对不上',
+      `房间和${from ? '收录版' : '官方版'}对不上`,
       `${what.filter(Boolean).join('，') || '先后次序不一样'}。要交整份文件。`,
       '走的房间要是真的不一样，先交一条<a href="#submit-lead">线索</a>说清楚。',
     )
   }
   const changed = k.rooms.filter((r) => was.get(r.id) !== r.h).map((r) => r.id)
-  if (!changed.length) return no('没有改动', '按键和官方版一样，一间都没改。换一份改过的再来。')
+  if (!changed.length)
+    return from
+      ? no('这些已经收过了', '和收录版一模一样，一间都没改。换一份改过的再来。')
+      : no('没有改动', '按键和官方版一样，一间都没改。换一份改过的再来。')
   const what = `改了 ${changed.length} 间：${names(changed)}。`
   if (changed.length > 12) return no('改得太多了', `${what}一份只收一处，改了几处就分几份交。`)
 
@@ -458,9 +484,11 @@ async function judge(
     )
   if (base.frames === null)
     return no('看不出省了几帧', '你改的那一版官方文件没写计时。搬到现在的官方版上，再来交。')
-  const say = `你这份 ${t.time}（${t.frames} 帧），${current ? '官方版' : '你改的那一版'} ${clock(base.frames)}（${base.frames} 帧）。`
-  const saved = base.frames - t.frames
-  if (t.time !== clock(t.frames) || saved > LIMITS.frames || saved > base.frames / 2)
+  const before = from?.frames ?? base.frames
+  const which = from ? nameOf(from, h) : current ? '官方版' : '你改的那一版'
+  const say = `你这份 ${t.time}（${t.frames} 帧），${which} ${clock(before)}（${before} 帧）。`
+  const saved = before - t.frames
+  if (t.time !== clock(t.frames) || saved > LIMITS.frames || saved > before / 2)
     return no('计时那一行不对', say, `在 CelesteTAS 里重新跑一遍，让它自己写 ${timing} 那一行，再来交。`)
   if (saved <= 0)
     return no(
@@ -473,15 +501,25 @@ async function judge(
   if (moved.length)
     return no(
       '要先搬到现在的官方版上',
-      `你是在 ${date(base.date)} 的官方版上改的，${names(moved)} 官方后来也改过。把你的改动搬过去，再来交。`,
+      `${from ? '你改的那份收录版，底下' : '你改的'}是 ${date(base.date)} 的官方版，${names(moved)} 官方后来也改过。把你的改动搬过去，再来交。`,
     )
   const { same, know } = already(id, h, k.yours)
   if (same) return no(`这${changed.length > 1 ? '些' : '处'}已经收过了`, say + what, know)
-  const old = k.moved.length
-    ? `你是在 ${date(base.date)} 的官方版上改的，官方后来没动过${changed.length > 1 ? '这几间' : '这间'}，照样能交。`
-    : ''
-  return answer(true, `快 ${saved} 帧`, say + what, old, know)
+  const on = from ? madeOn(from, t, base, h) : ''
+  const old =
+    k.moved.length && !from
+      ? `你是在 ${date(base.date)} 的官方版上改的，官方后来没动过${changed.length > 1 ? '这几间' : '这间'}，照样能交。`
+      : ''
+  return answer(true, `快 ${saved} 帧`, say + what, on, old, know)
 }
+
+/** Ours can have become a better one since. */
+const nameOf = (on: Collected, h: HistoryPage) => (on.sha === h.collected[0].sha ? '收录版' : '以前的收录版')
+/** Of a file that was made on ours only what is new counts. */
+const madeOn = (on: Collected, t: Timing, base: { frames: number | null }, h: HistoryPage) =>
+  `<b>你是在${nameOf(on, h)}（${on.frames} 帧）上改的</b>，整份 ${t.frames} 帧${base.frames === null ? '' : `，比官方版快 ${base.frames - t.frames} 帧`}。` +
+  `列出来只算你新改的这几间、新快的 ${on.frames - t.frames} 帧，收录版原来就有的不算。` +
+  (on.sha === h.collected[0].sha ? '' : `现在的收录版已经是 ${h.collected[0].frames} 帧了，照样能交。`)
 
 /** What the comparison says while nothing is taken, in the order a person would ask. */
 function verdict(
@@ -491,18 +529,22 @@ function verdict(
   now: ReturnType<typeof rooms>,
   official: TextPage,
 ): [html: string, fine?: false] {
-  const k = check(text, { rooms: now, ...h.now }, h.history, official.reads)
+  const k = check(text, { rooms: now, ...h.now }, h.history, official.reads, h.collected)
   const mine = k.yours.map((r) => r.id)
   const { fresh, same, know } = already(id, h, k.yours)
   const t = k.time
-  const say = t ? `你这份 ${t.time}（${t.frames} 帧），官方版 ${h.now.time}（${h.now.frames} 帧）。` : ''
+  const on = k.from
+  const what = on ? nameOf(on, h) : '官方版'
+  const against = on ?? h.now
+  const saved = t && against.frames !== null ? against.frames - t.frames : 0
+  const say = t ? `你这份 ${t.time}（${t.frames} 帧），${what} ${against.time}（${against.frames} 帧）。` : ''
   const changed = mine.length
     ? `改了 ${mine.length} 间：${few(mine, 12)}。`
-    : '按键和官方版一样，一间都没改。'
+    : `按键和${what}一样，一间都没改。`
   const timing = timingOf(h)
   const diff = mine.length ? DIFF : ''
   const good = '<p class="note"><b>现在不收。</b>开放以后，再写一句怎么省的、留个名字，就能交。</p>'
-  const base = k.current ? null : k.base
+  const base = k.current || on ? null : k.base
   if (base) {
     const gain = t && base.frames ? base.frames - t.frames : 0
     const clash = mine.filter((r) => k.moved.includes(r))
@@ -526,13 +568,13 @@ ${fresh.length && gain > 0 ? good : ''}${diff}`,
     return [
       `<h2>${id}，看不出省了几帧</h2><p>${changed}文件里没有 ${timing} 那一行。在 CelesteTAS 里从头跑到尾一遍，它会自己写上，再来比。</p>${diff}`,
     ]
-  if (k.saved! <= 0)
+  if (saved <= 0)
     return [
-      `<h2>${id}，没有省帧</h2><p>${say}${k.saved! < 0 ? `慢了 ${-k.saved!} 帧。` : '一样快。'}${changed}</p>
+      `<h2>${id}，没有省帧</h2><p>${say}${saved < 0 ? `慢了 ${-saved} 帧。` : '一样快。'}${changed}</p>
 <p>${mine.length ? `要是其实省了，先在 CelesteTAS 里从头跑到尾一遍，让文件末尾 ${timing} 那一行更新，再来比。` : '换一份改过的再来。'}</p>${diff}`,
     ]
   return [
-    `<h2>${id}，快 ${k.saved} 帧</h2><p>${say}改自现在的官方版。</p>
+    `<h2>${id}，快 ${saved} 帧</h2><p>${say}${on && t ? madeOn(on, t, k.base!, h) : '改自现在的官方版。'}</p>
 <p>${changed}${k.lost.length ? `少了 ${few(k.lost)}。` : ''}${know}</p>${good}${diff}`,
   ]
 }

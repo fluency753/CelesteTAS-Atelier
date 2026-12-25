@@ -28,6 +28,10 @@ export type Brief = {
   /** The account that sent it in, for one that is not from our own list. */
   sender?: string
   base: Base
+  /** Our file of the chapter that it was made on, by whoever sent it in. Then it is only what is new about it:
+   *  the frames, and the lines to replace, are those against this file, and `base` is the official version
+   *  under it. `keys`: the rooms it changes, as they are in this file. */
+  on?: Timing & { sha: string; name: string; keys: Fingerprint[] }
   /** The rooms it changes: their keys on the official version, and ours. */
   before: Fingerprint[]
   after?: Fingerprint[]
@@ -99,10 +103,13 @@ export type Ours = Timing & {
 export type Older = Timing &
   Pick<Ours, 'name' | 'sha' | 'timing' | 'reads'> & {
     base: Pick<Base, 'commit'>
-    /** When it came to the site, in UTC. Only the day where nobody knows more. */
+    /** When it came to the site, in UTC. Only the day where nobody knows more, and nothing where it has no rooms. */
     at: string
-    /** The rooms in which it is what ours was before it played them the way it does now. */
+    /** The rooms in which it is what ours was before it played them the way it does now. It can have none: then it
+     *  is only here because somebody can have gone on with it. */
     rooms: Fingerprint[]
+    /** All of its rooms. Missing in what was stored before December 25. */
+    keys?: Fingerprint[]
   }
 export type Chapter = {
   /** Of the 25, or of a file of another kind that has changes of its own: see `Other`. */

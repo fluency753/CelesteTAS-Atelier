@@ -16,7 +16,7 @@ const eq: (a: unknown, b: unknown, why?: string) => void = assert.deepEqual
 const PORT = 5178
 const origin = `http://127.0.0.1:${PORT}`
 const env = await local(55673)
-const { repo, faster } = await fill(env.db)
+const { repo, faster, onOurs, onOlder } = await fill(env.db)
 const app = makeApp(env.db, origin, [], repo.fetch)
 const server = await serve(app, PORT)
 const name = process.env.BROWSER ?? 'chromium'
@@ -419,6 +419,57 @@ try {
     await q.context().close()
   }
   console.log('What the simulator said, and one that gave way: OK')
+
+  for (const width of [1280, 390]) {
+    // Somebody went on with our file: from the look at it before it is sent to the page that comes of it.
+    const p = await open(await person('goes-on-' + width), width)
+    const words = async (e: Locator) => (await e.innerText()).replace(/\s+/g, '')
+    const sides = async () => {
+      await p.locator('.cmp[aria-busy=false]').waitFor()
+      const names = [p.locator('#na'), p.locator('#nb')].map((e) => e.innerText())
+      return [...(await Promise.all(names)), await p.locator('#pa option').allTextContents()]
+    }
+    await go(p, '/#submit')
+    const mine = { name: 'mine.tas', mimeType: 'text/plain', buffer: Buffer.from(onOurs) }
+    await p.locator('#file').setInputFiles(mine)
+    await p.getByRole('heading', { name: '2B，快 1 帧' }).waitFor()
+    eq(await sides(), ['甲，收录版（402 帧）', '乙，你这份', ['官方版', '收录版（402 帧）', '你这份']])
+    const said = await words(p.locator('.res'))
+    assert.match(said, /你这份0:06\.817（401帧），收录版0:06\.834（402帧）。改了1间：r-03。/)
+    assert.match(said, /你是在收录版（402帧）上改的，整份401帧，比官方版快4帧。/)
+    await fits(p, 'a look at one that goes on with ours')
+
+    // Ours has become a better one since.
+    await p.locator('#file').setInputFiles({ ...mine, buffer: Buffer.from(onOlder) })
+    await p.locator('.res p').filter({ hasText: '你是在以前的收录版（404 帧）上改的' }).waitFor()
+    assert.match(await words(p.locator('.res')), /现在的收录版已经是402帧了，照样能交。/)
+    eq((await sides())[0], '甲，以前的收录版（404 帧）')
+
+    const data = { kind: 'tas', text: onOurs, how: '早 1 帧起跳', by: 'Model X' }
+    const res = await p.request.post(origin + '/api/next/submissions', { headers: { origin }, data })
+    const { id } = (await res.json()) as { id: string }
+    const set = (q: string) => env.db.pool.query(`update atelier_desk.submissions set ${q} where id=$1`, [id])
+    await set("stage='listed',listed=now()")
+    await env.db.pool.query('update atelier_next.state set rev=rev+1')
+    await go(p, '/#' + id)
+    eq(await h1(p), '2B r-03-1f')
+    assert.match(
+      await words(p.locator('main')),
+      /在收录版（402帧）上改的，整份401帧，比官方版快4帧。还没过实机。/,
+    )
+    eq((await sides()).slice(0, 2), ['甲，收录版', '乙，这处的改法'])
+    await p.locator('#pa').selectOption('official')
+    eq((await sides())[0], '甲，官方版')
+    await fits(p, 'one that goes on with ours')
+    // On the page of the chapter it is a frame, beside those of ours.
+    await go(p, '/#c-2b')
+    const row = p.locator('a.row').filter({ hasText: 'r-03' })
+    eq(await row.locator('.fr').innerText(), '-1f')
+    await set("stage='withdrawn',listed=null")
+    await env.db.pool.query('update atelier_next.state set rev=rev+1')
+    await p.context().close()
+  }
+  console.log('One that goes on with our file: OK')
 
   {
     const time = new Date().toISOString()

@@ -145,12 +145,16 @@ export async function online(folder: string) {
   throw new Refused(`连不上线上库：${last}。account.sql 贴进 Supabase 跑过了吗？`)
 }
 
+/** As the administrator, for the little that the account of this computer may not do. */
+export function asOwner(folder: string, none: string) {
+  const at = join(folder, 'db.json')
+  if (!existsSync(at)) throw new Refused(none)
+  return byUrl(JSON.parse(readFileSync(at, 'utf8')).url, 1, trusted(folder)).db
+}
 /** Makes the tables of a migration that came after the move, as the administrator, whose address the move left
  *  here. Whoever has no such file lets the migration run elsewhere. */
 export async function addTables(folder: string, migration: string) {
-  const at = join(folder, 'db.json')
-  if (!existsSync(at)) throw new Refused(`这个库里还没有这张表。先用管理账号跑一次 migrations/${migration}`)
-  const { db } = byUrl(JSON.parse(readFileSync(at, 'utf8')).url, 1, trusted(folder))
+  const db = asOwner(folder, `这个库里还没有这张表。先用管理账号跑一次 migrations/${migration}`)
   try {
     await db.query(beside('../migrations/' + migration))
     await db.query(policySql)

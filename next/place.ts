@@ -72,6 +72,7 @@ const fileOf = (e: Place) => baseline(e.chapter)!.path.replace(/^.*\//, '')
 function use(e: Place, own: boolean) {
   const changes = e.changes!
   const file = e.download!
+  const on = e.made_on
   const others = file.includes
   const fits = e.official.state === 'unchanged'
   const several = <K extends 'file' | 'room'>(k: K) => new Set(changes.map((c) => c[k])).size > 1
@@ -81,6 +82,11 @@ function use(e: Place, own: boolean) {
     if (e.official.state === 'already_has_it')
       return '<b>不用再套，官方已有。</b>想看这种走法，可以在旧版上换。'
     if (!fits) return '<b>不能直接套，底稿变了。</b>可以先在旧版上看。'
+    if (on) {
+      const ran =
+        e.status === 'verified' ? '' : file.replayed ? '模拟器里从头放到尾过，还没过实机。' : '还没过实机。'
+      return `<b>在收录版（${on.frames} 帧）上改的</b>，整份 ${file.frames} 帧，比官方版快 ${e.base.frames - file.frames} 帧。${ran}`
+    }
     if (e.sender && file.replayed === 'simulator')
       return `<b>模拟器里从头放到尾过，还没过实机。</b>套上以后整章快 ${e.frames} 帧。`
     if (e.sender && !file.replayed)
@@ -97,12 +103,13 @@ function use(e: Place, own: boolean) {
     `<a class="btn${first ? ' main' : ''}" href="${esc(here(file.url))}" download>下载改好的 ${fileOf(e)}</a>`
   const old = fits ? '' : '照旧版算，'
   const [one] = changes
+  const take = on ? `先<a href="${esc(here(on.file))}" download>下载那份收录版</a>，` : ''
   const gone = (c: Change) => `<code>${esc(c.old.join(' / '))}</code>`
   const [do_, steps] =
     changes.length > 1
       ? [
-          download(false),
-          `<p>${old}官方版${several('file') ? '' : ` ${one.file} `}里要换 ${changes.length} 段：</p><ol>${changes
+          download(!!on),
+          `<p>${old}${take || `官方版${several('file') ? '' : ` ${one.file} `}`}里${on ? '面' : ''}要换 ${changes.length} 段：</p><ol>${changes
             .map(
               (c, i) =>
                 `<li><span>${at(c)}${c.new.length ? `，换成 ${c.new.length} 行` : `，删掉（${gone(c)}）`}</span>${
@@ -115,12 +122,12 @@ function use(e: Place, own: boolean) {
         ]
       : one.new.length
         ? [
-            `<button${fits ? ' class="main"' : ''} data-copy="0">复制新按键（${one.new.length} 行）</button>${download(false)}`,
-            `<p>${old}打开官方版 ${one.file}，把${span(one)}（${one.old.length} 行）换成复制的这些。</p>`,
+            `${on ? download(true) : ''}<button${fits && !on ? ' class="main"' : ''} data-copy="0">复制新按键（${one.new.length} 行）</button>${on ? '' : download(false)}`,
+            `<p>${old}${take || `打开官方版 ${one.file}，`}把${on ? '里面' : ''}${span(one)}（${one.old.length} 行）换成复制的这些。</p>`,
           ]
         : [
             download(true),
-            `<p>或者自己改：${old}打开官方版 ${one.file}，删掉${span(one)}（${gone(one)}）。</p>`,
+            `<p>或者自己改：${old}${take || `打开官方版 ${one.file}，`}删掉${on ? '里面' : ''}${span(one)}（${gone(one)}）。</p>`,
           ]
   const ran = file.replayed
     ? { game: '在真实游戏里从头跑到尾过', simulator: '在模拟器里从头放到尾过，还没单独上实机' }[file.replayed]
@@ -128,7 +135,7 @@ function use(e: Place, own: boolean) {
       ? '计时是交的人写的'
       : '还没跑过，时间是照算的'
   const what = [
-    `下载的整份${others.length ? `里 ${others.length + 1} 处都套好了` : '只改了这一处'}，${ran}：${file.time}（${file.frames} 帧）。`,
+    `下载的${on ? '是交来的整份，别的房间都和那份收录版一样' : `整份${others.length ? `里 ${others.length + 1} 处都套好了` : '只改了这一处'}`}，${ran}：${file.time}（${file.frames} 帧）。`,
     e.base.current ? '' : `用的是 ${day(e.base.date)} 的官方版，没有官方后来的改动。`,
     file.needs.length ? `要和官方的 ${file.needs.join('、')} 放在一起。` : '',
   ].join('')
@@ -163,8 +170,11 @@ function card(
     ['谁', esc(e.by.join('、'))],
     ...(e.sender && e.sender !== e.by[0] ? [['交的人', esc(e.sender)]] : []),
     ...(own ? [] : [['上传时间', moment(e.uploaded)]]),
+    ...(e.made_on
+      ? [['改自', `<a href="${esc(here(e.made_on.file))}" download>收录版</a>，${e.made_on.frames} 帧`]]
+      : []),
     [
-      '改自',
+      e.made_on ? '底下的官方版' : '改自',
       `${ext(e.base.url, `官方版 ${e.base.file}`)}，${date(e.base.date)}${e.base.by ? `（${esc(e.base.by)}）` : ''}`,
     ],
     ...(e.flag ? [['位置', `${esc(e.flag)}附近`]] : []),

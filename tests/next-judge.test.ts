@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
 import type { Index, Page } from '../next/api.js'
-import { split } from '../next/core.js'
+import { fingerprints, flat, rooms, split, times } from '../next/core.js'
 import { simulatedOf, type Event, type Mine, type SentPage } from '../next/desk.js'
 import { seed, users } from '../scripts/fixtures.js'
 import { local } from '../scripts/local.js'
@@ -255,8 +255,12 @@ repo.commit('Scene', { '9.tas': order('9', 'cutscene r-03') }, at(3))
 repo.commit('Broken', { '8C.tas': order('8C', 'raise') }, at(3))
 repo.commit('Uncut', { '7C.tas': order('7C', 'uncut') }, at(3))
 /** The official file with one line of a room some frames shorter, and what the simulator is to do with it. */
-function faster(chapter: string, room: number, by: number, { nth = 0, paper = '', claim = by } = {}) {
-  const text = official(chapter)
+function faster(
+  chapter: string,
+  room: number,
+  by: number,
+  { nth = 0, paper = '', claim = by, text = official(chapter) } = {},
+) {
   const all = split(text)
   const line = all[all.indexOf(`#lvl_r-0${room}`) + 1 + nth].trim()
   const out = change(text, [[line, [line.replace(/^\d+/, (n) => String(+n - by))]]], claim)
@@ -610,6 +614,67 @@ test('files that wait', async (t) => {
     eq((await ask('Kai', `submissions/${c}/withdraw`, { rev: (await row(c)).rev })).status, 200)
     eq([(await row(a)).stage, (await row(b)).stage], ['withdrawn', 'withdrawn'])
     eq(await moved(), undefined)
+  })
+  await t.test('one that was made on our file: only what is new is told', async () => {
+    const { commit, date, text: key } = (await row(good)).d.entry.base
+    /** Our file, or one that was, with everything the site keeps of it. */
+    const mineOf = async (text: string, name: string) => {
+      const [body, sha] = [Buffer.from(text), hash(text)]
+      await host.query('insert into atelier_next.files(sha,chapter,name,body) values($1,$2,$3,$4)', [sha, '2A', name, body]) // prettier-ignore
+      const keys = fingerprints(rooms(flat(split(text))))
+      const at = times(split(text))['章节计时']!
+      return {
+        ...at,
+        sha,
+        name,
+        timing: '章节计时',
+        reads: {},
+        base: { commit, date, text: key },
+        rooms: keys,
+      }
+    }
+    const put = async (ours: object[], older: object[] = []) => {
+      const more = JSON.stringify({ ours, older })
+      await host.query("update atelier_next.chapters set d=d||$1 where id='2A'", [more])
+      await host.query('update atelier_next.state set rev=rev+1')
+    }
+    const total = times(split(official('2A')))['章节计时']!.frames
+    const [text, text2] = [faster('2A', 1, 3), faster('2A', 1, 4)]
+    const first = await mineOf(text, '2A.tas')
+    await put([first])
+    const fine = await send(faster('2A', 2, 2, { text }))
+    const wrong = await send(faster('2A', 3, 1, { text, claim: 2 }), 'Kai')
+    eq((await row(fine)).d.entry.on.sha, first.sha)
+    // Meanwhile ours is another file. They count from the one it was.
+    const next = await mineOf(text2, '2A_next.tas')
+    await put([next], [{ ...first, keys: first.rooms, rooms: [], at: '' }])
+    eq(await run(), [
+      `  ${fine}：通过，从头放到尾，没死，计时对得上。进列表了，待实机。`,
+      `  ${wrong}：没通过，文件里写的是快 2 帧，放出来快 1 帧。记下原因了，留在待审。`,
+    ])
+    const page = (await ask<Page>('', fine + '.json')).answer
+    eq([page.rooms, page.frames, page.made_on!.frames], [['r-02'], 2, total - 3])
+    // Something better in the same spot, on the file that is ours now. That has the room the way it was.
+    const later = await send(faster('2A', 2, 4, { text: text2 }))
+    // In a room that is not the same in the two it is something else.
+    const third = await mineOf(faster('2A', 2, 5, { text: text2 }), '2A_third.tas')
+    await put(
+      [third],
+      [next, first].map((f) => ({ ...f, keys: f.rooms, rooms: [], at: '' })),
+    )
+    const more = await send(faster('2A', 2, 6, { text: faster('2A', 2, 5, { text: text2 }) }))
+    eq((await row(more)).d.entry.on.sha, third.sha)
+    await run()
+    const stages = await Promise.all([fine, later, more].map(async (id) => (await row(id)).stage))
+    eq(stages, ['withdrawn', 'listed', 'listed'])
+    // Nobody knows that file any more.
+    const lost = await send(faster('2A', 3, 1, { text }))
+    await put([next])
+    eq(await run(), [`  ${lost}：没核成，网站记下来的和文件对不上。记下原因了，留在待审。`])
+    await host.query('delete from atelier_desk.submissions where id=any($1)', [
+      [fine, wrong, later, more, lost],
+    ])
+    await put([])
   })
   await t.test('whoever runs them in the real game sees which the simulator let in', async () => {
     const dir = join(folder, 'waiting')

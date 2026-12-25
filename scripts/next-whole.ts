@@ -77,7 +77,9 @@ export async function wholeRuns(file: string, entries: Entry[]): Promise<Other[]
           old.length ? count(there, old) < count(here, old) : count(there, own) > count(here, own)
         const [old, ours] = [was, own].map((c) => at(c).filter((r) => r.id === room))
         // Our own file of the chapter did not have it then, or had only others in the same room.
-        if (!blocks.some((k) => changed(old, ours, k))) return 'newer'
+        // Lines that were changed in our file are not in the official one. Then the keys of the room tell.
+        const took = () => e.on && e.after?.some(([r, h]) => r === room && h === ours[0]?.h)
+        if (!blocks.some((k) => changed(old, ours, k)) && !took()) return 'newer'
         if (at(after).some((r) => r.h === ours[0]?.h)) return 'in'
         if (at(after).some((r) => r.h === old[0]?.h))
           // A copy of the room in some other file is not touched by ours. Nobody has tried it there.

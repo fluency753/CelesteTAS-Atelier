@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { BASELINES } from '../next/baselines.js'
+import { flat, rooms, split } from '../next/core.js'
 import { wholeRuns } from '../scripts/next-whole.js'
 import type { Entry } from '../server/next-data.js'
 import { ROOMS, at, change, timed } from './next-world.js'
@@ -115,6 +116,18 @@ test('which changes were in the files that were played', async (t) => {
       { id: 'true-ending', ...run(895), with: ['second', 'first'].sort(), not: [] },
       { id: 'all-a', ...run(897), with: ['first', 'second'], not: [] },
     ])
+  })
+  await t.test('one that went on with our file: its lines are not in the official one', async () => {
+    put({ 稿子: [{ 稿: '3HC.tas', 官方: 300, 我们: 298 }] })
+    const room = rooms(flat(split(ours))).find((r) => r.id === 'r-02')!
+    const goesOn = (after: string) =>
+      ({
+        ...entry('goes on', 'r-02', less(two, 1), 1),
+        ...{ on: { sha: '', name: '', keys: [] }, after: [['r-02', after]] },
+      }) as unknown as Entry
+    const of = async (e: Entry) => (await wholeRuns(file, [e])).find((o) => o.id === '3HC')!.with
+    eq(await of(goesOn(room.h)), ['goes on'])
+    eq(await of(goesOn('0'.repeat(12))), [], 'not in there yet')
   })
   await t.test('what does not make sense is said', async () => {
     put({ 稿子: [{ 稿: '3XY.tas', 官方: 2, 我们: 1 }] })

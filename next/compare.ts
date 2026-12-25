@@ -1036,7 +1036,10 @@ export function mount(el: HTMLElement, compared: Compared[], o: Options) {
     if (quiet && !a && !find('new')) solo = true
     // The version it was made from, unless only today's can be drawn.
     const old = !o.today && find('new') && (find('base')?.route || !find('official')?.route)
-    picked = [has(a) || (old && has('base')) || 'official', has(b) || has('new') || 'official']
+    picked = [
+      has(a) || has(place.against) || (old && has('base')) || 'official',
+      has(b) || has('new') || 'official',
+    ]
     const routed = place.versions.filter((v) => v.route)
     const plain = place.versions.filter((v) => !v.route)
     const group = (label: string, ways: Way[]) => {

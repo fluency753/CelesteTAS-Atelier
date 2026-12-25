@@ -308,8 +308,10 @@ export const roomOf = (key: string): Fingerprint => {
   return [key.slice(0, at), key.slice(at + 1)]
 }
 
-/** Which chapter a file belongs to, by its room labels and by rooms it shares with the official file. */
-export function whichChapter(rs: Room[], chapters: { id: string; rooms: Fingerprint[] }[], name = '') {
+/** A chapter as it is today: the official file, and the rooms that ours plays another way. */
+export type ChapterRooms = { id: string; rooms: Fingerprint[]; ours?: Fingerprint[] }
+/** Which chapter a file belongs to, by its room labels and by rooms it shares with the official file or ours. */
+export function whichChapter(rs: Room[], chapters: ChapterRooms[], name = '') {
   const ids = rs.filter((r) => r.id).map((r) => r.id.toLowerCase())
   const have = new Set(rs.map((r) => r.id + '|' + r.h))
   const hint = name.replace(/\.tas$/i, '').toUpperCase()
@@ -317,7 +319,7 @@ export function whichChapter(rs: Room[], chapters: { id: string; rooms: Fingerpr
     const all = new Set(c.rooms.map(([id]) => id.toLowerCase()).filter(Boolean))
     return {
       id: c.id,
-      same: c.rooms.filter(([id, h]) => id && have.has(id + '|' + h)).length,
+      same: [...c.rooms, ...(c.ours ?? [])].filter(([id, h]) => id && have.has(id + '|' + h)).length,
       near: ids.filter((i) => all.has(i)).length / Math.max(ids.length, all.size, 1),
     }
   })
@@ -334,14 +336,37 @@ export function whichBase(rs: Room[], history: History) {
     if (!best || shared >= best.shared) best = { shared, version }
   }
   if (!best || best.shared < Math.max(1, best.version[5].length * 0.5)) return null
-  const [date, who, count, commit, , list] = best.version
-  return {
-    date,
-    who,
-    frames: count,
-    commit,
-    rooms: new Map(list.map((k) => roomOf(history.h[k]))),
+  return described(best.version, history)
+}
+const described = ([date, who, frames, commit, , list]: History['v'][number], history: History) => ({
+  ...{ date, who, frames, commit },
+  rooms: new Map(list.map((k) => roomOf(history.h[k]))),
+})
+/** Our file of a chapter, the one of today or one before it, that somebody can have gone on with. `commit`: the
+ *  official version it was made on itself. */
+export type Collected = Timing & {
+  sha: string
+  name: string
+  timing: Kind
+  commit: string
+  rooms: Fingerprint[]
+}
+/** Which of ours a file was made from, if it was. It has some of what ours changed, and of the rest nothing went
+ *  back to the official keys: whoever took a single change of ours to an official file did not go on with ours. */
+export function whichOurs(rs: Pick<Room, 'id' | 'h'>[], ours: Collected[], history: History) {
+  const mine = new Map(rs.map((r) => [r.id, r.h]))
+  let best: { from: Collected; base: ReturnType<typeof described>; changed: number } | null = null
+  for (const from of ours) {
+    const version = history.v.findLast((v) => v[3] === from.commit)
+    if (!version) continue
+    const base = described(version, history)
+    const own = from.rooms.filter(([id, h]) => base.rooms.get(id) !== h)
+    if (!own.some(([id, h]) => mine.get(id) === h)) continue
+    if (own.some(([id, h]) => mine.get(id) !== h && mine.get(id) === base.rooms.get(id))) continue
+    const changed = from.rooms.filter(([id, h]) => mine.get(id) !== h).length
+    if (!best || changed < best.changed) best = { from, base, changed }
   }
+  return best
 }
 /** Commands no official file uses. Some commands make the game run code, so none of these is accepted. */
 export function strange(lines: string[], known: string[]) {
@@ -365,13 +390,16 @@ export function check(
   official: { rooms: Pick<Room, 'id' | 'h'>[]; kind: Kind; frames: number },
   history: History,
   reads: Reads,
+  ours: Collected[] = [],
 ) {
   const lines = split(text)
   const rs = rooms(flat(lines, reads))
   const time = times(lines)[official.kind] || null
-  const base = whichBase(rs, history)
+  const own = whichOurs(rs, ours, history)
+  const base = own?.base ?? whichBase(rs, history)
   const now = new Map(official.rooms.map((r) => [r.id, r.h]))
-  const was = base ? base.rooms : now
+  const under = base ? base.rooms : now
+  const was = own ? new Map(own.from.rooms) : under
   const mine = new Set(rs.map((r) => r.id))
   const changed = rs.filter((r) => now.has(r.id) && now.get(r.id) !== r.h)
   const yours = changed.filter((r) => was.get(r.id) !== r.h)
@@ -379,11 +407,13 @@ export function check(
     rooms: rs,
     time,
     base,
+    /** Our file it was made from. `base` is the official version under that one. */
+    from: own?.from,
     /** Made from today's official version. */
-    current: yours.length === changed.length && yours.every((r) => was.get(r.id) === now.get(r.id)),
+    current: !own && yours.length === changed.length && yours.every((r) => was.get(r.id) === now.get(r.id)),
     yours,
     /** Rooms the official version changed after the one this file was made from. */
-    moved: official.rooms.filter((r) => was.has(r.id) && was.get(r.id) !== r.h).map((r) => r.id),
+    moved: official.rooms.filter((r) => under.has(r.id) && under.get(r.id) !== r.h).map((r) => r.id),
     lost: official.rooms.filter((r) => r.id && !mine.has(r.id)).map((r) => r.id),
     saved: time ? official.frames - time.frames : null,
   }

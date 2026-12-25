@@ -1,6 +1,6 @@
 // What /api/next answers, and how the pages ask for it. The server uses the same types.
 import type { Category } from './baselines.js'
-import type { Fingerprint, History, Kind, Reads, Timing } from './core.js'
+import type { Collected, Fingerprint, History, Kind, Reads, Timing } from './core.js'
 
 export type Status = 'verified' | 'unverified' | 'lead'
 /** In UTC, "2030-01-05T12:00:00Z". */
@@ -52,6 +52,9 @@ export type Head = {
     current: boolean
     url: string
   }
+  /** For one that was made on our file of the chapter, and not on the official one: that file. `frames` counts from
+   *  there, and `base` is the official version under it. */
+  made_on?: Timing & { file: string }
   /** Whether the chapter has any route to draw. */
   route: boolean
   json: string
@@ -84,6 +87,8 @@ export type RoomWays = {
   /** No version has a route in this room. */
   never: boolean
   versions: Way[]
+  /** Which of them it was made on, when that is not an official one. */
+  against?: string
 }
 export type Page = Head & {
   detail?: string
@@ -235,6 +240,8 @@ export type HistoryPage = {
   commands: string[]
   /** Rooms as our file plays them. */
   ours: Fingerprint[]
+  /** Our file and those before it, for a file that was made on one of them. */
+  collected: Collected[]
   entries: { id: string; before: Fingerprint[]; after: Fingerprint[] }[]
 }
 export type TextPage = { path: string; lines: string[]; reads: Reads }

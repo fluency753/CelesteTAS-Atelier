@@ -19,6 +19,7 @@ import type { Mode } from '../next/desk.js'
 import { check } from './core.js'
 import { accountRoutes } from './next-account.js'
 import { archiveRoutes } from './next-archive.js'
+import { allRooms, collected } from './next-check.js'
 import { MOVED, SIMULATED, deskRoutes } from './next-desk.js'
 import { dates, fileHead, filePage, files, ours, since, type Files } from './next-files.js'
 import {
@@ -58,6 +59,7 @@ const ABOUT =
   'fastest 是目前最快的一份，from 是 official 时，date 和 by 是计时上一次变了的时间和人，' +
   '是 atelier 时，date 是传到这里的时间；' +
   'game_check 是实机验证结果：pass 从头跑到尾、计时对得上，fail 跑过没对上，unknown 还没跑或者判不了。' +
+  '带 made_on 的是访客在收录版上接着改的：frames 只数比那一份快几帧，made_on 是那一份的计时和下载网址，base 是它底下的官方版。' +
   '每条 json 的 compare 里，每个版本的原文在 text/<章>/<text>.json，这间房的逐帧路线在 routes/<route>.json；' +
   'id 是 prev 的是这一间的上一版：以前的收录版里，和现在的收录版、现在的官方版都不一样的最近一份，date 是它传到这里的时间。' +
   '每一批传了什么在 updates.json，里面的 official 是官方版那边同一段时间的更新，' +
@@ -351,6 +353,7 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
       history: { h: history.h, v: history.v.map(([date, ...rest]) => [moment(date), ...rest]) },
       commands: [...new Set([...s.chapters.values()].flatMap((x) => x.commands))].sort(),
       ours: s.chapters.get(id)!.ours[0]?.rooms ?? [],
+      collected: collected(s.chapters.get(id)),
       entries: s.entries
         .filter((e) => e.chapter === id && e.after)
         .map((e) => ({ id: e.id, before: e.before, after: e.after! })),
@@ -374,10 +377,15 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
     keep(c, s)
     return c.json({ rev: s.rev, batches: credited(ours, sent), official } satisfies Updates)
   })
+  const roomsOf = ({ today, chapters }: Awaited<ReturnType<typeof site>>) =>
+    allRooms(
+      CHAPTERS.map((id) => ({ id, rooms: roomsNow(today.get(id)!) })),
+      chapters,
+    )
   app.get('/api/next/rooms.json', async (c) => {
     const s = await site()
     keep(c, s)
-    return c.json({ chapters: CHAPTERS.map((id) => ({ id, rooms: roomsNow(s.today.get(id)!) })) })
+    return c.json({ chapters: roomsOf(s) })
   })
   /** A chapter file as lines: the official one by commit, from GitHub, or ours by its SHA-256. */
   app.get('/api/next/text/:chapter/:version{[0-9a-f]+\\.json}', async (c) => {
@@ -416,6 +424,10 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
     else shortly(c)
     return c.json({ path: file.name, lines, reads } satisfies TextPage)
   })
+  const textOf = async (sha: string) =>
+    (
+      await rows<{ body: Buffer }>('select body from atelier_next.files where sha=$1', [sha])
+    )[0]?.body.toString()
   /** A file that a visitor sent in and that is in the list. */
   async function sentFile(sha: string, chapter?: string) {
     const [file] = await rows<{ sha: string; name: string; commit: string; body: Buffer }>(
@@ -512,9 +524,9 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
     {
       mode: async () => (await state()).mode,
       known: async () => {
-        const { chapters, entries, history, today } = await site()
-        const rooms = CHAPTERS.map((id) => ({ id, rooms: roomsNow(today.get(id)!) }))
-        return { chapters, entries, history, rooms }
+        const s = await site()
+        const { chapters, entries, history } = s
+        return { chapters, entries, history, rooms: roomsOf(s), file: textOf }
       },
       page: pageOf,
     },

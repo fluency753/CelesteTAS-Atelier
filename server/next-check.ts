@@ -4,6 +4,7 @@
 import {
   check,
   clock,
+  fingerprints,
   flat,
   inFile,
   readOf,
@@ -11,6 +12,8 @@ import {
   split,
   times,
   whichChapter,
+  type ChapterRooms,
+  type Collected,
   type Fingerprint,
   type Kind,
   type Room,
@@ -23,13 +26,34 @@ import { moment, officialText, readsOf, roomsNow, type Fetch, type Official } fr
 
 /** What the site knows that a file is held against. */
 export type Known = {
-  rooms: { id: string; rooms: Fingerprint[] }[]
+  rooms: ChapterRooms[]
   history: (chapter: string) => Promise<Official>
   chapters: Map<string, Chapter>
   /** What is on the site. */
   entries: Brief[]
+  /** The text of a file of ours. */
+  file: (sha: string) => Promise<string | undefined>
+  /** Of these only the one with this checksum can be what it was made on, and with null none of them. */
+  on?: string | null
   github: Fetch
 }
+/** Every file of ours of a chapter that somebody can have gone on with, the one of today first. */
+export const collected = (c?: Pick<Chapter, 'ours' | 'older'>): Collected[] =>
+  [...(c?.ours ?? []), ...(c?.older ?? []).map((o) => ({ ...o, rooms: o.keys ?? [] }))]
+    .filter((f) => f.rooms.length)
+    .map(({ sha, name, time, frames, timing, base, rooms }) => ({
+      ...{ sha, name, time, frames, timing, rooms },
+      commit: base.commit,
+    }))
+/** The rooms of every chapter, to tell which one a file is from. */
+export const allRooms = (
+  today: { id: string; rooms: Fingerprint[] }[],
+  chapters: Map<string, Pick<Chapter, 'ours'>>,
+): ChapterRooms[] =>
+  today.map(({ id, rooms }) => {
+    const now = new Map(rooms)
+    return { id, rooms, ours: chapters.get(id)?.ours[0]?.rooms.filter(([r, h]) => now.get(r) !== h) }
+  })
 /** An entry without its address, its sentence and its name. */
 export type Made = Omit<Brief, 'id' | 'how' | 'by'> & Detail
 export type FromFile = {
@@ -39,6 +63,11 @@ export type FromFile = {
   lines: number
 }
 
+/** The entry worked out once more. What somebody wrote about it, and its address, stay. */
+export const again = (made: FromFile, was: Brief & Detail): Brief & Detail => ({
+  ...made.entry,
+  ...{ id: was.id, how: was.how, by: was.by },
+})
 const no = (code: string, say: string, more: Record<string, unknown> = {}): never => {
   throw new Problem(code, 422, { field: 'text', say, ...more })
 }
@@ -83,7 +112,10 @@ export async function fromFile(text: string, hint: string, known: Known): Promis
     })
   const now = await open(o.now.commit)
   const today = roomsNow(o.now).map(([id, h]) => ({ id, h }))
-  const { base } = check(text, { ...o.now, rooms: today }, o.history, now.reads)
+  const mineOf = collected(known.chapters.get(chapter)).filter(
+    (c) => known.on === undefined || c.sha === known.on,
+  )
+  const { base, from: on } = check(text, { ...o.now, rooms: today }, o.history, now.reads, mineOf)
   if (!base) return no('UNKNOWN_BASE', `和 ${chapter} 的哪一版官方文件都差太多，认不出是在哪一版上改的。`)
   const n = o.history.v.findLastIndex((v) => v[3] === base.commit)
   const [date, by, , commit, path, , key] = o.history.v[n]
@@ -93,33 +125,47 @@ export async function fromFile(text: string, hint: string, known: Known): Promis
   const more = forbidden(lines, f)
   if (more.length) refuseLines(more)
 
-  const whole = flat(old, reads, path)
+  // What it is held against: our file, when it was made on that one, or else the official version itself.
+  const ours = on && (await known.file(on.sha))
+  if (on && ours === undefined) throw Error(`the text of ${on.name} is missing`)
+  // It is put where the official one is, and reads the same files.
+  const against: Files = on ? { name: path, lines: split(ours!), reads } : f
+  const what = on ? '收录版' : '官方版'
+  const whole = flat(against.lines, reads, against.name)
   if (lines.length > whole.length + 800)
-    no('TOO_MUCH', `比官方版多出 ${lines.length - whole.length} 行，多得不像只改了一处。`)
+    no('TOO_MUCH', `比${what}多出 ${lines.length - whole.length} 行，多得不像只改了一处。`)
 
   // The same rooms, in the same order.
   const was = rooms(whole)
-  const is = rooms(flat(lines, reads, path))
+  const is = rooms(flat(lines, reads, against.name))
   const mine = new Map(is.map((r) => [r.id, r]))
   const lost = was.filter((r) => !mine.has(r.id)).map((r) => r.id || '开头')
   const extra = is.filter((r) => !was.some((w) => w.id === r.id)).map((r) => r.id || '开头')
   if (lost.length || extra.length)
     no(
       'OTHER_ROOMS',
-      `房间和官方版对不上：${[lost.length ? `少了 ${few(lost)}` : '', extra.length ? `多了 ${few(extra)}` : ''].filter(Boolean).join('，')}。要交整份文件；要是走的房间真的不一样，先交一条线索说清楚。`,
+      `房间和${what}对不上：${[lost.length ? `少了 ${few(lost)}` : '', extra.length ? `多了 ${few(extra)}` : ''].filter(Boolean).join('，')}。要交整份文件；要是走的房间真的不一样，先交一条线索说清楚。`,
     )
   if (is.some((r, i) => r.id !== was[i].id))
-    no('OTHER_ROOMS', '走房间的先后和官方版不一样。先交一条线索说清楚。')
+    no('OTHER_ROOMS', `走房间的先后和${what}不一样。先交一条线索说清楚。`)
   const changed = was.filter((r) => mine.get(r.id)!.h !== r.h)
-  if (!changed.length) return no('NOTHING_CHANGED', `按键和 ${chapter} 的官方版一样，一间都没改。`)
+  if (!changed.length) {
+    if (!on) return no('NOTHING_CHANGED', `按键和 ${chapter} 的官方版一样，一间都没改。`)
+    const official = new Map(rooms(flat(old, reads, path)).map((r) => [r.id, r.h]))
+    const all = on.rooms.filter(([id, h]) => official.get(id) !== h)
+    return no('ALREADY_HERE', '和收录版一模一样，里面的改动都已经收过了。', {
+      ids: already(all, chapter, known) ?? [],
+    })
+  }
   if (changed.length > 12) no('TOO_MUCH', `改了 ${changed.length} 间。一份只收一处，改了几处就分几份交。`)
 
   // Its own timing, held against that of the version it was made from.
   const [mineTimes, oldTimes] = [times(lines), times(old)]
   const kind: Kind = oldTimes['文件计时'] ? '文件计时' : '章节计时'
   const label = kind === '文件计时' ? 'FileTime' : 'ChapterTime'
-  const [time, before] = [mineTimes[kind], oldTimes[kind]]
-  if (!before)
+  const [time, under] = [mineTimes[kind], oldTimes[kind]]
+  const before = on ? { time: on.time, frames: on.frames } : under
+  if (!before || !under)
     return no('NO_TIMING', '你改的那一版官方文件没写计时，比不出省了几帧。搬到现在的官方版上再交。')
   if (!time)
     return no(
@@ -132,27 +178,28 @@ export async function fromFile(text: string, hint: string, known: Known): Promis
   if (frames <= 0)
     no(
       'NOT_FASTER',
-      `没有省帧：你这份 ${time.frames} 帧，改自的官方版 ${before.frames} 帧。要是其实省了，在 CelesteTAS 里从头跑一遍，让 ${label} 那一行更新。`,
+      `没有省帧：你这份 ${time.frames} 帧，改自的${what} ${before.frames} 帧。要是其实省了，在 CelesteTAS 里从头跑一遍，让 ${label} 那一行更新。`,
     )
   if (frames > LIMITS.frames || frames > before.frames / 2)
     no('ODD_TIMING', `计时少了 ${frames} 帧，多半是 ${label} 那一行不对。在 CelesteTAS 里重新跑一遍。`)
 
   // Does it still fit the official version of today?
   const keysNow = new Map(roomsNow(o.now))
+  const keysThen = new Map(fingerprints(rooms(flat(old, reads, path))))
   if (changed.every((r) => keysNow.get(r.id) === mine.get(r.id)!.h))
     no('OFFICIAL_HAS_IT', '官方版已经是这样按的了，不用再交。')
-  const moved = changed.filter((r) => keysNow.get(r.id) !== r.h).map((r) => r.id)
+  const moved = changed.filter((r) => keysNow.get(r.id) !== keysThen.get(r.id)).map((r) => r.id)
   if (moved.length) no('ROOM_MOVED', `${few(moved)} 官方后来也改过。先把你的改动搬到现在的官方版上，再交。`)
 
-  const blocks = place(f, lines, changed, mine)
+  const blocks = place(against, lines, changed, mine, what)
   const put = blocks.reduce((sum, b) => sum + Math.max(b.new.length, b.old.length), 0)
   if (put > 600) no('TOO_MUCH', `一共换了 ${put} 行。一份只收一处，改了几处就分几份交。`)
-  const s = shape(f, blocks)
+  const s = shape(against, blocks)
   const same = already(s.after, chapter, known)
   if (same) no('ALREADY_HERE', '这处已经收过了，按键一模一样。', { ids: same })
-  const at = played(f)
+  const at = played(against)
   const sha = hash(Buffer.from(text))
-  const from: Base = { ...before, timing: kind, file: path, commit, date: moment(date), by, text: key }
+  const from: Base = { ...under, timing: kind, file: path, commit, date: moment(date), by, text: key }
   return {
     entry: {
       chapter,
@@ -161,6 +208,10 @@ export async function fromFile(text: string, hint: string, known: Known): Promis
       frames,
       status: 'unverified',
       base: from,
+      ...(on && {
+        on: { sha: on.sha, name: on.name, time: on.time, frames: on.frames, keys: s.before },
+        before: s.before.map(([id]): Fingerprint => [id, keysThen.get(id)!]),
+      }),
       alone: true,
       with: [],
       blocks,
@@ -191,8 +242,8 @@ function refuseLines(odd: [line: number, text: string][]): never {
     { lines: odd.slice(0, 20) },
   )
 }
-/** The lines to replace, tried out once: put into the official file they have to give the same keys. */
-function place(f: Files, lines: string[], changed: Room[], mine: Map<string, Room>): Block[] {
+/** The lines to replace, tried out once: put into the file it was made on they have to give the same keys. */
+function place(f: Files, lines: string[], changed: Room[], mine: Map<string, Room>, what: string): Block[] {
   try {
     const blocks = diff(f, lines)
     const { after } = shape(f, blocks)
@@ -201,7 +252,7 @@ function place(f: Files, lines: string[], changed: Room[], mine: Map<string, Roo
   } catch (e) {
     if (!(e instanceof Problem)) throw e
   }
-  return no('CANNOT_PLACE', '没法把你的改动对到官方文件的行上。在官方版上只改要改的那几行，再交。')
+  return no('CANNOT_PLACE', `没法把你的改动对到${what}的行上。在${what}上只改要改的那几行，再交。`)
 }
 
 /** A lead is about rooms of the official version of today. */

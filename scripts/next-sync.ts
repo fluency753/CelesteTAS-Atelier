@@ -66,7 +66,7 @@ const NAMES: Record<string, string> = {
   sure: '怎么量的',
   done_by: '已做成，见哪一处',
   ours: '收录版',
-  older: '各间的上一版',
+  older: '以前的收录版',
   tested: '实机验证',
   commands: '指令表',
   run: '整份实机的结果',

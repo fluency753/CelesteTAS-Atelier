@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { inspect } from 'node:util'
 import type { ChapterPage, HistoryPage, Index, Page, TextPage, Updates } from '../next/api.js'
-import { clock, flat, frames, split } from '../next/core.js'
+import { clock, fingerprints, flat, frames, rooms, split } from '../next/core.js'
 import {
   LIMITS,
   type Me,
@@ -962,6 +962,151 @@ test('a change in a room where our own file has another one shows the keys that 
   eq(p.compare[0].others, ['2b-r-01'])
 })
 
+/** 2B the way our file has it: r-01 a frame shorter, r-02 two. */
+const OURS = change(
+  official('2B'),
+  [
+    [line('2B'), [shorter(line('2B'))]],
+    [line('2B', 1), [shorter(line('2B', 1), 2)]],
+  ],
+  3,
+)
+const onOurs = (room: number, by = 1, text = OURS) => {
+  const was = split(text)[split(text).indexOf(`#lvl_r-0${room + 1}`) + 1].trim()
+  return change(text, [[was, [shorter(was, by)]]], by)
+}
+test('a file that was made on ours counts only what is new since', async () => {
+  await clean()
+  const before = await index()
+  const text = onOurs(2)
+  const one = await give(Kai, file(text))
+  const page = await sent(Kai, one.id)
+  eq([page.rooms, page.frames, page.same_room], [['r-03'], 1, []])
+  const about = { time: clock(FRAMES - 3), frames: FRAMES - 3 }
+  const { file: url, ...on } = page.entry!.made_on!
+  eq(on, about)
+  eq(await (await app.request(new URL(url).pathname)).text(), OURS)
+  eq([page.entry!.base.frames, page.entry!.base.current, page.file!.frames], [FRAMES, true, FRAMES - 4])
+  await ok(decide(Admin, one, true))
+
+  const p = await get<Page>(one.id + '.json')
+  eq([p.id, p.rooms, p.frames, p.official.state, p.status], [one.id, ['r-03'], 1, 'unchanged', 'unverified'])
+  assert.match(one.id, /^2b-r-03-/)
+  const [c, ...more] = p.changes!
+  const at = split(OURS).findIndex((l) => l.trim() === line('2B', 2)) + 1
+  eq([c.room, c.from, c.to, c.new, more], ['r-03', at, at, [shorter(line('2B', 2))], []])
+  assert.match(p.apply!, /made_on/)
+  // The whole file, as it was sent.
+  const got = await app.request(new URL(p.download!.url).pathname)
+  eq([await got.text(), p.download!.frames], [text, FRAMES - 4])
+  // Side by side with what it was made on, and the official one can be picked.
+  const [place] = p.compare
+  eq([place.against, place.versions.map((v) => v.id)], ['on', ['official', 'new', 'on']])
+  const short = hash(OURS).slice(0, 12)
+  eq(place.versions[2], { ...place.versions[2], name: '收录版', source: 'atelier', text: short })
+  eq((await get<TextPage>(`text/2b/${short}.json`)).lines, split(OURS))
+
+  // Our own entries, our file and everything about the chapter stay as they were. Only this one comes in.
+  const list = await index()
+  eq(
+    list.entries.filter((e) => e.id !== one.id),
+    before.entries,
+  )
+  eq(records(list.chapters), records(before.chapters))
+  const { batches } = await get<Updates>('updates.json')
+  eq(
+    batches[0].add.map((e) => [e.id, e.rooms, e.frames]),
+    [[one.id, ['r-03'], 1]],
+  )
+  // Whoever sends the same change made on the official file sends what is there.
+  const again = await no(send(Mira, 'submissions', file(faster('2B', 2))))
+  eq([again.code, again.ids], ['ALREADY_HERE', [one.id]])
+})
+test('a room that ours had changed already is held against ours', async () => {
+  await clean()
+  const one = await listed(Kai, file(onOurs(0, 2)))
+  const p = await get<Page>(one.id + '.json')
+  eq([p.rooms, p.frames, p.official.state], [['r-01'], 2, 'unchanged'])
+  const [c] = p.changes!
+  eq([c.old, c.new], [[shorter(line('2B'))], [shorter(line('2B'), 3)]], 'our line, not the official one')
+  const [{ against, versions, others }] = p.compare
+  const ours = versions.find((v) => v.id === against)!
+  eq([ours.text, others], [hash(OURS).slice(0, 12), ['2b-r-01']])
+  assert.ok(versions.some((v) => v.id === 'official'))
+})
+test('what is not made on ours is what it was', async () => {
+  await clean()
+  // One of the changes of ours and something else: then it is not clear, and it counts from the official file.
+  const mixed = change(official('2B'), [[line('2B', 1), [shorter(line('2B', 1), 2)]]], 2)
+  const cases: [what: string, text: string, rooms: string[], frames: number][] = [
+    ['made on the official one', faster('2B', 2), ['r-03'], 1],
+    ['another way in a room of ours', faster('2B', 0, 4), ['r-01'], 4],
+  ]
+  for (const [what, text, rooms, frames] of cases) {
+    await clean()
+    const one = await listed(Kai, file(text))
+    const p = await get<Page>(one.id + '.json')
+    eq([p.rooms, p.frames, p.made_on, p.compare[0].against], [rooms, frames, undefined, undefined], what)
+    eq('on' in (await row(one.id)).d.entry, false, what)
+  }
+  const { code, ids } = await no(send(Kai, 'submissions', file(mixed)))
+  eq([code, ids], ['ALREADY_HERE', ['2b-r-02']])
+  // Ours itself, and ours with a slower room.
+  const same = await no(send(Kai, 'submissions', file(OURS)))
+  eq([same.code, same.ids!.sort()], ['ALREADY_HERE', ['2b-r-01', '2b-r-02']])
+  const slow = await no(send(Kai, 'submissions', file(onOurs(2, -1))))
+  eq(slow.code, 'NOT_FASTER')
+  assert.match(slow.say!, new RegExp(`收录版 ${FRAMES - 3} 帧`))
+})
+test('one that was made on a file that was ours before', async (t) => {
+  await clean()
+  // Ours was this one: r-02 another way, and nothing in r-01.
+  const early = faster('2B', 1, 1)
+  const [body, sha] = [Buffer.from(early), hash(early)]
+  const was = (await db.query("select d from atelier_next.chapters where id='2B'")).rows[0].d as Chapter
+  const older = {
+    ...{
+      sha,
+      name: '2B_early.tas',
+      time: clock(FRAMES - 1),
+      frames: FRAMES - 1,
+      timing: '章节计时',
+      reads: {},
+    },
+    ...{ base: was.ours[0].base, at: '2030-01-02T00:00:00Z' },
+    keys: fingerprints(rooms(flat(split(early)))),
+  }
+  const put = async (d: object) => {
+    await db.query("update atelier_next.chapters set d=$1 where id='2B'", [JSON.stringify(d)])
+    await db.query('update atelier_next.state set rev=rev+1')
+  }
+  await db.query('insert into atelier_next.files(sha,chapter,name,body) values($1,$2,$3,$4)', [sha, '2B', older.name, body]) // prettier-ignore
+  t.after(async () => {
+    await put(was)
+    await db.query('delete from atelier_next.files where sha=$1', [sha])
+  })
+  await put({ ...was, older: [{ ...older, rooms: older.keys.filter(([id]) => id === 'r-02') }] })
+  const page = await get<HistoryPage>('history/2b.json')
+  eq(
+    page.collected.map((c) => [c.sha, c.frames, c.rooms.length]),
+    [
+      [hash(OURS), FRAMES - 3, 3],
+      [sha, FRAMES - 1, 3],
+    ],
+  )
+  const text = onOurs(2, 2, early)
+  const one = await listed(Kai, file(text))
+  const p = await get<Page>(one.id + '.json')
+  eq([p.rooms, p.frames, p.made_on!.frames, p.download!.frames], [['r-03'], 2, FRAMES - 1, FRAMES - 3])
+  // One of no room at all is only there to tell what a file was made on.
+  await put({ ...was, older: [{ ...older, rooms: [], at: '' }] })
+  const q = await get<Page>(one.id + '.json')
+  eq([q.rooms, q.frames, q.made_on], [p.rooms, p.frames, p.made_on])
+  const on = q.compare[0].versions.find((v) => v.id === q.compare[0].against)!
+  eq([on.id, on.name, on.text], ['on', '改自的收录版', sha.slice(0, 12)])
+  const list = await get<ChapterPage>('chapters/2b.json')
+  assert.doesNotMatch(JSON.stringify(list), /2B_early/)
+})
 test('a chapter with nothing but a change that waits has a colour of its own', async () => {
   await clean()
   const state = async () => (await index()).chapters['5C'].state

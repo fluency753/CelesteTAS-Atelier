@@ -1,17 +1,17 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
-import type { Index, Page, Updates } from '../next/api.js'
+import type { Index, Page, TextPage, Updates } from '../next/api.js'
 import { split, times } from '../next/core.js'
 import type { Form, SentPage } from '../next/desk.js'
 import { seed, users } from '../scripts/fixtures.js'
 import { local } from '../scripts/local.js'
 import { Refused, build, type Extra } from '../scripts/next-build.js'
-import { NOT_YET, desk, failed, played, spot, turn, waiting } from '../scripts/next-desk.js'
+import { NOT_YET, desk, failed, played, recount, spot, turn, waiting } from '../scripts/next-desk.js'
 import { accountSql, keep, putBack } from '../scripts/next-online.js'
 import { load, missing, plan, write } from '../scripts/next-sync.js'
 import { hash } from '../server/core.js'
@@ -112,15 +112,18 @@ test('what visitors sent in: the commands, their account and the backup', async 
 
   /* ---------- a sync with --remove, by that account ---------- */
   const seeds = await repo.record()
-  const sync = async (mines: Mine[], extra: Partial<Extra> = {}) => {
+  const sync = async (mines: Mine[], extra: Partial<Extra> = {}, before: string[] = []) => {
     const dir = empty()
     await folder(dir, repo, mines, ['-1f [r-01]: 早 1 帧起跳'])
+    // What was ours is put aside there, the way the maintainers of the list do.
+    mkdirSync(join(dir, '以前'))
+    for (const text of before) writeFileSync(join(dir, '以前', `3C_${hash(text).slice(0, 12)}.tas`), text)
     const have = await load(mine)
     const official = Object.fromEntries(
       CHAPTERS.map((id) => [id, have.official.get(id) ?? seeds.chapters[id]]),
     )
     const known = { entries: [...have.entries.values()], tracks: have.tracks, sent: have.sent }
-    const own = ['4c-r-01', '4c-r-02', '2b-r-01-2']
+    const own = ['4c-r-01', '4c-r-02', '2b-r-01-2', '3c-r-01', '3c-r-02']
     const texts = Object.fromEntries(own.map((id) => [id, { how: '早 1 帧起跳' }]))
     const rows = await build(dir, { ...EXTRA, texts, ...extra }, official, known, repo.textAt)
     const p = plan(rows, have, missing(have, seeds))
@@ -218,6 +221,7 @@ test('what visitors sent in: the commands, their account and the backup', async 
       'SHA-256': hash(text),
       计时: { 种类: '章节计时', 时间: time, 帧: frames },
       改自: { 文件: '5C.tas', 提交: repo.commits[0].sha, 日期: day(1), 帧: frames + 2 },
+      照收录版改: null,
       附属文件: ['5S.tas'],
       模拟器: null,
       说明: '早 2 帧起跳',
@@ -425,6 +429,102 @@ test('what visitors sent in: the commands, their account and the backup', async 
     sql.release()
     await work
     eq([(await row(id)).played, await rev()], [false, before])
+  })
+
+  await t.test('one that was made on our file', async () => {
+    const official = repo.at(repo.head, '3C.tas')!
+    const all = split(official)
+    const at = (room: string) => all[all.indexOf('#lvl_' + room) + 1].trim()
+    const by = (room: string, n: number): [string, string[]] => [
+      at(room),
+      [at(room).replace(/^\d+/, (k) => String(+k - n))],
+    ]
+    const first = change(official, [by('r-01', 2), by('r-02', 1)], 3)
+    const mines: Mine['changes'] = [
+      { room: 'r-01', frames: 2, single: 'single/3C_r-01_2f.tas', text: faster('3C', 'r-01', 2) },
+      { room: 'r-02', frames: 1, single: 'single/3C_r-02_1f.tas', text: faster('3C', 'r-02', 1) },
+    ]
+    eq(await sync([...ours('r-01'), { chapter: '3C', text: first, changes: mines }]), [['3c-r-01', '3c-r-02'], []]) // prettier-ignore
+    // They go on in a room that ours had changed, and one frame is theirs.
+    const text = change(official, [by('r-01', 3), by('r-02', 1)], 4)
+    const id = await decide(await send({ kind: 'tas', text, how: '再早 1 帧起跳' }), true)
+    const { entry } = (await row(id)).d
+    eq([entry.rooms, entry.frames, entry.on.sha], [['r-01'], 1, hash(first)])
+
+    const dir = join(empty(), 'x')
+    await waiting(mine, dir)
+    const list = JSON.parse(readFileSync(join(dir, '清单.json'), 'utf8')) as { 编号: string }[]
+    const { 房间, 省几帧, 照收录版改, 改自, 计时 } = list.find((x) => x.编号 === id) as unknown as Record<
+      string,
+      { 帧: number }
+    >
+    const total = times(all)['章节计时']!.frames
+    eq([房间, 省几帧, 照收录版改], [['r-01'], 1, { 文件名: '3C.tas', 'SHA-256': hash(first), 帧: total - 3 }])
+    eq([改自.帧, 计时.帧], [total, total - 4])
+    assert.match(
+      readFileSync(join(dir, '清单.txt'), 'utf8'),
+      new RegExp(`照收录版改：3C\\.tas，${total - 3} 帧`),
+    )
+
+    // Sent in before the site could tell: then everything that ours had already was under their name.
+    const was = {
+      ...(await row(id)).d,
+      entry: { ...entry, on: undefined, rooms: ['r-01', 'r-02'], frames: 4 },
+    }
+    await host.query('update atelier_desk.submissions set d=$2 where id=$1', [id, was])
+    const count = (ids: string[], db = mine, write = false) => recount(db, ids, write, repo.fetch)
+    await quiet(async () => {
+      eq(await count([id]), [
+        `  ${id}：3C r-01、r-02，-4f`,
+        `    改成 3C r-01，-1f，照 ${total - 3} 帧的收录版算`,
+        NOT_YET,
+      ])
+      eq((await count([one], host, true))[0], `  ${one}：2B r-01，-1f，不动：照官方版改的`)
+      await refused(count([id, gone, 'x'], host, true), new RegExp(`^交来的里没有 ${gone}、x，或者`))
+      await assert.rejects(count([id], mine, true), /permission denied/)
+    })
+    const [stored, before] = [await row(id), await rev()]
+    eq((await count([id], host, true)).at(-1), '改好了。')
+    const is = await row(id)
+    eq(is.log.at(-1).what, 'recounted')
+    eq(is, { ...stored, d: { ...was, entry }, rev: stored.rev + 1, log: [...stored.log, is.log.at(-1)] })
+    eq(await rev(), before + 1)
+    eq((await ask<Page>('Kai', id + '.json')).answer.frames, 1)
+    const { answer } = await ask<SentPage>('Lin', `submissions/${id}.json`)
+    eq([answer.frames, answer.log.at(-1)!.what], [1, 'recounted'])
+
+    // It ran, and is ours from then on, with the entry of ours in the same room beside it.
+    await played(mine, [id], true)
+    const now: Mine = {
+      chapter: '3C',
+      text,
+      changes: [
+        ...mines,
+        { room: 'r-01', frames: 1, single: 'single/3C_r-01_3f.tas', text: faster('3C', 'r-01', 3), sent: id },
+      ],
+    }
+    eq(await sync([...ours('r-01'), now], {}, [first]), [[], []])
+    const { answer: index } = await ask<Index>('Kai', 'index.json')
+    eq(
+      index.entries.filter((e) => e.chapter === '3C').map((e) => [e.id, e.rooms, e.frames]),
+      [
+        ['3c-r-01', ['r-01'], 2],
+        [id, ['r-01'], 1],
+        ['3c-r-02', ['r-02'], 1],
+      ],
+    )
+    eq(index.chapters['3C'].faster_by, 4)
+    await quiet(async () => {
+      // Our file is theirs by now, and once more changes nothing.
+      eq((await count([id], host, true))[0], `  ${id}：3C r-01，-1f，不动：已经照收录版算了`)
+    })
+    // The file it was made on is not ours any more, and it is still there to be compared with.
+    const { answer: page } = await ask<Page>('Kai', id + '.json')
+    eq([page.made_on!.frames, page.compare[0].against], [total - 3, 'on'])
+    const { answer: there } = await ask<TextPage>('Kai', `text/3c/${hash(first).slice(0, 12)}.json`)
+    eq(there.lines, split(first))
+    eq(await sync(ours('r-01')), [[], ['3c-r-01', '3c-r-02']])
+    await host.query('delete from atelier_desk.submissions where id=$1', [id])
   })
 
   await t.test('failed: off the list and back, with the reason', async () => {

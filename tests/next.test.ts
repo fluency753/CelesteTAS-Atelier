@@ -1034,7 +1034,7 @@ test('the new site: sync, pages and the official repository', async (t) => {
       [],
     )
     eq([next.p.tracks.add.length, next.p.files.add.length, next.p.entries.change], [2, 2, []])
-    assert.match(next.lines.join('\n'), /~ 2B：.*改了各间的上一版\n/)
+    assert.match(next.lines.join('\n'), /~ 2B：.*改了以前的收录版\n/)
     await next.go()
     eq((await sync({ leads: [] }, true)).n, 0)
     eq((await get<Updates>('updates.json')).batches, batches, 'no news')
@@ -1107,6 +1107,46 @@ test('the new site: sync, pages and the official repository', async (t) => {
     ].entries())
       assert.match(notes[i], what)
     eq(notes.length, 6)
+
+    // Whoever goes on with one of them is told from its rooms, and with one that nothing above is taken from too.
+    put(first, third, second, plain)
+    const names = (rows: Awaited<ReturnType<typeof sync>>['rows']) =>
+      rows.chapters
+        .find((c) => c.id === '2B')!
+        .older!.map((f) => [f.name, f.rooms.length > 0, f.keys!.length])
+    const drawnFrom = names((await sync({ leads: [] }, true)).rows)
+    eq(drawnFrom, [['2B_4.tas', true, 3]])
+    const aside = (n: number, sum?: string) => {
+      const text = change(two, [[a, [`# ${n}`, '1,D', ...shorter(a, 3)]]], 2)
+      const name = `2B_${sum ?? hash(text).slice(0, 12)}.tas`
+      writeFileSync(join(dir, '以前', name), text)
+      utimesSync(join(dir, '以前', name), 1e9 + n, 1e9 + n)
+      return name
+    }
+    const more = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => aside(n))
+    const many = await sync({ leads: [] }, true)
+    // Not all of them: the newest.
+    eq(names(many.rows), [
+      ...drawnFrom,
+      ...more
+        .slice(2)
+        .reverse()
+        .map((name) => [name, false, 3]),
+    ])
+    eq(many.p.tracks.add, [])
+    await many.go()
+    eq((await get<Updates>('updates.json')).batches, batches)
+    const { collected } = await get<HistoryPage>('history/2b.json')
+    eq(
+      collected.map((f) => f.rooms.length),
+      Array(9).fill(3),
+    )
+    eq((await sync({ leads: [] }, true)).n, 0)
+    const wrong = aside(10, '0'.repeat(12))
+    const { rows: rest } = await sync({ leads: [] }, true)
+    assert.ok(rest.notes.includes(`没放上去的旧收录版：${wrong}：SHA-256 对不上`), rest.notes.join('\n'))
+    eq(names(rest).length, 8)
+    for (const name of [...more, wrong]) rmSync(join(dir, '以前', name))
 
     rmSync(list)
     const last = await sync({ leads: [] }, true)

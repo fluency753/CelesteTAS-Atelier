@@ -28,7 +28,7 @@ import { z } from 'zod'
 import { split, type Fingerprint, type Kind } from '../next/core.js'
 import { LIMITS, type Event, type Mode } from '../next/desk.js'
 import { Problem, hash, now } from '../server/core.js'
-import { already, fromFile, type FromFile, type Known } from '../server/next-check.js'
+import { allRooms, already, collected, fromFile, type FromFile, type Known } from '../server/next-check.js'
 import { visitor, type Brief, type Chapter, type Detail, type Other } from '../server/next-data.js'
 import { CHAPTERS, moment, officialText, type Fetch, type Official } from '../server/next-official.js'
 import { Refused } from './next-build.js'
@@ -279,13 +279,15 @@ export function told(v: Verdict): string {
 /* ---------- which ones ---------- */
 /** One of the same person that saves more in the same place takes the place of the other: every spot the older
  *  one changes is changed by the better one too, on rooms that were the same. One that ran in the real game stays
- *  until the better one did, and one that is in our file until the better one is: the sync looks for it. */
+ *  until the better one did, and one that is in our file until the better one is: the sync looks for it. For one that
+ *  was made on our file the rooms are those in there. */
 const ASIDE = `select distinct on (a.id) a.id,a.played,a.listed,b.id as "to"
   from atelier_desk.submissions a join atelier_desk.submissions b
     on b.owner=a.owner and b.chapter=a.chapter and b.id<>a.id and b.stage='listed' and b.kind='tas'
   where a.stage='listed' and a.kind='tas' and (b.played or not a.played)
     and (b.d->'entry'->>'frames')::int>(a.d->'entry'->>'frames')::int
-    and b.d->'entry'->'before' @> (a.d->'entry'->'before')
+    and coalesce(b.d#>'{entry,on,keys}',b.d->'entry'->'before')
+      @>coalesce(a.d#>'{entry,on,keys}',a.d->'entry'->'before')
     and not exists(select from jsonb_array_elements(a.d->'entry'->'blocks') x where not exists(
       select from jsonb_array_elements(b.d->'entry'->'blocks') y
       where y->>'room'=x->>'room' and y->>'file'=x->>'file'
@@ -317,7 +319,7 @@ type Row = {
 
 /** What the site holds a file against, read from the tables once more for every file: it may be the same as the
  *  one before. */
-async function knownOf(sql: Sql, github: Fetch): Promise<Known> {
+export async function knownOf(sql: Sql, github: Fetch): Promise<Known> {
   const rows = async <T>(q: string, v: unknown[] = []) => (await sql.query(q, v)).rows as T[]
   const today = await rows<{ id: string; rooms: string[][] }>(
     `select chapter as id,now->'rooms' as rooms from atelier_next.official where chapter=any($1)`,
@@ -328,16 +330,22 @@ async function knownOf(sql: Sql, github: Fetch): Promise<Known> {
   const sent = await rows<{ id: string; entry: Brief; sender: string; played: boolean }>(
     `select id,entry,sender,played from atelier_desk.listed where kind='tas'`,
   )
+  const by = new Map(chapters.flatMap(({ d }): [string, Chapter][] => ('ours' in d ? [[d.id, d]] : [])))
+  const rooms = today.map((t) => ({ ...t, rooms: t.rooms.map(([room, h]): Fingerprint => [room, h]) }))
   return {
-    rooms: today.map(({ id, rooms }) => ({ id, rooms: rooms.map(([room, h]): Fingerprint => [room, h]) })),
+    rooms: allRooms(rooms, by),
     history: async (chapter) =>
       (
         await rows<Official>('select now,steps,history from atelier_next.official where chapter=$1', [
           chapter,
         ])
       )[0],
-    chapters: new Map(chapters.flatMap(({ d }) => ('ours' in d ? [[d.id, d]] : []))),
+    chapters: by,
     entries: [...ours.map((r) => r.brief), ...sent.map((r) => visitor(r))],
+    file: async (sha) =>
+      (
+        await rows<{ body: Buffer }>('select body from atelier_next.files where sha=$1', [sha])
+      )[0]?.body.toString(),
     github,
   }
 }
@@ -370,9 +378,9 @@ function unpack(body: Buffer | null, sha: string) {
     return undefined
   }
 }
-const same = (a: Pick<Brief, 'chapter' | 'rooms' | 'frames' | 'after'>, b: typeof a) =>
+const same = (a: Pick<Brief, 'chapter' | 'rooms' | 'frames' | 'after' | 'on'>, b: typeof a) =>
   [a, b]
-    .map((e) => JSON.stringify([e.chapter, e.rooms, e.frames, e.after]))
+    .map((e) => JSON.stringify([e.chapter, e.rooms, e.frames, e.after, e.on?.sha]))
     .every((s, _, all) => s === all[0])
 
 export type Options = {
@@ -435,7 +443,11 @@ export async function judge(db: Pool, { folder, write, say, fetcher = fetch, cap
     async function look(row: Row): Promise<{ v: Verdict; made?: FromFile }> {
       const text = unpack(row.body, row.sha)
       if (text === undefined) return { v: { is: 'unsure', why: 'kept' } }
-      const known = await knownOf(sql, github)
+      // Our file can have become another one since it was sent. It is held against the one it was then.
+      const on = row.d.entry.on?.sha ?? null
+      const known = { ...(await knownOf(sql, github)), on }
+      if (on && !collected(known.chapters.get(row.chapter)).some((f) => f.sha === on))
+        return { v: { is: 'unsure', why: 'kept' } }
       let made: FromFile
       try {
         made = await fromFile(text, row.chapter, known)
@@ -447,7 +459,10 @@ export async function judge(db: Pool, { folder, write, say, fetcher = fetch, cap
       const { entry } = made
       if (entry.chapter !== row.chapter || !same(entry, row.d.entry))
         return { v: { is: 'unsure', why: 'kept' } }
-      const { base, chapter, frames } = entry
+      const { base, chapter } = entry
+      // What ours saves already is in both numbers, and only the rest is told.
+      const had = entry.on ? base.frames - entry.on.frames : 0
+      const saves = base.frames - entry.download!.frames
       const o = await officialText(github, await known.history(chapter), base.commit)
       const name = join(dirname(o.path), chapter + '.tas')
       const key = `${chapter} ${base.commit}`
@@ -461,7 +476,9 @@ export async function judge(db: Pool, { folder, write, say, fetcher = fetch, cap
         officials.set(key, ran)
       }
       const ran = await play(c, name, { ...o.reads, [name]: split(text) }, heard(row.id), caps)
-      return { v: verdict(officials.get(key)!, ran, frames, base.timing), made }
+      const v = verdict(officials.get(key)!, ran, saves, base.timing)
+      if (v.is === 'off') return { v: { ...v, says: v.says - had, saves: v.saves - had }, made }
+      return { v, made }
     }
     /** All of it or nothing. Reviewers decide one after the other, and this counts as one of them. */
     async function change<T>(work: (event: (e: Omit<Event, 'at'>) => string) => Promise<T>) {

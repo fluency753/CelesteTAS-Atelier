@@ -5,13 +5,16 @@ import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'nod
 import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import type { Pool, PoolClient } from 'pg'
+import type { Fingerprint } from '../next/core.js'
 import { HIDDEN, LIMITS, simulatedOf, type Event, type Kind, type Mode, type Stage } from '../next/desk.js'
 import { here } from '../next/time.js'
-import { hash, now } from '../server/core.js'
-import type { Entry } from '../server/next-data.js'
+import { Problem, hash, now } from '../server/core.js'
+import { again, fromFile } from '../server/next-check.js'
+import type { Brief, Entry } from '../server/next-data.js'
 import { COME_BACK } from '../server/next-desk.js'
-import { moment } from '../server/next-official.js'
+import { moment, type Fetch } from '../server/next-official.js'
 import { Refused } from './next-build.js'
+import { knownOf } from './next-judge.js'
 
 export const MODES: Record<Mode, string> = {
   off: '关着，网站和没有交稿的时候一样',
@@ -145,6 +148,68 @@ export async function failed(db: Pool, id: string, why: string, write: boolean) 
   })
 }
 
+/** Works out once more what these change. It is for what was sent in before the site could tell that a file was
+ *  made on ours: those say from then on what is new about them. The others are not touched. */
+export async function recount(db: Pool, ids: string[], write: boolean, github: Fetch) {
+  const said = (e: Brief) => `${e.chapter} ${e.rooms.join('、')}，-${e.frames}f`
+  return run(db, write, async (sql) => {
+    const out: string[] = []
+    const { rows } = await sql.query(
+      `select id,stage,sha,body,chapter,d from atelier_desk.submissions
+       where id=any($1) and kind='tas' and stage in ('waiting','listed') order by id${write ? ' for update' : ''}`,
+      [ids],
+    )
+    const lost = ids.filter((id) => !rows.some((r) => r.id === id))
+    if (lost.length) throw new Refused(`交来的里没有 ${lost.join('、')}，或者它不是文件，或者撤回、退回了`)
+    for (const { id, stage, sha, body, chapter, d } of rows) {
+      const text = unpack(body, sha)?.toString()
+      if (!text) throw new Refused(`${id}：库里的文件和它的 SHA-256 对不上`)
+      const known = await knownOf(sql, github)
+      // Nobody can have gone on with a file of ours that already had all of this in it.
+      const c = known.chapters.get(chapter)
+      const had = (rooms?: Fingerprint[]) => {
+        const keys = new Map(rooms)
+        return (d.entry as Entry).after!.every(([room, h]) => keys.get(room) === h)
+      }
+      if (c)
+        known.chapters.set(chapter, {
+          ...c,
+          ours: c.ours.filter((f) => !had(f.rooms)),
+          older: c.older?.filter((f) => !had(f.keys)),
+        })
+      const made = await fromFile(text, chapter, {
+        ...known,
+        entries: known.entries.filter((e) => e.id !== id),
+      }).catch((e) => {
+        if (e instanceof Problem) return String(e.details.say ?? e.code)
+        throw e
+      })
+      const stays =
+        typeof made === 'string'
+          ? made
+          : !made.entry.on
+            ? '照官方版改的'
+            : made.entry.on.sha === d.entry.on?.sha
+              ? '已经照收录版算了'
+              : ''
+      if (typeof made === 'string' || stays) {
+        out.push(`  ${id}：${said(d.entry)}，不动：${stays}`)
+        continue
+      }
+      const entry = again(made, d.entry)
+      out.push(`  ${id}：${said(d.entry)}`, `    改成 ${said(entry)}，照 ${entry.on!.frames} 帧的收录版算`)
+      if (!write) continue
+      await sql.query(
+        `update atelier_desk.submissions set d=jsonb_set(d,'{entry}',$2::jsonb),rev=rev+1,log=log||$3::jsonb
+         where id=$1`,
+        [id, JSON.stringify(entry), event({ what: 'recounted' })],
+      )
+      if (stage === 'listed') await changed(sql)
+    }
+    return [...out, write ? '改好了。' : NOT_YET]
+  })
+}
+
 /** Where a file goes in the folder. Neither part can lead out of it, and Windows takes both: it has names
  *  that are devices, and a colon means something else there. */
 export function spot(id: string, name: string) {
@@ -167,6 +232,8 @@ function about({ id, sha, log, d: { entry: e, sender } }: Row) {
     'SHA-256': sha,
     计时: { 种类: e.base.timing, 时间: time, 帧: frames },
     改自: { 文件: e.base.file, 提交: e.base.commit, 日期: e.base.date, 帧: e.base.frames },
+    /** Our file it was made on. Then 房间 and 省几帧 are what is new since that one. null: the official one. */
+    照收录版改: e.on ? { 文件名: e.on.name, 'SHA-256': e.on.sha, 帧: e.on.frames } : null,
     附属文件: needs,
     /** The version of the simulator that let it in. null: a reviewer did. */
     模拟器: simulatedOf(log)?.is === 'passed' ? simulatedOf(log)!.sim : null,
@@ -180,7 +247,7 @@ ${i + 1}. ${a.章} ${a.房间.join('、')}，-${a.省几帧}f
    编号：${a.编号}
    文件：${a.文件}
    计时：${a.计时.时间}（${a.计时.帧} 帧，${a.计时.种类}）
-   改自：官方版 ${a.改自.文件}，${here(a.改自.日期)[0]}，提交 ${a.改自.提交}
+${a.照收录版改 ? `   照收录版改：${a.照收录版改.文件名}，${a.照收录版改.帧} 帧，SHA-256 ${a.照收录版改['SHA-256'].slice(0, 12)}\n` : ''}   改自：官方版 ${a.改自.文件}，${here(a.改自.日期)[0]}，提交 ${a.改自.提交}
 ${a.附属文件.length ? `   要放在一起：官方那次提交里的 ${a.附属文件.join('、')}\n` : ''}   模拟器：${a.模拟器 ? `从头放到尾过，版本 ${a.模拟器}` : '没放过，或者没放通过，是审核员放进来的'}
    说明：${plain(a.说明)}
    归属：${plain(a.归属.join('、'))}

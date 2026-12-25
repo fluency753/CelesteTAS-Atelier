@@ -84,5 +84,9 @@ export async function fill(db: DB) {
   await db.pool.query("update atelier_desk.state set mode='open'")
   await db.pool.query('update atelier_next.state set checked=now()')
   await archive(db.pool, true)
-  return { repo, faster, lines: (chapter: string) => split(official(chapter)) }
+  /** Our 2B with something more in r-03, which nobody had changed. */
+  const last = line('2B', 2)
+  const onOurs = change(mine.text, [[last, [shorter(last)]]], 1)
+  const onOlder = change(older, [[last, [shorter(last)]]], 1)
+  return { repo, faster, onOurs, onOlder, lines: (chapter: string) => split(official(chapter)) }
 }
