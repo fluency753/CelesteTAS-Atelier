@@ -26,7 +26,7 @@ const sums = (p: Omit<PersonPage, 'name'>) => `<dl class="sums">
 ${count(p.saved, 'f', '总优化', '每一处并进收录版的时候快了几帧，全加起来，后来被换掉的也算')}
 ${count(p.adopted, 'f', '收录版采纳', '现在的收录版比官方版快的帧里，占了几帧')}
 ${count(p.done, ' 项', '做成', p.waiting ? `另有 ${p.waiting} 项待实机` : '实机验过的改动，官方后来也有的也算')}
-${count(p.leads, ' 条', '线索', p.leads_done ? `还没做成的，另有 ${p.leads_done} 条已经做成` : '还没做成的想法')}
+${count(p.leads, ' 条', '线索', p.leads_done ? `其中 ${p.leads_done} 条做成了` : '还没做成的想法')}
 </dl>`
 
 /** To what only they can open, with how much waits there. */

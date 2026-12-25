@@ -77,7 +77,7 @@ const ABOUT_FILES =
   '整局的计时由程序重写，提交里没有人名：through 和 by 是照它用到的各章稿子推出来的，加起来对得上才写。' +
   '每一份的 json 里有计时的每一次变化，整局的 parts 是它依次用了哪几份、从哪一间到哪一间。' +
   'ours 是单章里找到、这一份也用得上的，还有这一份自己的，写的是 index.json 里的编号，单章自己没有这一栏：' +
-  'run 是换上我们的以后，整份在真实游戏里从头放到尾的计时，faster_by 是它比官方版快几帧，done 是放的时候在里面的；' +
+  'run 是换上我们的以后，整份在真实游戏里从头放到尾的计时，faster_by 是它比官方版快几帧，有 official 的是官方文件里写的计时旧了，照官方版实放的计时算；done 是放的时候在里面的；' +
   'waiting 是单章里做成了、这一份里按键一样、还没整份放过的；stuck 是单章里做成了、直接换进这一份走不通的；leads 是线索。' +
   '各处的帧数加起来不等于整份快几帧，没有 run 的别自己加。这一份自己有改动的，json 里的 file 是改好的整份。'
 const ABOUT_DESK =
@@ -234,7 +234,7 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
       const [own] = all.chapters.get(id)?.ours ?? []
       if (own && !(went?.run && went.run.frames <= own.frames)) {
         const mine = all.own.filter((e) => e.chapter === id).map((e) => e.id)
-        const run = { frames: own.frames, at: all.at.upload(own.sha) }
+        const run = { frames: own.frames, at: all.at.upload(own.sha), official: went?.run?.official }
         went = { id, run, with: mine, not: went?.not ?? [] }
       }
       return ours(f, files, [...all.entries, ...all.own], went)

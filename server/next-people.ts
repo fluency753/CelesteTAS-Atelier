@@ -86,8 +86,10 @@ export async function scores(all: All): Promise<Map<string, Score>> {
     for (const name of personsOf(p, e)) {
       const s = of(name)
       s.entries.push(e)
-      if (e.status === 'lead') s[e.done_by ? 'leads_done' : 'leads']++
-      else if (e.status === 'unverified') s.waiting++
+      if (e.status === 'lead') {
+        s.leads++
+        if (e.done_by) s.leads_done++
+      } else if (e.status === 'unverified') s.waiting++
       else s.done++
       if (await counts(e)) s.adopted += e.frames
     }

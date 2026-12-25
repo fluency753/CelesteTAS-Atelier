@@ -105,7 +105,7 @@ test('what everybody brought', async () => {
   })
   eq(numbers('bo'), {
     ...{ saved: 2 + 10, adopted: 2, done: 1 },
-    ...{ waiting: 1, leads: 1, leads_done: 1 },
+    ...{ waiting: 1, leads: 2, leads_done: 1 },
     entries: ['both', 'idea', 'true', 'wait'],
   })
   eq(numbers('cy'), {

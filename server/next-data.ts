@@ -153,8 +153,9 @@ export type Chapter = {
  *  file has changes of its own, both are one row. */
 export type Other = {
   id: string
-  /** Played from start to finish and faster than the official one: how long that took, and when, in UTC. */
-  run?: { frames: number; at: string }
+  /** Played from start to finish and faster than the official one: how long that took, and when, in UTC.
+   *  `official`: how long the official one took when it was played the same way. Its file can say another time. */
+  run?: { frames: number; at: string; official?: number }
   /** The entries that were in it. */
   with: string[]
   /** Entries that were left out of it, because it did not work with them. */

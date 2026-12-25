@@ -215,6 +215,9 @@ export async function file(b: Baseline, whole: boolean, list: (es: Head[]) => st
   const timing = f.timing === '文件计时' ? 'FileTime，存档的总计时' : f.timing ? 'ChapterTime，本章计时' : ''
   const about = [
     timing ? `计时是官方文件里写的 ${timing}。` : '官方文件里没写计时。',
+    f.ours!.official
+      ? `<b>文件里写的计时旧了：</b>官方后来改快了，没有重写，还是 ${f.time}（${f.frames} 帧）。上面的官方版是在真实游戏里放出来的，快几帧照它算。`
+      : '',
     b.trip ? `要跑 ${b.trip[2]} 趟才拿得全，这是第 ${b.trip[0]} 趟，单看它的计时说明不了快慢。` : '',
     f.reads.length ? `里面有几段直接用 ${names(f.reads)} 的按键，那边快了，这一份多半跟着快。` : '',
     `最近一次改动 ${moment(f.updated)}。`,
@@ -224,7 +227,7 @@ export async function file(b: Baseline, whole: boolean, list: (es: Head[]) => st
     const time = files.find((x) => x.id === id)?.time
     return `<li>${link(id)}<span>${stretch || time || '官方没写计时'}</span></li>`
   }
-  const { state, faster_by, run, done, waiting, stuck, leads } = f.ours!
+  const { state, faster_by, run, official = f, done, waiting, stuck, leads } = f.ours!
   const scale = scaled(whole, f.steps, f.versions ?? [])
   /** Those of one sort. Many of them wait behind a line, so that the rest of the page can be reached. */
   const found = (title: string, unit: string, ids: string[], about = '') => {
@@ -270,7 +273,7 @@ export async function file(b: Baseline, whole: boolean, list: (es: Head[]) => st
     title: b.name === b.short ? b.name : `${b.short} ${b.name}`,
     head: `<p class="crumb"><a href="${address(b.kind)}">‹ ${onFirst(b.kind) ? '全部章节' : CATEGORIES[b.kind].title}</a></p>
 <div class="chead"><h1 class="n chn" data-s="${colourOf(state)}" tabindex="-1">${b.short}</h1>
-<p class="times">${b.name === b.short ? '' : `<span class="zh">${b.name}</span>`}${run ? `<span>换上我们的<b class="n">${run.time}</b><small>${run.frames} 帧</small></span>` : ''}${f.time ? `<span>官方版<b class="n">${f.time}</b><small>${f.frames} 帧</small></span>` : ''}${run ? `<span class="n up">-${faster_by}f<span class="vh">，比官方版快 ${faster_by} 帧</span></span>` : ''}</p></div>`,
+<p class="times">${b.name === b.short ? '' : `<span class="zh">${b.name}</span>`}${run ? `<span>换上我们的<b class="n">${run.time}</b><small>${run.frames} 帧</small></span>` : ''}${f.time ? `<span>官方版<b class="n">${official.time}</b><small>${official.frames} 帧</small></span>` : ''}${run ? `<span class="n up">-${faster_by}f<span class="vh">，比官方版快 ${faster_by} 帧</span></span>` : ''}</p></div>`,
     html: `<p class="note">${about.join('')} ${ext(f.url, `去看 ${esc(b.path)}`)}</p>
 ${passed ? `<p class="note">${passed}</p>` : ''}${download}
 ${others(b.id)}

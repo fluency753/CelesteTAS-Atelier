@@ -14,7 +14,7 @@ type Whole = {
    *  everything lies side by side, also what has a folder of its own in the official repository. */
   官方稿: string
   我们的稿: string
-  /** Frames, as the game says. A file that was not played, or not to its end, is not here. */
+  /** Frames, as the game says, also for the official one: what its file says can be out of date. A file that was not played, or not to its end, is not here. */
   稿子: { 稿: string; 官方: number; 我们: number }[]
 }
 /** A room, and the files that its lines are from. */
@@ -101,7 +101,7 @@ export async function wholeRuns(file: string, entries: Entry[]): Promise<Other[]
     // Also those of which there is nothing to say: something may have been said before.
     out.push({
       id: b.id,
-      ...(run && { run: { frames: run.我们, at: list.放完 } }),
+      ...(run && { run: { frames: run.我们, at: list.放完, official: run.官方 } }),
       ...{ with: run ? found.with : [], not: found.not },
     })
   }

@@ -142,7 +142,10 @@ export function ours(f: File, all: Files, entries: Brief[], own?: Other): NonNul
   const rooms = played(f, all)
   const fits = entries.filter((e) => e.before.every((r) => rooms.has(r.join('|'))))
   const ready = fits.filter((e) => e.status !== 'lead')
-  const faster_by = Math.max(0, own?.run ? f.now.frames - own.run.frames : 0)
+  // A chapter gets faster, and nobody writes the new time into a file that plays it: then what the official one
+  // took when it was played is right. Later a lower one can be written there.
+  const theirs = Math.min(f.now.frames, own?.run?.official ?? f.now.frames)
+  const faster_by = Math.max(0, own?.run ? theirs - own.run.frames : 0)
   // Some of these change a room of which this file plays only a part. So its keys are not the same.
   const done = faster_by ? entries.filter((e) => own!.with.includes(e.id)) : []
   const stuck = ready.filter((e) => own?.not.includes(e.id))
@@ -160,6 +163,7 @@ export function ours(f: File, all: Files, entries: Brief[], own?: Other): NonNul
   return {
     ...{ state, faster_by },
     run: faster_by ? { time: clock(frames), frames, date } : null,
+    ...(faster_by && theirs < f.now.frames && { official: { time: clock(theirs), frames: theirs } }),
     ...{ done: ids(done), waiting: ids(waiting), stuck: ids(stuck), leads: ids(leads) },
   }
 }

@@ -87,7 +87,7 @@ test('which changes were in the files that were played', async (t) => {
       file,
       JSON.stringify({ 放完: at(4), 官方稿: 'before', 我们的稿: join(dir, 'played'), ...more }),
     )
-  const run = (frames: number) => ({ run: { frames, at: at(4) } })
+  const run = (frames: number, official: number) => ({ run: { frames, at: at(4), official } })
 
   await t.test('all of a room, a part of it, another copy of it, and what was left out', async () => {
     put({
@@ -107,14 +107,14 @@ test('which changes were in the files that were played', async (t) => {
     eq(all.length, BASELINES.length - 25)
     const said = all.filter((o) => o.run || o.with.length || o.not.length)
     eq(said, [
-      { id: '3HC', ...run(298), with: ['second'], not: ['first'] },
-      { id: '3SHC', ...run(299), with: ['first'], not: [] },
-      { id: '5S', ...run(199), with: [], not: [] },
-      { id: '3AG', ...run(198), with: ['second'], not: [] },
-      { id: '3SHCG', ...run(199), with: [], not: [] },
+      { id: '3HC', ...run(298, 300), with: ['second'], not: ['first'] },
+      { id: '3SHC', ...run(299, 300), with: ['first'], not: [] },
+      { id: '5S', ...run(199, 200), with: [], not: [] },
+      { id: '3AG', ...run(198, 200), with: ['second'], not: [] },
+      { id: '3SHCG', ...run(199, 200), with: [], not: [] },
       { id: 'any', with: [], not: ['first'] },
-      { id: 'true-ending', ...run(895), with: ['second', 'first'].sort(), not: [] },
-      { id: 'all-a', ...run(897), with: ['first', 'second'], not: [] },
+      { id: 'true-ending', ...run(895, 900), with: ['second', 'first'].sort(), not: [] },
+      { id: 'all-a', ...run(897, 900), with: ['first', 'second'], not: [] },
     ])
   })
   await t.test('one that went on with our file: its lines are not in the official one', async () => {

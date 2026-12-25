@@ -534,6 +534,15 @@ test('the new site: sync, pages and the official repository', async (t) => {
       ...{ state: 'changes_waiting', ...nothing },
       ...{ waiting: ['2b-r-02'], stuck: ['2b-r-01'] },
     })
+    // The chapter in it got faster, and the time in the file was not written anew: what it took counts.
+    await official(156)
+    await db.query('update atelier_next.state set rev=rev+1')
+    const took = { time: '0:02.550', frames: 150 }
+    eq((await all()).get('2BG'), { state: 'faster_than_official', ...nothing, ...best, official: took })
+    // Then somebody writes it, and it is even less than that.
+    await official(149)
+    await db.query('update atelier_next.state set rev=rev+1')
+    eq((await all()).get('2BG'), { state: 'faster_than_official', ...nothing, ...best, faster_by: 1 })
     await official(150)
 
     // A run that leaves a file in the middle of a room does not play all of that room, nor what comes after.
@@ -1252,7 +1261,8 @@ test('the new site: sync, pages and the official repository', async (t) => {
     eq([now.ours!.run!.date, now.ours!.done], [at(4), ['1d-d-01']])
     writeFileSync(list, '{')
     const kept = await sync({ leads: [], whole: list }, true)
-    eq([kept.n, kept.rows.chapters.find((c) => c.id === '1D')!.run], [0, { frames, at: at(4) }])
+    const went = { frames, at: at(4), official: file.frames }
+    eq([kept.n, kept.rows.chapters.find((c) => c.id === '1D')!.run], [0, went])
 
     // One that is not right stays as the site has it, with its file and its routes, and nothing else waits for it.
     const pageNow = await get<Page>('1d-d-01.json')

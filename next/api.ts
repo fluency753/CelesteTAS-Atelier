@@ -265,6 +265,8 @@ export type FileHead = {
     faster_by: number
     /** played from start to finish in the real game. */
     run: (Timing & { date: Time }) | null
+    /** How long the official one takes, where the time in its file is out of date. `faster_by` counts from this. */
+    official?: Timing
     /** Ids of what was in it then. */
     done: string[]
     /** Done in the chapter, and the keys are the same here, but not played in this file yet. */
@@ -334,7 +336,7 @@ export type PersonPage = {
   done: number
   /** Changes that still have to. */
   waiting: number
-  /** Leads that nobody has made come true yet, and those that somebody has. */
+  /** All their leads, and how many of them came true. */
   leads: number
   leads_done: number
   /** Ids of index.json, the newest first. */
