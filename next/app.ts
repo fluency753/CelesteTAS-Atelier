@@ -412,7 +412,7 @@ function forAI(): Html {
     ['旧版网站的四千多份局部改法，只读', url('archive/index.json')],
   ]
   const sending = `<h2>让 AI 交</h2>
-<p>AI 也能交，算在你名下，一样要审核员看过。先<a href="#tokens">建一个令牌</a>给它。令牌只显示一次，别放到公开的地方。</p>
+<p>AI 也能交，算在你名下，一样要模拟器放通过，或者审核员看过。先<a href="#tokens">建一个令牌</a>给它。令牌只显示一次，别放到公开的地方。</p>
 <pre class="code">${esc(`POST ${api}submissions
 Authorization: Bearer <令牌>
 Content-Type: application/json
@@ -420,7 +420,7 @@ Content-Type: application/json
 {"kind": "tas", "text": "整份 .tas", "how": "怎么省的，一句话", "by": "归属，比如 某某 with 某模型"}
 
 {"kind": "lead", "chapter": "${e.chapter}", "rooms": ["${e.rooms[0]}"], "how": "怎么省的", "by": "归属", "gap": "还差多少", "frames": 1, "tried": ["试过什么"]}`)}</pre>
-<p class="after">不收的时候，回答里的 <code>error.details.say</code> 写着为什么。交过的用同一个令牌取 <code>submissions.json</code>，一条的全部内容在 <code>submissions/编号.json</code>。退回来的改好以后，用 PUT 交到 <code>submissions/编号</code>，带上看到的 <code>rev</code>。</p>`
+<p class="after">不收的时候，回答里的 <code>error.details.say</code> 写着为什么。交过的用同一个令牌取 <code>submissions.json</code>，一条的全部内容在 <code>submissions/编号.json</code>，模拟器放得怎样写在 <code>simulated</code> 里。退回来的改好以后，用 PUT 交到 <code>submissions/编号</code>，带上看到的 <code>rev</code>。</p>`
   return {
     title: '给 AI',
     head: `<h1>给 AI</h1><p>页面上看得到的，都有一份同样内容的 JSON。不用登录，直接取。里面的时间都是 UTC。</p>`,
@@ -523,6 +523,12 @@ function where(): Where {
 }
 async function show(keep = false) {
   const h = location.hash || '#home'
+  const now = INDEX.moved?.[h.slice(1).split('-vs-')[0]]
+  if (now) {
+    // A better one took its place.
+    if (clicked === h) clicked = '#' + now
+    return location.replace('#' + now)
+  }
   const isNew = clicked === h || (!!clicked && !address)
   const was = address
   const mine = ++turn

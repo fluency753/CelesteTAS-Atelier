@@ -219,6 +219,7 @@ test('what visitors sent in: the commands, their account and the backup', async 
       计时: { 种类: '章节计时', 时间: time, 帧: frames },
       改自: { 文件: '5C.tas', 提交: repo.commits[0].sha, 日期: day(1), 帧: frames + 2 },
       附属文件: ['5S.tas'],
+      模拟器: null,
       说明: '早 2 帧起跳',
       归属: ['Player C'],
       交的人: 'Lin',
@@ -231,7 +232,7 @@ test('what visitors sent in: the commands, their account and the backup', async 
     )
     assert.match(
       page,
-      /\n   要放在一起：官方那次提交里的 5S\.tas\n   说明：早 2 帧起跳\n   归属：Player C\n   交的人：Lin\n/,
+      /\n   要放在一起：官方那次提交里的 5S\.tas\n   模拟器：没放过，[^\n]*\n   说明：早 2 帧起跳\n   归属：Player C\n   交的人：Lin\n/,
     )
 
     await refused(waiting(mine, dir), /里已经有东西了/)

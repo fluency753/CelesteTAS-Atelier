@@ -147,6 +147,8 @@ export type Index = {
   maybe_outdated: boolean
   /** Visitors can send things in. `paused`: not just now. */
   desk?: 'open' | 'paused'
+  /** Entries that gave way to a better one of the same person: the old id, and the one that is there now. */
+  moved?: Record<string, string>
   chapters: Record<string, ChapterView>
   count: number
   entries: Head[]

@@ -19,7 +19,7 @@ import type { Mode } from '../next/desk.js'
 import { check } from './core.js'
 import { accountRoutes } from './next-account.js'
 import { archiveRoutes } from './next-archive.js'
-import { deskRoutes } from './next-desk.js'
+import { MOVED, SIMULATED, deskRoutes } from './next-desk.js'
 import { dates, fileHead, filePage, files, ours, since, type Files } from './next-files.js'
 import {
   CHAPTERS,
@@ -73,7 +73,8 @@ const ABOUT_FILES =
   'waiting 是单章里做成了、这一份里按键一样、还没整份放过的；stuck 是单章里做成了、直接换进这一份走不通的；leads 是线索。' +
   '各处的帧数加起来不等于整份快几帧，没有 run 的别自己加。'
 const ABOUT_DESK =
-  '有 sender 的条目是访客交的，审核员看过才放进来：sender 是交的人的账号名，how 和 by 是他自己写的。' +
+  '有 sender 的条目是访客交的，在模拟器里从头放到尾、计时对得上，或者审核员看过，才放进来：' +
+  'sender 是交的人的账号名，how 和 by 是他自己写的。moved 里是换成了更快的一条的旧编号。' +
   '还没过实机的是 unverified。没并进收录版的不算进 chapters 里的 fastest。'
 /** Parts of an entry that lists do not need. */
 const DETAIL = '{detail,flag,alone_note,checked_with,blocks,places,starts,download,tried,sure}'
@@ -84,6 +85,8 @@ type Rows = {
   chapters: Map<string, Chapter>
   others: Map<string, Other>
   today: Map<string, Today>
+  /** Addresses that lead to another entry now. */
+  moved: Map<string, string>
   at: Times
 }
 type Listed = { id: string; entry: Brief & Detail; sender: string; played: boolean; listed: Date }
@@ -117,7 +120,7 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
   type Kept = { key: string; rows: Promise<Rows>; history: Map<string, Promise<Official>>; files?: Promise<Files> } // prettier-ignore
   let kept: Kept | undefined
   async function load(mode: Mode): Promise<Rows> {
-    const [entries, chapters, official, commit, uploads, sent] = await Promise.all([
+    const [entries, chapters, official, commit, uploads, sent, went] = await Promise.all([
       rows<{ brief: Brief }>('select brief from atelier_next.entries'),
       rows<{ d: Chapter | Other }>('select d from atelier_next.chapters'),
       rows<{ chapter: string; now: Omit<Today, 'last'>; last: Today['last'] }>(
@@ -137,6 +140,7 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
         : rows<Listed>(
             `select id,entry-'${DETAIL}'::text[] as entry,sender,played,listed from atelier_desk.listed`,
           ),
+      mode === 'off' ? [] : rows<{ id: string; to: string | null }>(MOVED),
     ])
     const order = (e: Brief) => CHAPTERS.indexOf(e.chapter) * 1e6 + e.order
     // Two at the same spot stay in the same order, however the database holds them.
@@ -145,8 +149,15 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
       ...uploads.map((r) => [r.what, r.time] as const),
       ...sent.map((r) => [r.id, r.listed] as const),
     ])
+    // What took the place of one can have given way itself.
+    const next = new Map(went.flatMap(({ id, to }) => (to ? [[id, to]] : [])))
+    const end = (id: string, n = 0): string =>
+      next.has(id) && n < next.size ? end(next.get(id)!, n + 1) : id
+    const here = new Set(sent.map((r) => r.id))
+    const moved = [...next.keys()].map((id) => [id, end(id)] as const).filter(([, to]) => here.has(to))
     return {
-      entries: [...entries.map((r) => r.brief), ...sent.map(visitor)].sort(inOrder),
+      entries: [...entries.map((r) => r.brief), ...sent.map((r) => visitor(r))].sort(inOrder),
+      moved: new Map(moved),
       chapters: new Map(chapters.flatMap(({ d }) => ('ours' in d ? [[d.id, d]] : []))),
       others: new Map(chapters.flatMap(({ d }) => ('ours' in d ? [] : [[d.id, d]]))),
       today: new Map(official.map((r) => [r.chapter, { ...r.now, last: r.last }])),
@@ -253,6 +264,7 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
       official_commit: s.head ?? '',
       maybe_outdated: Date.now() - s.checked.getTime() > DAY,
       ...(s.mode !== 'off' && { desk: s.mode }),
+      ...(s.moved.size > 0 && { moved: Object.fromEntries(s.moved) }),
       chapters: Object.fromEntries(await Promise.all(CHAPTERS.map(async (id) => [id, await s.view(id)]))),
       count: s.entries.length,
       entries: await Promise.all(
@@ -386,7 +398,7 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
     else shortly(c)
     return c.json({ path: file.name, lines, reads } satisfies TextPage)
   })
-  /** A file that a visitor sent in and a reviewer let in. */
+  /** A file that a visitor sent in and that is in the list. */
   async function sentFile(sha: string, chapter?: string) {
     const [file] = await rows<{ sha: string; name: string; commit: string; body: Buffer }>(
       `select sha,body,entry->'download'->>'name' as name,entry->'base'->>'commit' as commit
@@ -459,8 +471,13 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
             'select id,entry,sender,played,listed,video from atelier_desk.listed where id=$1',
             [id],
           )
+    if (!ours && !theirs && s.moved.has(id)) {
+      keep(c, s)
+      return c.redirect(`/api/next/${s.moved.get(id)}.json`)
+    }
     check(ours ?? theirs, 'NOT_FOUND', 404)
-    const answer = await pageOf(ours ? { ...ours.brief, ...ours.d } : visitor(theirs))
+    const simulated = theirs && (await rows<{ yes: boolean }>(SIMULATED, [id]))[0]?.yes
+    const answer = await pageOf(ours ? { ...ours.brief, ...ours.d } : visitor({ ...theirs, simulated }))
     keep(c, s)
     return c.json(theirs?.video ? { ...answer, video: theirs.video } : answer)
   })

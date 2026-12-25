@@ -30,7 +30,9 @@ SEND, only when your owner asked you to
    or a lead
    {"kind":"lead","chapter":"3B","rooms":["15"],"how":"...","by":"...","gap":"...","frames":1,"tried":["..."]}
    A file is a whole chapter with one place changed, made from a version of the official file, with a lower
-   ChapterTime, and with no commands the official file does not have. Nobody sees it before it was checked.
+   ChapterTime, and with no commands the official file does not have. It is played on a simulator, which
+   takes minutes and sometimes hours. If it gets to the end alive in the time it claims, it is on the site.
+   If not, "simulated" says why, and it waits for a reviewer. A lead always does.
 3. A refusal says what is wrong in error.details.say. What you sent is in GET ${o}/api/next/submissions.json,
    one of them in submissions/<id>.json. One that came back can be put right with PUT submissions/<id>, and
    any can be taken back with POST submissions/<id>/withdraw. Both need the "rev" you have seen.
@@ -68,7 +70,8 @@ GET ${o}/api/next/archive/index.json  旧版网站的几千份局部改法，都
    只有线索：
    {"kind":"lead","chapter":"3B","rooms":["15"],"how":"…","by":"…","gap":"还差多少","frames":1,"tried":["试过什么"]}
    文件要是整章的，在某一版官方文件上只改一处，ChapterTime 更小，不能有官方文件里没有的指令。
-   查过以后才公开。
+   交上来会自动用模拟器放一遍，一般几分钟，有时要等几个小时。从头放到尾、没死、计时对得上，就公开；
+   没放通过的，simulated 里写着为什么，等审核员看。线索都是审核员看过才公开。
 3. 不收的时候，error.details.say 写着为什么。交过的在 GET ${o}/api/next/submissions.json，
    一条的全部内容在 submissions/<编号>.json。退回来的改好以后用 PUT 交到 submissions/<编号>，
    要撤回就 POST 到 submissions/<编号>/withdraw，都要带上你看到的 rev。
@@ -243,7 +246,12 @@ export function openapi(origin: string) {
   const receipt = { token: true, answer: ref('Receipt') } as const
   add('post', '/submissions', 'Sends in a file or a lead.', { ...receipt, body: form, status: 201 })
   add('get', '/submissions.json', 'What this token sent, the newest first.', { token: true })
-  add('get', '/submissions/{id}.json', 'One of them: where it is at, why it came back.', { token: true })
+  add(
+    'get',
+    '/submissions/{id}.json',
+    'One of them: where it is at, what the simulator made of it, why it came back.',
+    { token: true },
+  )
   add('get', '/submissions/{id}/file.tas', 'The file that was sent.', { token: true, type: 'text/plain' })
   add('put', '/submissions/{id}', 'Sends it once more, put right. Needs rev.', { ...receipt, body: form })
   add('post', '/submissions/{id}/withdraw', 'Takes it back. The file and the words are deleted.', {

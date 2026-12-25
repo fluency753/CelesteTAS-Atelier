@@ -66,6 +66,18 @@ export type Sent = {
   listed?: Time
   /** Why it came back, for a returned one. */
   reason?: string
+  /** What the simulator made of the file as it is now. Not there as long as nobody played it. */
+  simulated?: Simulated
+  /** The better one of the same person that took its place in the list. It is `withdrawn` then, but nothing of
+   *  it was deleted, and it comes back when that one goes. */
+  replaced_by?: string
+}
+export type Simulated = {
+  /** `unsure`: it could not be played, or nobody can compare it. That says nothing against the file. */
+  is: 'passed' | 'failed' | 'unsure'
+  reason?: string
+  /** The version of the simulator. */
+  sim: string
 }
 /** GET submissions.json: the reader's own, newest first. */
 export type Mine = { items: Sent[] }
@@ -101,9 +113,29 @@ export type SentPage = Sent & {
 }
 export type Event = {
   at: Time
-  what: 'sent' | 'returned' | 'listed' | 'withdrawn' | 'played' | 'failed'
+  /** `tried`: the simulator did not let it through. `replaced`: a better one of the same person took its place,
+   *  and `back`: that one is gone again. */
+  what: 'sent' | 'returned' | 'listed' | 'withdrawn' | 'played' | 'failed' | 'tried' | 'replaced' | 'back'
   reason?: string
+  /** The version of the simulator, for `tried`, and for `listed` when that was enough to let it in. */
+  sim?: string
+  /** For `tried`: it could not tell. */
+  unsure?: boolean
+  /** For `replaced`: by which one. */
+  to?: string
 }
+/** What the simulator said to a file since it was last sent. */
+export function simulatedOf(log: Event[]): Simulated | undefined {
+  const e = log.slice(log.findLastIndex((e) => e.what === 'sent')).findLast((e) => e.sim)
+  if (!e) return undefined
+  return {
+    is: e.what === 'listed' ? 'passed' : e.unsure ? 'unsure' : 'failed',
+    reason: e.reason,
+    sim: e.sim!,
+  }
+}
+/** What took its place, as long as that holds. */
+export const replacedBy = (log: Event[]) => (log.at(-1)?.what === 'replaced' ? log.at(-1)!.to : undefined)
 export type Compared = Omit<RoomWays, 'versions'> & {
   versions: (Way & { raw?: string[]; first?: number })[]
 }

@@ -1,7 +1,7 @@
 // Sending things in, and looking at what was sent: whatever on the new site depends on who is asking.
 // Only this file reads atelier_desk.submissions. The public pages read the view atelier_desk.listed, which
-// has nothing in it that a reviewer did not let in. As long as the switch is off none of these addresses
-// exist.
+// has nothing in it that a reviewer or the simulator (see scripts/next-judge.ts) did not let in, and the two
+// questions below. As long as the switch is off none of these addresses exist.
 import { randomInt } from 'node:crypto'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import type { Context, Hono } from 'hono'
@@ -10,6 +10,8 @@ import { flat, rooms, split } from '../next/core.js'
 import {
   HIDDEN,
   LIMITS,
+  replacedBy,
+  simulatedOf,
   type Event,
   type Form,
   type Kind,
@@ -28,6 +30,20 @@ import { visitor, type Brief, type Detail } from './next-data.js'
 import { CHAPTERS, moment, type Fetch } from './next-official.js'
 import { authenticate, requestBody, secretOf, source } from './session.js'
 import type { DB, Row as OldRow } from './store.js'
+
+/* ---------- what else the public pages may know ---------- */
+const last = (...what: Event['what'][]) => `(select e from jsonb_array_elements(log) with ordinality l(e,n)
+  where e->>'what' in (${what.map((w) => `'${w}'`).join()}) order by n desc limit 1)`
+/** Whether it was the simulator that let in a file of the list. */
+export const SIMULATED = `select ${last('listed')} ? 'sim' as yes from atelier_desk.submissions
+  where stage='listed' and id=$1`
+/** Entries that gave way to a better one of the same person, and to which: old addresses lead there. */
+export const MOVED = `select id,${last('replaced', 'back')}->>'to' as "to" from atelier_desk.submissions
+  where stage='withdrawn' and log @> '[{"what":"replaced"}]'`
+/** Those that gave way to one that leaves the list come back. Values: that one, and the event. */
+export const COME_BACK = `update atelier_desk.submissions set stage='listed',rev=rev+1,log=log||$2::jsonb,
+    listed=(log->-1->>'listed')::timestamptz,played=(log->-1->>'played')::boolean
+  where stage='withdrawn' and log->-1->>'what'='replaced' and log->-1->>'to'=$1`
 
 /** What is kept about one submission besides its columns. After it was withdrawn only `entry` with the
  *  rooms and the frames is left. */
@@ -52,6 +68,7 @@ type Row = {
   sent: Date
   listed: Date | null
   d: Kept
+  /** `by`: the account. Nobody else is told which. */
   log: (Event & { by?: string })[]
   sha: string | null
   body: Buffer | null
@@ -325,6 +342,8 @@ export function deskRoutes(
       sent: time(r.sent),
       listed: r.listed ? time(r.listed) : undefined,
       reason: back?.reason,
+      simulated: r.stage === 'withdrawn' ? undefined : simulatedOf(r.log),
+      replaced_by: replacedBy(r.log),
     }
   }
   /** Only for its owner and for reviewers. For everybody else it does not exist. */
@@ -387,19 +406,23 @@ export function deskRoutes(
     const [found] = await rows<Row>(`select ${COLUMNS},body from atelier_desk.submissions where id=$1`, [id])
     const r = visible(found, a)
     const base = sent(r, a)
-    const log = r.log.map(({ at, what, reason }) => ({ at, what, reason }))
+    const log = r.log.map(({ at, what, reason, sim, unsure, to }) => ({ at, what, reason, sim, unsure, to }))
     const may = own(r, a) && !a.user.suspended
     const other = !a.ids.includes(r.owner)
     const can = {
       edit: may && (r.stage === 'waiting' || r.stage === 'returned'),
-      withdraw: may && r.stage !== 'withdrawn',
+      withdraw: may && (r.stage !== 'withdrawn' || !!base.replaced_by),
       decide: reviewer(a) && other && (r.stage === 'waiting' || r.stage === 'listed'),
     }
-    if (r.stage === 'withdrawn')
+    if (r.stage === 'withdrawn' && !base.replaced_by)
       return { ...base, entry: null, comments: [], same_room: [], also_waiting: [], log, can }
     const text = r.body ? gunzipSync(r.body).toString() : undefined
     const { entry, video, comments = [], bytes, lines } = r.d
-    const page = await site.page(visitor({ ...r, sender: r.d.sender, entry }), base.listed ?? base.sent)
+    const simulated = r.stage === 'listed' && base.simulated?.is === 'passed'
+    const page = await site.page(
+      visitor({ ...r, simulated, sender: r.d.sender, entry }),
+      base.listed ?? base.sent,
+    )
     if (video) page.video = video
     const url = `${origin}/api/next/submissions/${r.id}/file.tas`
     if (text !== undefined) {
@@ -621,19 +644,22 @@ export function deskRoutes(
       await tx(async (sql) => {
         const r = await one(c, a, sql)
         if (!own(r, a)) return missing()
-        if (r.stage === 'withdrawn') return
+        if (r.stage === 'withdrawn' && !replacedBy(r.log)) return
         check(r.rev === rev, 'CHANGED', 409, { say: stale })
         const { rooms, frames } = r.d.entry
+        const at = moment(new Date().toISOString())
         const log = [
-          ...r.log.map(({ at, what, by }) => ({ at, what, by })),
-          { at: moment(new Date().toISOString()), what: 'withdrawn', by: a.user.id },
+          ...r.log.map(({ at, what, by, to }) => ({ at, what, by, to })),
+          { at, what: 'withdrawn', by: a.user.id },
         ]
         await sql.query(
           `update atelier_desk.submissions set stage='withdrawn',played=false,listed=null,rev=rev+1,
              d=$2,log=$3,sha=null,body=null where id=$1`,
           [r.id, JSON.stringify({ entry: { rooms, frames } }), JSON.stringify(log)],
         )
-        if (r.stage === 'listed') await changed(sql)
+        if (r.stage !== 'listed') return
+        await sql.query(COME_BACK, [r.id, JSON.stringify({ at, what: 'back' })])
+        await changed(sql)
       })
       return c.json({ id: c.req.param('id') })
     }),
@@ -677,6 +703,7 @@ export function deskRoutes(
           `update atelier_desk.submissions set stage=$2,listed=$3,played=false,rev=rev+1,log=$4 where id=$1`,
           [r.id, accept ? 'listed' : 'returned', accept ? at : null, JSON.stringify([...r.log, event])],
         )
+        if (r.stage === 'listed') await sql.query(COME_BACK, [r.id, JSON.stringify({ at, what: 'back' })])
         if (accept || r.stage === 'listed') await changed(sql)
       })
       return c.json({ id: c.req.param('id') })

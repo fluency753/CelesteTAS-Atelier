@@ -36,10 +36,16 @@ const moved = (e: Sent) => (e.stage === 'listed') !== !!byId(e.id)
 function stands(e: Sent): [text: string, color: string, dot: string] {
   if (e.stage === 'waiting') return ['待审', 'out', 'idle']
   if (e.stage === 'returned') return ['退回', 'back', 'back']
-  if (e.stage === 'withdrawn') return ['已撤回', 'gone', 'gone']
+  if (e.stage === 'withdrawn') return [e.replaced_by ? '收起来了' : '已撤回', 'gone', 'gone']
   if (e.kind === 'lead') return ['已进列表', 'lead', 'lead']
   return e.played ? ['实机验过', 'fast', 'verified'] : ['待实机', 'wait', 'unverified']
 }
+/** What the simulator had against a file that still waits. */
+const against = ({ stage, simulated: s }: Sent) =>
+  stage !== 'waiting' || !s || s.is === 'passed'
+    ? ''
+    : `<b>自动审核${s.is === 'failed' ? '没通过' : '没核成'}：</b>${esc(s.reason)}。`
+const said = (e: Sent) => against(e) && against(e) + '<br>'
 const dotted = ([text, , dot]: string[]) => `<span class="st ${dot}">${text}</span>`
 const saves = (e: Sent) =>
   e.kind === 'lead'
@@ -58,9 +64,9 @@ async function mine(): Promise<Html> {
   if (items.some(moved)) await relist()
   const n = (stage: Sent['stage']) => items.filter((e) => e.stage === stage).length
   const how = (e: Sent) =>
-    e.stage === 'withdrawn'
+    e.stage === 'withdrawn' && !e.replaced_by
       ? '文件和写的字都删掉了。'
-      : `${e.reason ? `<b>退回的原因：${esc(e.reason)}</b><br>` : ''}${esc(e.how)}`
+      : `${e.replaced_by ? `<b>你后来交的 ${esc(e.replaced_by)} 省得更多，换成那一条了。</b><br>` : ''}${said(e)}${e.reason ? `<b>退回的原因：${esc(e.reason)}</b><br>` : ''}${esc(e.how)}`
   const by = (e: Sent) => (e.agent ? `<span class="mk has">${esc(e.agent)} 交的</span>` : '')
   const rows = [false, true].flatMap((gone) =>
     items
@@ -69,7 +75,7 @@ async function mine(): Promise<Html> {
   )
   const state = [
     n('returned') ? `<b>${n('returned')} 条退回了，等你改。</b>` : '',
-    n('waiting') ? `${n('waiting')} 条在等审核员看。` : '',
+    n('waiting') ? `${n('waiting')} 条待审。` : '',
   ].join('')
   return {
     title: '我交的',
@@ -88,7 +94,7 @@ async function review(): Promise<Html> {
   if (listed.some(moved)) await relist()
   const heads = (state: string, time: string) => ['房间', '省几帧', state, '怎么省的', '交的人', time]
   const mark = (e: Sent) =>
-    `<span class="st ${e.kind === 'lead' ? 'lead' : 'unverified'}">${e.kind === 'lead' ? '线索' : '文件'}</span>${e.mine ? '<span class="mk has">自己交的，要另一位审</span>' : ''}`
+    `<span class="st ${e.kind === 'lead' ? 'lead' : 'unverified'}">${e.kind === 'lead' ? '线索' : '文件'}</span>${e.kind === 'tas' && !e.simulated ? '<span class="mk has">还没自动审核</span>' : ''}${e.mine ? '<span class="mk has">自己交的，要另一位审</span>' : ''}`
   const todo = waiting.filter((e) => !e.mine).length
   const own = waiting.length - todo
   const done = listed.map((e) =>
@@ -102,7 +108,9 @@ async function review(): Promise<Html> {
       waiting.length
         ? list(
             heads('交的是', '交的时间'),
-            waiting.map((e) => row('review', e.mine ? 'out' : 'lead', e, mark(e), esc(e.how), esc(e.sender))),
+            waiting.map((e) =>
+              row('review', e.mine ? 'out' : 'lead', e, mark(e), said(e) + esc(e.how), esc(e.sender)),
+            ),
           )
         : empty('都审完了', '有人再交，会列在这里，先交的在前。')
     }
@@ -119,7 +127,7 @@ const shown = (e: SentPage, crumb: string, top: string) =>
     e.entry!,
     crumb,
     {},
-    `${top}<h2>${e.stage === 'listed' ? '公开的是这些' : '通过以后，公开的是这些'}</h2>`,
+    `${top}<h2>${e.stage === 'listed' ? '公开的是这些' : e.replaced_by ? '收起来以前，公开的是这些' : '通过以后，公开的是这些'}</h2>`,
   )
 /** Where it is at and what can be done about it, then what there is to know. */
 const card = (color: string, label: string, first: string, buttons: string, more = '') =>
@@ -129,17 +137,26 @@ const card = (color: string, label: string, first: string, buttons: string, more
 function own(e: SentPage): Html {
   const crumb = '<p class="crumb"><a href="#mine">‹ 我交的</a></p>'
   const [before, last] = e.log.slice(-2).map((x) => x.what)
-  const out = before === 'listed' || before === 'played'
+  const out = before === 'listed' || before === 'played' || before === 'back'
+  const lead = e.kind === 'lead'
+  const sim = e.simulated?.is
+  const waits =
+    lead || sim === 'unsure'
+      ? '等审核员看，通过以后才公开。'
+      : sim === 'failed'
+        ? '改好再交，会重新审一遍。不改的话，等审核员看。'
+        : '会自动用模拟器从头放一遍，一般几分钟出结果，有时要等几个小时。放通过就公开，没通过再等审核员看。'
   const first = {
-    waiting: `<b>${told() || '待审。'}</b>等审核员看，通过以后才公开。`,
-    returned: `<b>${last === 'failed' ? '实机没对上，' : ''}${out ? '从列表里撤下来了' : '退回了'}。</b>改好再交，审核员会再看一遍。`,
-    listed:
-      e.kind === 'lead'
-        ? '<b>进列表了。</b>谁都看得到。'
-        : e.played
-          ? '<b>进列表了，实机验过。</b>'
-          : '<b>进列表了，待实机。</b>等人在真实游戏里从头跑一遍。',
-    withdrawn: '<b>已撤回。</b>文件和你写的字都从库里删掉了，备份里还会留一阵。',
+    waiting: `<b>${told() || '待审。'}</b>${waits}`,
+    returned: `<b>${last === 'failed' ? '实机没对上，' : ''}${out ? '从列表里撤下来了' : '退回了'}。</b>改好再交，会再审一遍。`,
+    listed: lead
+      ? '<b>进列表了。</b>谁都看得到。'
+      : e.played
+        ? '<b>进列表了，实机验过。</b>'
+        : `<b>进列表了，待实机。</b>${sim === 'passed' ? '模拟器里从头放到尾过了，' : ''}等人在真实游戏里从头跑一遍。`,
+    withdrawn: e.replaced_by
+      ? `<b>收起来了。</b>你后来交的 ${link(e.replaced_by)} 在同一处省得更多。旧网址会跳到那一条。`
+      : '<b>已撤回。</b>文件和你写的字都从库里删掉了，备份里还会留一阵。',
   }[e.stage]
   if (!e.entry)
     return {
@@ -157,6 +174,7 @@ function own(e: SentPage): Html {
   ].join('')
   const more = [
     e.reason ? `<p class="alert"><b>退回的原因：</b>${esc(e.reason)}</p>` : '',
+    against(e) && `<p class="alert">${against(e)}</p>`,
     e.stage === 'listed' && e.can.withdraw ? '<p>要改的话，撤回再重新交。</p>' : '',
   ].join('')
   const q = shown(e, crumb, card(stands(e)[1], '到哪一步', first, buttons, more))
@@ -215,7 +233,10 @@ function decide(e: SentPage): Html {
   }
   const same = e.same ?? []
   const others = e.same_room.filter((id) => !same.includes(id))
+  const { simulated: sim } = e
+  const by = sim && `（模拟器版本 ${esc(sim.sim)}）`
   const watch = [
+    against(e) && `自动审核${sim!.is === 'failed' ? '没通过' : '没核成'}${by}：${esc(sim!.reason)}。`,
     same.length && !listed ? `按键和已经收的一模一样：${same.map(which).join('、')}。不用再收。` : '',
     some.length ? `文件里多出来 ${e.comments.length} 行注释：${lines(some)}` : '',
     more.length ? `<details><summary>其余 ${more.length} 行注释</summary>${lines(more)}</details>` : '',
@@ -228,13 +249,23 @@ function decide(e: SentPage): Html {
       base_changed: '官方版后来改过这间房，要重新对一遍。',
       already_has_it: '官方版已经有这处了。',
     }[official.state],
-    ...(listed ? [] : e.log).filter((x) => x.reason).map((x) => `${day(x.at)} 退回过：${esc(x.reason)}`),
+    ...(listed ? [] : e.log)
+      .filter((x) => x.reason && !x.sim)
+      .map((x) => `${day(x.at)} 退回过：${esc(x.reason)}`),
   ].filter(Boolean)
   const checked = lead
     ? '网站只查了官方版里有这间房。说得对不对，要你看。'
-    : `网站查过：是 ${e.chapter}，改自${base.current ? '现在的官方版' : ` ${date(base.date)} 的官方版`}，计时快 ${e.frames} 帧，没有官方没用过的指令${same.length ? '' : '，按键和已经收的不重'}。计时是文件里写的，网站没法重放。`
+    : `网站查过：是 ${e.chapter}，改自${base.current ? '现在的官方版' : ` ${date(base.date)} 的官方版`}，计时快 ${e.frames} 帧，没有官方没用过的指令${same.length ? '' : '，按键和已经收的不重'}。计时是文件里写的${
+        !sim
+          ? '，模拟器还没放过，一般几分钟，有时要等几个小时'
+          : sim.is === 'passed'
+            ? `，在模拟器里从头放到尾也是这么多${by}`
+            : listed
+              ? `，自动审核${sim.is === 'failed' ? '没通过' : '没核成'}${by}：${esc(sim.reason)}`
+              : ''
+      }。`
   const first = listed
-    ? '<b>已经在列表里。</b>'
+    ? `<b>已经在列表里${sim?.is === 'passed' ? '，模拟器自动通过的' : ''}。</b>`
     : e.mine
       ? '<b>自己交的，要另一位审核员来审。</b>'
       : e.can.decide

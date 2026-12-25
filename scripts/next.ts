@@ -19,9 +19,8 @@
 //   npm run next -- failed <id> "<reason>"   takes one that did not off the list, back to who sent it
 //   npm run next -- archive [<backup>]       makes the read-only archive out of the tables of the old site,
 //                                            which are in this database or in that backup
-//   npm run next -- sim refer <clone>        makes what files are held against, with the simulator here
-//   npm run next -- sim judge <clone> <file or folder>...
-//                                            tries files with the simulator here
+//   npm run next -- judge                    plays the files that wait on the simulator of this computer, and
+//                                            lets in those that do what they say
 //
 // sync, restore and those after it go to the database on this computer unless --online is given, and
 // change it only with --write.
@@ -41,7 +40,7 @@ import { inWords } from './next-copy.js'
 import { MODES, NOT_YET, desk, failed, played, turn, waiting } from './next-desk.js'
 import { history } from './next-history.js'
 import { account, addTables, byUrl, fill, keep, online, putBack } from './next-online.js'
-import * as sim from './next-sim.js'
+import { judge } from './next-judge.js'
 import {
   describe,
   keepLeads,
@@ -249,17 +248,12 @@ try {
   } else if (command === 'failed') {
     if (given.length !== 2) throw new Refused('要写明编号和原因，原因放在一对引号里')
     await on((db) => failed(db, folder, second, flag('write')))
-  } else if (command === 'sim') {
-    const [what, at, ...files] = given
-    if (!/^(refer|judge)$/.test(what) || !at)
-      throw new Refused('sim 后面写：refer <官方仓库副本>，或者 judge <官方仓库副本> <文件>…')
-    const c = sim.config(extraAt)
-    const official = sim.clone(resolve(at), c.commit)
-    const lines =
-      what === 'refer'
-        ? await sim.references(extraAt, c, official, sim.docker(c))
-        : await sim.trial(extraAt, c, official, files, sim.docker(c))
-    for (const line of lines) say(line)
+  } else if (command === 'judge') {
+    // Each result is said when it is there: the next file can take some seconds.
+    await on(async (db) => {
+      await judge(db, { folder: extraAt, write: flag('write'), say })
+      return []
+    })
   } else if (command === 'archive') {
     if (folder && !existsSync(join(folder, 'next'))) throw new Refused('要写明是哪个备份文件夹')
     const old = folder ? await local(55684) : undefined
@@ -280,7 +274,7 @@ try {
     throw new Refused(
       '可用的命令：sync <清单文件夹>，history <官方仓库副本>，account <项目编号> <地区>，backup，' +
         'restore <备份文件夹>，desk [off|paused|open]，waiting <空文件夹>，played <编号>…，failed <编号> "<原因>"，' +
-        'archive [<备份文件夹>]，sim refer|judge <官方仓库副本>',
+        'judge，archive [<备份文件夹>]',
     )
 } catch (e) {
   if (e instanceof Refused) {

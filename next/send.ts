@@ -217,10 +217,10 @@ export async function sheet(lead: boolean, old?: SentPage): Promise<Html> {
     ? `<b>现在暂停收稿，过一阵再来交。</b>${lead ? '' : '可以先在你的浏览器里和官方版比。'}`
     : lead
       ? '还没做成也能交，写清楚哪间房、怎么省。审核员看过才公开。'
-      : '先在你的浏览器里和官方版比。点了“交上去”才发出去，审核员看过才公开。'
+      : '先在你的浏览器里和官方版比，点了“交上去”才发出去。交上来会自动用模拟器放一遍，一般几分钟出结果，有时要等几个小时。放通过就公开，没通过再由审核员看。'
   const head = old
     ? `<p class="crumb"><a href="#mine-${old.id}">‹ 回到这一条</a></p><h1 tabindex="-1">改 ${old.chapter} ${esc(old.rooms.join('、'))}</h1>
-<p>改好再交，审核员会再看一遍。</p>`
+<p>改好再交，${lead ? '审核员会再看一遍' : '会重新放一遍'}。</p>`
     : `<h1 tabindex="-1">提交</h1><p>${intro}${me?.signed_in ? ' <a href="#mine">看我交的</a>' : ''}</p>`
   const why = old?.reason ? `<p class="alert"><b>退回的原因：</b>${esc(old.reason)}</p>` : ''
   const top = old ? why : tabs(lead)

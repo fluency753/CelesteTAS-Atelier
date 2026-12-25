@@ -78,6 +78,8 @@ function use(e: Place, own: boolean) {
     if (e.official.state === 'already_has_it')
       return '<b>不用再套，官方已有。</b>想看这种走法，可以在旧版上换。'
     if (!fits) return '<b>不能直接套，底稿变了。</b>可以先在旧版上看。'
+    if (e.sender && file.replayed === 'simulator')
+      return `<b>模拟器里从头放到尾过，还没过实机。</b>套上以后整章快 ${e.frames} 帧。`
     if (e.sender && !file.replayed)
       return `<b>还没过实机。</b>照交的人的计时，套上以后整章快 ${e.frames} 帧。`
     if (e.alone)

@@ -5,10 +5,11 @@ import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'nod
 import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import type { Pool, PoolClient } from 'pg'
-import { HIDDEN, LIMITS, type Event, type Kind, type Mode, type Stage } from '../next/desk.js'
+import { HIDDEN, LIMITS, simulatedOf, type Event, type Kind, type Mode, type Stage } from '../next/desk.js'
 import { here } from '../next/time.js'
 import { hash, now } from '../server/core.js'
 import type { Entry } from '../server/next-data.js'
+import { COME_BACK } from '../server/next-desk.js'
 import { moment } from '../server/next-official.js'
 import { Refused } from './next-build.js'
 
@@ -25,6 +26,7 @@ type Row = {
   stage: Stage
   played: boolean
   d: { entry: Entry; sender: string }
+  log: Event[]
   sha: string
 }
 
@@ -91,7 +93,7 @@ export const turn = (db: Pool, mode: Mode, write: boolean) =>
 async function files(sql: PoolClient, ids: string[], write: boolean, again = false) {
   const rows: Row[] = (
     await sql.query(
-      `select id,kind,stage,played,d,sha from atelier_desk.submissions
+      `select id,kind,stage,played,d,log,sha from atelier_desk.submissions
        where id=any($1) order by id${write ? ' for update' : ''}`,
       [ids],
     )
@@ -131,6 +133,7 @@ export async function failed(db: Pool, id: string, why: string, write: boolean) 
          set stage='returned',played=false,listed=null,rev=rev+1,log=log||$2::jsonb where id=$1`,
         [id, event({ what: 'failed', reason })],
       )
+      await sql.query(COME_BACK, [id, event({ what: 'back' })])
       await changed(sql)
     }
     return [
@@ -153,7 +156,7 @@ export function spot(id: string, name: string) {
   return `${id}/${/^(con|prn|aux|nul|com\d|lpt\d|)$/i.test(stem) ? '_' : ''}${stem}.tas`
 }
 /** One file in the list for whoever runs them, who knows some of these names from fastest.json. */
-function about({ id, sha, d: { entry: e, sender } }: Row) {
+function about({ id, sha, log, d: { entry: e, sender } }: Row) {
   const { name, time, frames, needs } = e.download!
   return {
     编号: id,
@@ -165,6 +168,8 @@ function about({ id, sha, d: { entry: e, sender } }: Row) {
     计时: { 种类: e.base.timing, 时间: time, 帧: frames },
     改自: { 文件: e.base.file, 提交: e.base.commit, 日期: e.base.date, 帧: e.base.frames },
     附属文件: needs,
+    /** The version of the simulator that let it in. null: a reviewer did. */
+    模拟器: simulatedOf(log)?.is === 'passed' ? simulatedOf(log)!.sim : null,
     说明: e.how,
     归属: e.by,
     交的人: sender,
@@ -176,7 +181,8 @@ ${i + 1}. ${a.章} ${a.房间.join('、')}，-${a.省几帧}f
    文件：${a.文件}
    计时：${a.计时.时间}（${a.计时.帧} 帧，${a.计时.种类}）
    改自：官方版 ${a.改自.文件}，${here(a.改自.日期)[0]}，提交 ${a.改自.提交}
-${a.附属文件.length ? `   要放在一起：官方那次提交里的 ${a.附属文件.join('、')}\n` : ''}   说明：${plain(a.说明)}
+${a.附属文件.length ? `   要放在一起：官方那次提交里的 ${a.附属文件.join('、')}\n` : ''}   模拟器：${a.模拟器 ? `从头放到尾过，版本 ${a.模拟器}` : '没放过，或者没放通过，是审核员放进来的'}
+   说明：${plain(a.说明)}
    归属：${plain(a.归属.join('、'))}
    交的人：${plain(a.交的人)}
    SHA-256：${a['SHA-256']}
@@ -195,7 +201,7 @@ export async function waiting(db: Pool, dir: string) {
   if (existsSync(dir) && (!statSync(dir).isDirectory() || readdirSync(dir).length))
     throw new Refused(`${dir} 里已经有东西了，换一个空文件夹`)
   const rows: (Row & { body: Buffer | null })[] = await run(db, false, async (sql) => {
-    const found = await sql.query(`select id,d,sha,body from atelier_desk.submissions
+    const found = await sql.query(`select id,d,log,sha,body from atelier_desk.submissions
       where stage='listed' and kind='tas' and not played order by listed,id`)
     return found.rows
   })

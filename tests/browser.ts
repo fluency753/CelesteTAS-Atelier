@@ -308,6 +308,61 @@ try {
   }
   console.log('Signing up, and a token from making it to taking it back: OK')
 
+  for (const width of [1280, 390]) {
+    // What the simulator said to files that were sent, and one that gave way to a better one.
+    const p = await open(await person('sender-' + width), width)
+    const send = async (text: string) => {
+      const data = { kind: 'tas', text, how: '早几帧就起跳', by: 'Model X' }
+      const res = await p.request.post(origin + '/api/next/submissions', { headers: { origin }, data })
+      eq(res.status(), 201)
+      return ((await res.json()) as { id: string }).id
+    }
+    const [chapter, other] = width > 999 ? ['4C', '5C'] : ['6C', '7C']
+    const [old, better] = [await send(faster(chapter)), await send(faster(chapter, 0, 2))]
+    const [dead, fresh] = [await send(faster(other)), await send(faster(other, 1))]
+    const at = new Date().toISOString()
+    const note = (id: string, stage: string, event: object) =>
+      env.db.pool.query(
+        `update atelier_desk.submissions set stage=$2,listed=case $2 when 'listed' then now() end,log=log||$3::jsonb
+         where id=$1`,
+        [id, stage, JSON.stringify({ at, ...event })],
+      )
+    await note(better, 'listed', { what: 'listed', sim: 'paper-1' })
+    await note(old, 'withdrawn', { what: 'replaced', to: better, listed: at, played: false })
+    await note(dead, 'waiting', { what: 'tried', sim: 'paper-1', reason: '死在 r-02，进房后第 7 帧' })
+    await env.db.pool.query('update atelier_next.state set rev=rev+1')
+    await go(p, '/#' + old)
+    await p.getByText('模拟器里从头放到尾过，还没过实机。').waitFor()
+    eq(p.url(), `${origin}/#${better}`, 'the old address leads to the better one')
+    await fits(p, 'a file the simulator let in')
+    await go(p, '/#mine')
+    await p.getByText('自动审核没通过：死在 r-02，进房后第 7 帧。').waitFor()
+    await p.locator('.stc').filter({ hasText: '收起来了' }).waitFor()
+    await fits(p, 'what was sent')
+    await go(p, '/#mine-' + old)
+    await p.getByText('在同一处省得更多').waitFor()
+    await p.getByRole('button', { name: '撤回' }).waitFor()
+    await go(p, '/#mine-' + dead)
+    await p.locator('.alert').filter({ hasText: '死在 r-02' }).waitFor()
+    await p.getByRole('link', { name: '改', exact: true }).waitFor()
+    await go(p, '/#mine-' + fresh)
+    await p.getByText('会自动用模拟器从头放一遍').waitFor()
+    await p.context().close()
+
+    const q = await open(await person('judge-' + width, { role: 'admin' }), width)
+    await go(q, '/#review')
+    await q.locator('.row').filter({ hasText: '自动审核没通过' }).first().waitFor()
+    await fits(q, 'what waits')
+    await go(q, '/#review-' + dead)
+    await q.getByText('自动审核没通过（模拟器版本 paper-1）：死在 r-02，进房后第 7 帧。').waitFor()
+    await q.getByRole('button', { name: '通过' }).waitFor()
+    await fits(q, 'a file to review')
+    await go(q, '/#review-' + better)
+    await q.getByText('已经在列表里，模拟器自动通过的。').waitFor()
+    await q.context().close()
+  }
+  console.log('What the simulator said, and one that gave way: OK')
+
   {
     const time = new Date().toISOString()
     const discord = (n: number) =>

@@ -60,18 +60,23 @@ export type Detail = {
   sure?: string
 }
 export type Entry = Brief & Detail
-/** An entry that a visitor sent in, the way ours are stored. */
+/** An entry that a visitor sent in, the way ours are stored. `simulated`: the simulator let it in. */
 export function visitor<E extends Brief & Partial<Detail>>(r: {
   id: string
   sender: string
   played: boolean
+  simulated?: boolean
   entry: E
 }): E {
   const { download, status } = r.entry
-  const played = r.played
-    ? { status: 'verified', ...(download && { download: { ...download, replayed: 'game' } }) }
-    : { status }
-  return { ...r.entry, id: r.id, sender: r.sender, ...played }
+  const replayed = r.played ? 'game' : r.simulated ? 'simulator' : undefined
+  return {
+    ...r.entry,
+    id: r.id,
+    sender: r.sender,
+    status: r.played ? 'verified' : status,
+    ...(download && replayed && { download: { ...download, replayed } }),
+  }
 }
 export type Ours = Timing & {
   name: string
