@@ -180,8 +180,33 @@ export type Index = {
   /** The same for what was found in files of other kinds and is in no chapter: `chapter` is an id of official.json. */
   other_kinds: Head[]
 }
+/** One of our files of a chapter: every one there ever was has a line, also when the time stayed the same. */
+export type OurStep = Timing & {
+  /** When it came to the site. With `early` it is from before there was one, and this is when it was made. */
+  date: Time
+  early?: true
+  by: string
+  /** Against the one before. The first one: against the official version it was made on. */
+  change: number
+  /** What it plays another way than the one before. `was`: the frames this saved there. The same number: only its keys
+   *  are others, and with `label` not even those. */
+  places: {
+    id: string
+    rooms: string[]
+    part?: string
+    flag?: string
+    frames: number
+    was?: number
+    label?: true
+  }[]
+  /** The official update that it was moved onto. */
+  onto?: { commit: string; date: Time; by: string; url: string }
+  file: string
+}
 export type ChapterPage = ChapterView & {
   id: string
+  /** Ours, the first one first. */
+  versions: OurStep[]
   updates: { date: Time; who: string; commit: string; d: number; rooms: string[] }[]
   steps: FileStep[]
   /** null: the official version of today has no route yet. */
@@ -244,6 +269,8 @@ export type FileHead = {
 export type FileList = { about: string; rev: number; files: FileHead[] }
 export type FilePage = FileHead & {
   steps: FileStep[]
+  /** Ours, for a file with changes of its own. */
+  versions?: OurStep[]
   /** For a whole run: what it plays, in its order. `from` and `to`: only this stretch of the file. */
   parts?: { id: string; from?: string; to?: string }[]
   /** Other files here that it takes rooms from. */

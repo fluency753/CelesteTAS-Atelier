@@ -1,6 +1,14 @@
 // The official files of every other kind than the 25 chapters: a page for each kind, where they are called
 // what the official repository calls them, and a page for each file, which says it in Chinese as well.
-import { get, type FileHead, type FileList, type FilePage, type FileStep, type Head } from './api.js'
+import {
+  get,
+  type FileHead,
+  type FileList,
+  type FilePage,
+  type FileStep,
+  type Head,
+  type OurStep,
+} from './api.js'
 import { BASELINES, CATEGORIES, baseline, type Baseline, type Category } from './baselines.js'
 import {
   SAY,
@@ -13,10 +21,13 @@ import {
   ext,
   here,
   key,
+  minute,
   moment,
   rev,
+  roomList,
   signed,
   tile,
+  zoned,
   type Html,
 } from './parts.js'
 
@@ -67,6 +78,51 @@ export function updates(steps: FileStep[], whole: boolean, history: string, note
     .join('')}</ol>
 ${all.length > shown.length ? `<p class="after"><button data-act="more">显示全部 ${all.length} 次</button></p>` : ''}
 <p class="sub after">${ext(history, '在官方仓库看每次改动')}</p>`
+}
+/** What is new in one of our files, against the one before. */
+function news(s: OurStep, first: boolean) {
+  const at = (e: OurStep['places'][number]) => {
+    const text = roomList(e.rooms) + (e.part ? ' ' + esc(e.part) : '')
+    return byId(e.id) ? `<a href="#${e.id}">${text}</a>` : text
+  }
+  const all = (es: OurStep['places']) => es.map(at).join('，')
+  const faster = s.places.filter((e) => e.frames > (e.was ?? 0))
+  const less = s.places.filter((e) => e.frames < (e.was ?? 0))
+  const same = s.places.filter((e) => e.was === e.frames)
+  const [labels, keys] = [true, undefined].map((is) => same.filter((e) => e.label === is))
+  const { onto } = s
+  return [
+    s.early ? '网站上线以前做成的' : '',
+    first ? '第一版，和当时的官方版比' : '',
+    faster.map((e) => `${at(e)} -${e.frames}f${e.was ? `（原来 -${e.was}f）` : ''}`).join('，'),
+    less.length
+      ? `官方追上了一部分：${less.map((e) => `${at(e)} 现在 -${e.frames}f（原来 -${e.was}f）`).join('，')}`
+      : '',
+    s.change || first ? '' : '计时没变',
+    onto
+      ? `挪到官方 ${ext(onto.url, minute(onto.date))} 的新版上${onto.by ? `（${signed(onto.by)}）` : ''}`
+      : '',
+    keys.length ? `换成改得更少的写法：${all(keys)}` : '',
+    labels.length ? `只挪了房间标签，按键没变：${all(labels)}` : '',
+  ]
+    .filter(Boolean)
+    .join('。')
+}
+/** Every file that was ever ours, the newest first, also those that are not faster than the one before. */
+export function ourUpdates(steps: OurStep[] | undefined, whole: boolean) {
+  if (!steps?.length) return ''
+  const all = steps.map((s, i) => ({ ...s, first: !i })).reverse()
+  const shown = all.slice(0, whole ? all.length : 24)
+  const scale = ruler(shown.flatMap((s) => [s.frames, s.frames - s.change]))
+  const row = (s: (typeof all)[number]) => {
+    const saved = Math.max(0, -s.change)
+    return `<li>${minute(s.date)}<span>${signed(s.by)}</span>${s.change ? change(s.change) : '<span></span>'}<span class="n">${s.frames}</span><i class="bar"><i style="width:${scale.at(s.frames)}"></i>${saved ? `<i style="width:${scale.at(scale.from + saved)}"></i>` : ''}</i>
+<p>${news(s, s.first)}。这一版 ${s.time}，<a href="${esc(here(s.file))}" download aria-label="下载 ${minute(s.date).replace(/<[^>]+>/g, '')} 的这一版">下载</a></p></li>`
+  }
+  return `<h2>收录版更新记录</h2>
+<p class="sub">一共 ${all.length} 版，计时没变的也列，最新的在上。条越长越慢，${scale.from ? `从 ${scale.from} 帧画起` : '从 0 画起'}，绿的一截是那次省掉的。${zoned()}。</p>
+<ol class="stairs ours">${shown.map(row).join('')}</ol>
+${all.length > shown.length ? `<p class="after"><button data-act="more">显示全部 ${all.length} 版</button></p>` : ''}`
 }
 /** For bars that do not start at zero, because then all of them would look the same. The shortest one still
  *  takes more than half of the room, so that nothing looks like more than it is. */
@@ -209,6 +265,7 @@ ${found('做成', '处', done)}
 ${found('待实机', '处', waiting, '按键和这一份里的一样，还没换进来整份跑过。状态写的是在它自己那份里的。')}
 ${found('线索', '条', [...stuck, ...leads], stuck.length ? `前 ${stuck.length} 条在单章里做成了，直接换进这一份走不通，要重新接。` : '')}
 ${f.parts?.length ? `<h2>由这些拼成</h2><ol class="pieces">${f.parts.map(part).join('')}</ol>` : ''}
-${f.steps.length ? updates(f.steps, whole, f.history, note) : `<p class="after">${ext(f.history, '在官方仓库看每次改动')}</p>`}`,
+${f.steps.length ? updates(f.steps, whole, f.history, note) : `<p class="after">${ext(f.history, '在官方仓库看每次改动')}</p>`}
+${ourUpdates(f.versions, whole)}`,
   }
 }

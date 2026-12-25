@@ -16,7 +16,7 @@ import { admin } from './admin.js'
 import { archive } from './archive.js'
 import { baseline } from './baselines.js'
 import type { Timing } from './core.js'
-import { file, fill, isKind, kind as ofKind, kinds, others, rest, updates } from './files.js'
+import { file, fill, isKind, kind as ofKind, kinds, others, ourUpdates, rest, updates } from './files.js'
 import { copy } from './keys.js'
 import {
   $,
@@ -254,7 +254,8 @@ ${
         : ''
     }</p>
 ${others(id)}
-${updates(c.steps, whole, o.history, '提交里没写是谁省的，就写提交的人。')}`,
+${updates(c.steps, whole, o.history, '提交里没写是谁省的，就写提交的人。')}
+${ourUpdates(c.versions, whole)}`,
   }
 }
 

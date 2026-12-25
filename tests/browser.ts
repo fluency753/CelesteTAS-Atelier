@@ -232,6 +232,8 @@ try {
     // It is there at once the second time, and where the list of the one was before.
     eq(await words(few), said)
     await go(p, '/#dashless')
+    // The heading is the same before and after.
+    await few.locator('.ch').nth(2).waitFor({ state: 'detached' })
     eq([await h1(p), await few.locator('.ch').count()], ['《蔚蓝》TAS 优化点', 2])
     await p.getByRole('link', { name: '金草莓' }).click()
     await p.getByRole('heading', { name: '金草莓', exact: true }).waitFor()
@@ -463,6 +465,10 @@ try {
     await fits(p, 'one that goes on with ours')
     // On the page of the chapter it is a frame, beside those of ours.
     await go(p, '/#c-2b')
+    // Below what the official version did is every file of ours.
+    const versions = p.locator('.stairs.ours li')
+    assert.match(await words(versions.last()), /第一版，和当时的官方版比。.*r-01-1f.*这一版.*下载/)
+    assert(await p.locator('.stairs.ours a[href="#2b-r-01"]').count())
     const row = p.locator('a.row').filter({ hasText: 'r-03' })
     eq(await row.locator('.fr').innerText(), '-1f')
     await set("stage='withdrawn',listed=null")

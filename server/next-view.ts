@@ -9,9 +9,20 @@ import {
   roomOf,
   type Fingerprint,
   type GameCheck,
+  type History,
   type Version,
 } from '../next/core.js'
-import type { Batch, ChapterView, Head, OurFile, Page, RoomWays, Standing, Way } from '../next/api.js'
+import type {
+  Batch,
+  ChapterView,
+  Head,
+  OurFile,
+  OurStep,
+  Page,
+  RoomWays,
+  Standing,
+  Way,
+} from '../next/api.js'
 import {
   REPOSITORY,
   encode,
@@ -24,7 +35,7 @@ import {
   type Step,
 } from './next-official.js'
 import { hash } from './core.js'
-import type { Brief, Chapter, Detail, Older, Ours, TrackInfo } from './next-data.js'
+import type { Brief, Chapter, Detail, Older, OurVersion, Ours, TrackInfo } from './next-data.js'
 
 export const GITHUB = 'https://github.com/' + REPOSITORY
 /** Today's official version, with the last change of its timing. */
@@ -52,6 +63,30 @@ export const there = (path: string) => ({
 export const fileUrl = (origin: string, f: { sha: string; name: string }) =>
   `${origin}/api/next/files/${f.sha.slice(0, 12)}/${encodeURIComponent(f.name)}`
 
+/** Every file of ours of one chapter, or of a file of another kind that has changes of its own. */
+export function ourSteps(origin: string, id: string, versions: OurVersion[] = [], { v }: History): OurStep[] {
+  const version = (commit: string) => v.find((x) => x[3] === commit)
+  return versions.map(({ sha, at, early, time, frames, base, by, places }, i) => {
+    const before = versions[i - 1]
+    const official = version(base)
+    const name = i === versions.length - 1 ? id + '.tas' : `${id}_${sha.slice(0, 12)}.tas`
+    return {
+      date: at,
+      ...(early && { early }),
+      by: by.join('、'),
+      time,
+      frames,
+      change: frames - (before?.frames ?? official?.[2] ?? frames),
+      places,
+      ...(before &&
+        before.base !== base &&
+        official && {
+          onto: { commit: base, date: moment(official[0]), by: official[1], url: `${GITHUB}/commit/${base}` },
+        }),
+      file: fileUrl(origin, { sha, name }),
+    }
+  })
+}
 export function chapterView(
   origin: string,
   chapter: Chapter,

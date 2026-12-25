@@ -44,6 +44,8 @@ export const date = (at: string) => timed(at, local(at)[0])
 export const stamp = (at: string) =>
   timed(at, `<span>${recent(local(at)[0])}</span> <span>${local(at)[1]}</span>`)
 export const moment = (at: string) => timed(at, local(at).join(' '))
+/** To the minute, for lists of many. */
+export const minute = (at: string) => timed(at, local(at).join(' ').slice(0, -3))
 export const zoned = () => `时间按你这边的时区显示：${zone()}`
 
 /* ---------- small parts ---------- */

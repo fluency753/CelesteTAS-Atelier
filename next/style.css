@@ -1585,6 +1585,17 @@ pre.code {
 .stairs .fr {
   font-size: 16px;
 }
+/* Ours: a line below says what is new, whatever the time did. */
+.stairs.ours li {
+  padding: 8px 0;
+}
+.stairs.ours p {
+  grid-column: 1/-1;
+  max-width: none;
+  margin: 2px 0 0;
+  color: var(--sub);
+  overflow-wrap: anywhere;
+}
 .bar {
   display: flex;
   height: 14px;

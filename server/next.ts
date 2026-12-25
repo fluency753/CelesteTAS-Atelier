@@ -40,6 +40,7 @@ import {
   chapterView,
   credited,
   head,
+  ourSteps,
   page,
   standing,
   type Times,
@@ -316,6 +317,7 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
         commit,
       })),
       rooms_without_route: drawn?.without ?? null,
+      versions: ourSteps(origin, id, s.chapters.get(id)!.versions, o.history),
     } satisfies ChapterPage)
   })
   /** The files of the official repository, of every kind. */
@@ -332,8 +334,10 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
     const found = id && (await s.official()).get(id)
     check(found, 'NOT_FOUND', 404)
     keep(c, s)
-    const [own] = found.b.kind === 'side' ? [] : (s.chapters.get(id)?.ours ?? [])
-    return c.json(filePage(origin, found, await s.found(id), own) satisfies FilePage)
+    const { ours, versions } = (found.b.kind !== 'side' && s.chapters.get(id)) || {}
+    const page = filePage(origin, found, await s.found(id), ours?.[0])
+    const all = versions && ourSteps(origin, id, versions, (await s.history(id)).history)
+    return c.json({ ...page, ...(all && { versions: all }) } satisfies FilePage)
   })
   /** For comparing a file: every version it could have been made from, and what is already here. */
   app.get('/api/next/history/:chapter', async (c) => {

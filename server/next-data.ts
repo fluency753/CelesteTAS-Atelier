@@ -116,6 +116,20 @@ export type Older = Timing &
     /** All of its rooms. Missing in what was stored before December 25. */
     keys?: Fingerprint[]
   }
+/** One file that was ours, for good: what it was, and what was new about it. */
+export type OurVersion = Timing & {
+  sha: string
+  /** When it came to the site, in UTC. With `early` it is from before there was one, and this is when it was made. */
+  at: string
+  early?: true
+  /** The official version it was made on. */
+  base: string
+  /** Who made it faster, or who put it here when the time stayed the same. */
+  by: string[]
+  /** What it plays another way than the one before. `was`: the frames this saved there. The same number: only its keys
+   *  are others, and with `label` not even those. */
+  places: (Pick<Brief, 'id' | 'rooms' | 'part' | 'frames'> & { flag?: string; was?: number; label?: true })[]
+}
 export type Chapter = {
   /** Of the 25, or of a file of another kind that has changes of its own: see `Other`. */
   id: string
@@ -137,6 +151,8 @@ export type Other = {
   with: string[]
   /** Entries that were left out of it, because it did not work with them. */
   not: string[]
+  /** Every file that was ever ours, the first one first. The site keeps them all. */
+  versions?: OurVersion[]
 }
 /** What visitors are told about a sync. It is written down when it happens, because entries move on. */
 export type Log = Omit<Batch, 'at'>

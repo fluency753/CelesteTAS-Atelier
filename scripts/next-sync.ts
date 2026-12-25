@@ -10,8 +10,9 @@ import {
   type Entry,
   type Log,
   type Other,
+  type OurVersion,
 } from '../server/next-data.js'
-import { checkOfficial, saveOfficial, type Fetch, type Official } from '../server/next-official.js'
+import { checkOfficial, moment, saveOfficial, type Fetch, type Official } from '../server/next-official.js'
 import { Refused, type Rows } from './next-build.js'
 import { known } from './next-copy.js'
 import { hasDesk } from './next-desk.js'
@@ -68,6 +69,7 @@ const NAMES: Record<string, string> = {
   done_by: '已做成，见哪一处',
   ours: '收录版',
   older: '以前的收录版',
+  versions: '收录版更新记录',
   tested: '实机验证',
   commands: '指令表',
   run: '整份实机的结果',
@@ -165,6 +167,55 @@ function compare<T>(want: Map<string, T>, have: Map<string, unknown>, same: (a: 
     gone: [...have.keys()].filter((k) => !want.has(k)),
   }
 }
+/** Writes down with each chapter which files of ours there were. A file with other contents than the last one is one
+ *  more, and what is new about it is what visitors are told about this sync. The time is put in when it is written. */
+function remember(rows: Rows, have: Stored, entries: Plan['entries']) {
+  const { by, add, change } = log({ entries }, rows, have)
+  /** What it saved before, with those that it took the place of: it covers their rooms. */
+  const lost = entries.gone.map((id) => have.entries.get(id)!).filter((e) => e.status !== 'lead')
+  const before = (e: { chapter: string; rooms: string[]; was?: number }) => {
+    const those = lost.filter((l) => l.chapter === e.chapter && l.rooms.every((r) => e.rooms.includes(r)))
+    if (e.was === undefined && !those.length) return {}
+    return { was: those.reduce((n, l) => n + l.frames, e.was ?? 0) }
+  }
+  const moved = rows.entries
+    .filter((e) => rows.relabelled.includes(e.id))
+    .map((e) => ({ ...e, was: e.frames, label: true as const }))
+  for (const c of [...rows.chapters, ...rows.others] as (Other & Partial<Chapter>)[]) {
+    const was = have.chapters.get(c.id)
+    const known = was?.versions
+    const own = c.ours?.[0]
+    if (known) c.versions = known
+    if (!own || (known ? known.at(-1) : was?.ours?.[0])?.sha === own.sha) continue
+    const places = [...add, ...change, ...moved]
+      .filter((e) => e.chapter === c.id && e.status !== 'lead')
+      .map((e): OurVersion['places'][number] & { by: string[] } => {
+        const { id, rooms, part, flag, frames, by } = e
+        return {
+          id,
+          rooms,
+          part,
+          flag,
+          frames,
+          by,
+          ...before(e),
+          ...('label' in e && { label: true }),
+        }
+      })
+    // Whoever found what makes it faster. Where the time stayed the same, whoever put it here.
+    const faster = own.frames !== known?.at(-1)?.frames
+    const found = places.filter((e) => faster && e.frames > (e.was ?? 0)).flatMap((e) => e.by)
+    const { sha, time, frames, base } = own
+    c.versions = [
+      ...(known ?? []),
+      {
+        ...{ sha, time, frames, at: '', base: base.commit },
+        by: found.length ? [...new Set(found)] : [by],
+        places: places.map(({ by: _, ...e }) => e),
+      },
+    ]
+  }
+}
 export function plan(rows: Rows, have: Stored, seeds: string[]) {
   const by = <T>(list: T[], key: (x: T) => string) => new Map(list.map((x) => [key(x), x]))
   const same = (a: unknown, b: unknown) => plain(a) === plain(b)
@@ -173,12 +224,22 @@ export function plan(rows: Rows, have: Stored, seeds: string[]) {
     ...q,
     gone: q.gone.filter((sha) => !rows.stays.includes(have.home.get(sha)!)),
   })
+  const entries = compare(
+    by(rows.entries, (e) => e.id),
+    have.entries,
+    (a, b) => same(entry(a), entry(b)),
+  )
+  remember(rows, have, entries)
+  /** A file that was ever ours is kept, whether the folder still has it or not. */
+  const ever = [...rows.chapters, ...rows.others, ...have.chapters.values()].flatMap((c) => c.versions ?? [])
+  const kept = new Set(ever.map((v) => v.sha))
+  const files = compare(
+    by(rows.files, (f) => f.sha),
+    have.files,
+    (a, name) => a.name === name,
+  )
   return {
-    entries: compare(
-      by(rows.entries, (e) => e.id),
-      have.entries,
-      (a, b) => same(entry(a), entry(b)),
-    ),
+    entries,
     // What is not in the list any more stays: it is what was played last.
     chapters: {
       ...compare(
@@ -188,13 +249,7 @@ export function plan(rows: Rows, have: Stored, seeds: string[]) {
       ),
       gone: [],
     },
-    files: left(
-      compare(
-        by(rows.files, (f) => f.sha),
-        have.files,
-        (a, name) => a.name === name,
-      ),
-    ),
+    files: left({ ...files, gone: files.gone.filter((sha) => !kept.has(sha)) }),
     tracks: left(
       compare(
         by(rows.tracks, (t) => t.sha),
@@ -210,7 +265,10 @@ export function plan(rows: Rows, have: Stored, seeds: string[]) {
     official: seeds,
   }
 }
-export type Plan = ReturnType<typeof plan>
+type Changes = { add: string[]; change: string[]; gone: string[] }
+export type Plan = Record<'entries' | 'chapters' | 'files' | 'tracks' | 'maps', Changes> & {
+  official: string[]
+}
 
 /** What visitors sent in and our files have now, but did not have before. */
 const joined = (rows: Rows, have: Stored) =>
@@ -224,7 +282,7 @@ const told = ({ rooms, frames, how, by, gap, gap_size, tried, sure, done_by, bas
   plain([rooms, frames, how, by, gap, gap_size, tried, sure, done_by, base.commit])
 const nth = (chapter: string) => BASELINES.findIndex((b) => b.id === chapter)
 /** What visitors are told about a sync. */
-export function log(p: Plan, rows: Rows, have: Stored, remove = false): Log {
+export function log(p: Pick<Plan, 'entries'>, rows: Rows, have: Stored, remove = false): Log {
   const entries = new Map(rows.entries.map((e) => [e.id, e]))
   const chapters = new Map(rows.chapters.map((c) => [c.id, c]))
   const spots = (ids: string[], all: Map<string, Entry>, files: Map<string, Chapter>) =>
@@ -357,6 +415,9 @@ export async function write(db: Pool, p: Plan, rows: Rows, have: Stored, seeds: 
   }
   try {
     await sql.query('begin')
+    const { now } = (await sql.query('select now()')).rows[0] as { now: Date }
+    for (const c of [...rows.chapters, ...rows.others])
+      for (const v of c.versions ?? []) v.at ||= moment(now.toISOString())
     if (p.official.length && have.official.size)
       fits(seeds, (await sql.query('select head from atelier_next.state for update')).rows[0].head)
     for (const id of p.official) await saveOfficial(sql, id, seeds.chapters[id])

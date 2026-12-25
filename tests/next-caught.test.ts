@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import type { Index, Page, Updates } from '../next/api.js'
+import type { ChapterPage, Index, OurStep, Page, Updates } from '../next/api.js'
 import { split } from '../next/core.js'
 import { users } from '../scripts/fixtures.js'
 import { local } from '../scripts/local.js'
@@ -42,7 +42,7 @@ test('the official version catches up, and nobody has to write anything down', a
     return (await res.json()) as T
   }
   const seeds = await repo.record()
-  const texts = { '4c-r-01': { how: '早 1 帧起跳' }, '6c-r-04': { how: '早 1 帧落地' } }
+  const texts = { '4c-r-01': { how: '早 1 帧起跳' }, '6c-r-04': { how: '早 1 帧落地' }, '6c-r-03-r-05': { how: '三间各早 1 帧' } } // prettier-ignore
   const words = [
     '-4f 6C 0:01.000(1) -> 0:01.000(1)',
     '-1f [r-01]: 早 1 帧冲刺',
@@ -65,7 +65,7 @@ test('the official version catches up, and nobody has to write anything down', a
     const { add, change, gone } = p.entries
     return {
       rows,
-      ...{ add, change, gone, files: p.files, n: total(p, true) },
+      ...{ add, change, gone, files: p.files, p: p.chapters.change, n: total(p, true) },
       lines: describe(p, rows, have, true),
       go: () => write(db, p, rows, have, seeds, true),
     }
@@ -205,10 +205,56 @@ test('the official version catches up, and nobody has to write anything down', a
     const { chapters } = await get<Index>('index.json')
     eq([chapters['8C'].faster_by, chapters['8C'].state], [0, 'nothing_yet'])
 
+    // Every file of ours has a line, whatever became of it, and can still be had. Where the official version came to
+    // the very same keys, ours is still the same file.
+    const lines = async (id: string) => (await get<ChapterPage>(`chapters/${id}.json`)).versions
+    const said = (list: OurStep[]) =>
+      list.map((v) => [
+        v.frames,
+        v.change,
+        v.by,
+        v.onto?.commit,
+        v.places.map((e) => [e.id, e.was, e.frames]),
+      ])
+    const first = six.match(/\((\d+)\)/)!
+    const [finder, all] = ['Player A with Model X', await lines('6c')]
+    eq(said(all), [
+      [+first[1] - 4, -4, finder, undefined, [['6c-r-01', undefined, 1], ['6c-r-02-r-03', undefined, 2], ['6c-r-04', undefined, 1]]], // prettier-ignore
+      [+first[1] - 4, 0, finder, sha, []],
+      [+first[1] - 4, 0, finder, all[2].onto!.commit, []],
+    ])
+    assert(all.every((v, i) => /^2.*Z$/.test(v.date) && (!i || v.date >= all[i - 1].date)))
+    eq((await lines('4c')).length, 1, 'nothing of it is ours any more, but it was')
+    eq((await lines('8c')).length, 1)
+    eq((await lines('1b')).length, 0)
+    for (const v of all) {
+      const res = await app.request(new URL(v.file).pathname)
+      eq([res.status, (await res.text()).match(/\((\d+)\)/)![1]], [200, String(v.frames)])
+    }
+
+    // One change in the place of two begins with what both saved.
+    const wide = ['r-03', 'r-04', 'r-05']
+    const text = faster(official('6C'), wide)
+    const longer: Mine = {
+      ...{ chapter: '6C', text },
+      changes: [half[1].changes[0], { room: wide.join('、'), frames: 3, text: faster(official('6C'), wide) }],
+    }
+    const { gone: lost } = await done([half[0], longer, eight2], more)
+    eq(lost, ['6c-r-02-r-03', '6c-r-04'])
+    const [last] = said((await lines('6c')).slice(-1))
+    eq(last.slice(1, 4), [-1, finder, undefined])
+    eq(
+      (last[4] as unknown[][]).map((e) => e.slice(1)),
+      [[2, 3]],
+    )
+
+    // One from before there was such a list begins with the next file. Until then there is nothing to say.
+    await db.query("update atelier_next.chapters set d=d-'versions'")
+    eq((await sync([half[0], longer, eight2], more)).p, [])
     // Without its file it is not guessed at, and nothing is written.
     await db.query("update atelier_next.files set body='x' where sha=$1", [was['8c-r-01-r-02'].download!.sha])
     await assert.rejects(
-      sync([half[0], half[1], eight2], more),
+      sync([half[0], longer, eight2], more),
       (e) => e instanceof Refused && /^8c-r-01-r-02：官方已有，.*没有它的文件$/.test(e.message),
     )
   })
