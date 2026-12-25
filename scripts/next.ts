@@ -21,8 +21,6 @@
 //   npm run next -- people                   says whose the names in our own credits are, and who the keepers are
 //   npm run next -- people sign <name> <public name of the account>   (also: unsign, keep, unkeep)
 //   npm run next -- people tables            makes the tables for that in the public database
-//   npm run next -- archive [<backup>]       makes the read-only archive out of the tables of the old site,
-//                                            which are in this database or in that backup
 //   npm run next -- judge                    plays the files that wait on the simulator of this computer, and
 //                                            lets in those that do what they say
 //
@@ -38,7 +36,6 @@ import type { Pool } from 'pg'
 import type { Mode } from '../next/desk.js'
 import { pool } from '../server/store.js'
 import { gather, officialFile, type Text } from '../server/next-official.js'
-import { archive, archiveOf } from './next-archive.js'
 import { Refused, build, type Extra } from './next-build.js'
 import { inWords } from './next-copy.js'
 import { MODES, NOT_YET, count, desk, failed, played, turn, useless, waiting } from './next-desk.js'
@@ -227,7 +224,6 @@ try {
       for (const line of await fill(db, resolve(folder))) say(line)
       // Pages are kept under this number, and the lost database may have used some more since the backup.
       await db.query('update atelier_next.state set rev=rev+1000')
-      for (const line of await archiveOf(db)) say(line)
       say('放好了。登录凭证不在备份里，所有人要重新登录。')
     }
     await db.end()
@@ -296,29 +292,12 @@ try {
         const owner = asOwner(extraAt, '改这几张表要用管理账号，这台电脑上没有')
         return people(owner, given, true).finally(() => owner.end())
       })
-  } else if (command === 'archive') {
-    if (folder && !existsSync(join(folder, 'next'))) throw new Refused('要写明是哪个备份文件夹')
-    const old = folder ? await local(55684) : undefined
-    try {
-      if (old) await fill(old.db.pool, resolve(folder))
-      await on(async (db) => {
-        const has = "select to_regclass('atelier_archive.files') is not null as ok"
-        if (flag('online') && flag('write') && !(await db.query(has)).rows[0].ok) {
-          await addTables(extraAt, '004-archive.sql')
-          say('库里加了一张放归档的表。')
-        }
-        return archive(db, flag('write'), { from: old?.db.pool })
-      })
-    } finally {
-      await old?.stop()
-    }
   } else
     throw new Refused(
       '可用的命令：sync <清单文件夹>，history <官方仓库副本>，account <项目编号> <地区>，backup，' +
         'restore <备份文件夹>，desk [off|paused|open]，waiting <空文件夹>，played <编号>…，count <编号> <房间> <帧数> <并之前> <照哪一份>，failed <编号> "<原因>"，' +
         'judge，' +
-        HOW +
-        '，archive [<备份文件夹>]',
+        HOW,
     )
 } catch (e) {
   if (e instanceof Refused) {

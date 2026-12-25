@@ -235,19 +235,7 @@ export function accountRoutes(app: Hono, db: DB, { on, person, writer, form, don
       `select e.d,(select d->>'name' from atelier.accounts where id=e.d->>'owner') as by,
          (select d->>'name' from atelier.accounts where id=e.d->>'target') as account
        from atelier.events e where e.d->>'action'=any($1) order by (e.d->>'seq')::bigint desc limit 20`,
-      [
-        [
-          ...ACTIONS,
-          'grant',
-          'refuse',
-          'close',
-          'moderator',
-          'trust',
-          'untrust',
-          'merge_login',
-          'bootstrap_admin',
-        ],
-      ],
+      [[...ACTIONS, 'grant', 'refuse', 'close', 'merge_login', 'bootstrap_admin']],
     )
     const [size] = await rows<{ bytes: number }>(
       'select pg_database_size(current_database())::float8 as bytes',

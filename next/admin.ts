@@ -6,16 +6,13 @@ import { Refused, ask, whoami } from './ask.js'
 import type { Account, Admin, Answer, Ask, Change } from './desk.js'
 import { date, did, empty, esc, moment, named, type Html } from './parts.js'
 
-/** What was done to an account, as the list of changes says it. The old site had some more. */
+/** What was done to an account, as the list of changes says it. */
 const DID: Record<string, string> = {
   suspend: '停用',
   resume: '恢复',
   admit: '放宽到每天 30 条',
   admin: '设为管理员',
   contributor: '取消管理员',
-  moderator: '设为旧版的管理员',
-  trust: '旧版免审',
-  untrust: '取消旧版免审',
   merge_login: '并掉了另一个号',
   grant: '同意当管理员',
   refuse: '没同意当管理员',

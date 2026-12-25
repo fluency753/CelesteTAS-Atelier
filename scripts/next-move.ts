@@ -5,23 +5,18 @@
 import type { Pool, PoolClient } from 'pg'
 import { DB } from '../server/store.js'
 import { local, migrate } from './local.js'
-import { archiveOf } from './next-archive.js'
 import { Refused } from './next-build.js'
 import { follow, plainly, sums, type Of } from './next-copy.js'
-import { ACCOUNT, NAMES, NEW, byUrl, countOn, fill, grantSql, policySql, roleSql } from './next-online.js'
+import { ACCOUNT, NEW, OLD, byUrl, countOn, fill, grantSql, policySql, roleSql } from './next-online.js'
 
 /** Each table before the ones that point to it. */
 const MOVED = new Map<string, string>([
-  ...(['accounts', 'agents', 'tokens'] as const).map((t) => ['atelier.' + t, NAMES[t]!] as const),
+  ...(['accounts', 'agents', 'tokens'] as const).map((t) => ['atelier.' + t, OLD[t]] as const),
   ...Object.entries(NEW).flatMap(([part, all]) =>
     Object.entries(all).map(([t, name]) => [`atelier_${part}.${t}`, name] as const),
   ),
 ])
-const ALL: Of[] = [...MOVED.keys()].map((table) => ({
-  table,
-  // Made again out of the same backup, the archive is the same but for the time it was made.
-  ...(table === 'atelier_archive.files' && { by: "(to_jsonb(t)-'made')::text" }),
-}))
+const ALL: Of[] = [...MOVED.keys()].map((table) => ({ table }))
 /** Rows the migrations put there. */
 const MADE = /\.(state|projects)$/
 
@@ -66,7 +61,6 @@ export async function move(
   const own = byUrl(asAccount(url, password), 1, trust).db
   try {
     await fill(env.db.pool, dir)
-    await archiveOf(env.db.pool)
     const want = await read(env.db.pool, (sql) => sums(sql, ALL))
     if (!want.get('atelier.tokens')!.rows)
       throw new Refused('这份备份里没有登录凭证。要用 backup --tokens 做的那一份')

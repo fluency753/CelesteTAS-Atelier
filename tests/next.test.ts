@@ -22,7 +22,7 @@ import { Refused, build, type Extra } from '../scripts/next-build.js'
 import { counter } from '../scripts/next-copy.js'
 import { fill, keep } from '../scripts/next-online.js'
 import { describe, fileOf, keepLeads, load, missing, plan, total, write } from '../scripts/next-sync.js'
-import { seed, users } from '../scripts/fixtures.js'
+import { people, users } from '../scripts/fixtures.js'
 import { local, migrate } from '../scripts/local.js'
 import { hash } from '../server/core.js'
 import { makeApp } from '../server/http.js'
@@ -42,7 +42,7 @@ test('the new site: sync, pages and the official repository', async (t) => {
   const env = await local(55691)
   t.after(() => env.stop())
   const db = env.db.pool
-  await env.db.tx(true, seed)
+  await people(env.db)
   const origin = 'http://localhost:5175'
   const app = makeApp(env.db, origin, users, repo.fetch)
   const call = (path: string, init?: RequestInit) => app.request('/api/next/' + path, init)

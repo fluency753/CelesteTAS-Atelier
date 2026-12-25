@@ -9,6 +9,7 @@ import { hash, uid } from '../server/core.js'
 import { makeApp } from '../server/http.js'
 import { fill } from './next-site.js'
 import { match, redirects, rewrites } from './serve.js'
+import { put, rowOf } from './rows.js'
 
 const eq: (a: unknown, b: unknown, why?: string) => void = assert.deepEqual
 const ORIGIN = 'http://localhost:5179'
@@ -51,13 +52,12 @@ async function person(account: object = {}, session: object = {}): Promise<Who &
   const id = 'p_' + ++made
   const secret = uid('s')
   const expires = new Date(Date.now() + 86400e3).toISOString()
-  await env.db.tx(true, (d) => {
-    d.put('accounts', { id, name: 'Person-' + made, role: 'contributor', admitted: false, ...account })
-    d.put('tokens', { id: hash(secret), owner: id, method: 'password', expires, ...session })
-  })
+  const name = 'Person-' + made
+  await put(env.db, 'accounts', { id, name, role: 'contributor', admitted: false, ...account })
+  await put(env.db, 'tokens', { id: hash(secret), owner: id, method: 'password', expires, ...session })
   return { id, cookie: 'atelier=' + secret }
 }
-const account = (id: string) => env.db.tx(false, (d) => d.get('accounts', id))
+const account = async (id: string) => (await rowOf(env.db, 'accounts', id))!
 const calm = () => db.query('delete from atelier.quotas')
 const lead = (how: string) => ({ kind: 'lead', chapter: '2B', rooms: ['r-03'], how, by: 'Model X' })
 

@@ -10,7 +10,6 @@ import { closed, guide, openapi } from './next-docs.js'
 import { nextRoutes } from './next.js'
 import { markSignedIn, requestBody, source, whoIs } from './session.js'
 import type { Fetch } from './next-official.js'
-import type { oldRoutes } from './old.js'
 
 /** Somebody who signs in from a page goes back there. The page travels with the state: what stands behind
  *  its #, never a whole address, so it can not lead anywhere else. */
@@ -31,9 +30,8 @@ function giveSession(ctx: Context, secret: string) {
   })
   markSignedIn(ctx)
 }
-/** `github` stands in for the network in tests. `old` brings the closed interface of the old site back, on
- *  the computer of a developer. */
-export function makeApp(db: DB, origin: string, devUsers?: string[], github?: Fetch, old?: typeof oldRoutes) {
+/** `github` stands in for the network in tests. */
+export function makeApp(db: DB, origin: string, devUsers?: string[], github?: Fetch) {
   const demo = !!devUsers
   check(
     !demo ||
@@ -42,7 +40,6 @@ export function makeApp(db: DB, origin: string, devUsers?: string[], github?: Fe
         /^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin)),
   )
   check(demo || (new URL(origin).protocol === 'https:' && new URL(origin).origin === origin))
-  check(!old || demo)
   const app = new Hono()
   app.use('*', async (ctx, next) => {
     ctx.header('X-Request-ID', uid('req'))
@@ -107,7 +104,6 @@ export function makeApp(db: DB, origin: string, devUsers?: string[], github?: Fe
       err.status as 400,
     )
   })
-  old?.(app, db, origin, devUsers!)
   app.get('/join.txt', (c) => c.text(guide(origin, 'en')))
   app.get('/join.zh.txt', (c) => c.text(guide(origin, 'zh')))
   app.get('/openapi.json', (c) => c.json(openapi(origin)))

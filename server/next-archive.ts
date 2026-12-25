@@ -1,5 +1,5 @@
-// What the old site held, read only: files that "npm run next -- archive" made out of its tables. The site
-// only hands them out. As long as they are not there, or the table for them is not, it says so.
+// What the old site held, read only: files that were made out of its tables before its code went (the tag
+// old-site still has what made them). The site only hands them out. As long as they are not there, or the table for them is not, it says so.
 import { gunzipSync } from 'node:zlib'
 import type { Hono } from 'hono'
 import type { Archive } from '../next/api.js'

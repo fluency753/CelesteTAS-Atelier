@@ -8,7 +8,7 @@ import { gzipSync } from 'node:zlib'
 import type { Index, Page, RoomWays, TextPage, Updates } from '../next/api.js'
 import { split, times } from '../next/core.js'
 import type { Form, SentPage } from '../next/desk.js'
-import { seed, users } from '../scripts/fixtures.js'
+import { people as accounts, users } from '../scripts/fixtures.js'
 import { local } from '../scripts/local.js'
 import { Refused, build, type Extra } from '../scripts/next-build.js'
 import { NOT_YET, count, desk, failed, played, spot, turn, useless, waiting } from '../scripts/next-desk.js'
@@ -83,7 +83,7 @@ test('what visitors sent in: the commands, their account and the backup', async 
   // Here the tables come first and the account later. At the end it is the other way round.
   for (const file of ['001.sql', '002-next.sql', '003-desk.sql', '005-people.sql'])
     await host.query(migration(file))
-  await new DB(host).tx(true, seed)
+  await accounts(new DB(host))
   await host.query(accountSql('secret'))
   const seen = (await host.query(accountSql('secret'))) as unknown as { rows: unknown[] }[]
   eq(seen.at(-1)!.rows, [{ old_tables: '16', can_write_old: '0', new_tables: '9' }], 'run twice')
@@ -806,10 +806,11 @@ test('what visitors sent in: the commands, their account and the backup', async 
     eq([await rows(), await rev(), await syncs()], [was, before + 1, n])
     eq(await others(), wereOthers)
 
-    // One made before there were these three leaves them alone. One that has only some was cut off.
-    rmSync(join(dir, 'desk', 'asks.jsonl.gz'))
-    await assert.rejects(putBack(host, dir, 'desk'))
-    for (const t of ['names', 'keepers']) rmSync(join(dir, 'desk', t + '.jsonl.gz'))
+    // One that lost a file is not taken. One made before there were these three did not say what it has, and
+    // leaves them alone.
+    for (const t of ['asks', 'names', 'keepers']) rmSync(join(dir, 'desk', t + '.jsonl.gz'))
+    await assert.rejects(putBack(host, dir, 'desk'), /不完整，或者后来改过：desk\/asks/)
+    writeFileSync(join(dir, 'manifest.json'), JSON.stringify({ format: 'atelier.backup/1', files: [] }))
     await host.query('delete from atelier_desk.names')
     eq(await putBack(host, dir, 'desk'), back)
     eq((await others()).map((all) => all.length), [0, 1, 1]) // prettier-ignore

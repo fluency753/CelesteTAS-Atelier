@@ -1,16 +1,17 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { gunzipSync, gzipSync } from 'node:zlib'
-import { seed } from '../scripts/fixtures.js'
+import { people } from '../scripts/fixtures.js'
 import { local } from '../scripts/local.js'
-import { account, accountSql, fill, keep, putBack, verifier } from '../scripts/next-online.js'
+import { OLD, account, accountSql, fill, keep, putBack, verifier } from '../scripts/next-online.js'
 import { Refused } from '../scripts/next-build.js'
 import { hash } from '../server/core.js'
-import { DB, pool, tables } from '../server/store.js'
+import { DB, pool } from '../server/store.js'
+import { leftovers } from './rows.js'
 
 const eq: (a: unknown, b: unknown, why?: string) => void = assert.deepEqual
 const migration = (file: string) => readFileSync(new URL('../migrations/' + file, import.meta.url), 'utf8')
@@ -54,17 +55,19 @@ test('the account reads the old tables, writes only the new ones, and a backup c
   await root.end()
   const host = at('host', 'host')
   await host.query(migration('001.sql'))
-  await new DB(host).tx(true, seed)
+  await people(new DB(host))
+  await leftovers(new DB(host))
   const sql = accountSql('secret')
   await host.query(sql)
   const seen = (await host.query(sql)) as unknown as { rows: unknown[] }[]
   eq(seen.at(-1)!.rows, [{ old_tables: '16', can_write_old: '0', new_tables: '9' }], 'run twice')
 
   const mine = at('atelier_sync', 'secret')
+  const tables = Object.keys(OLD)
   const n = async (db: typeof mine, table: string) =>
     (await db.query(`select count(*)::int as n from ${table}`)).rows[0].n
   for (const table of tables) eq(await n(mine, 'atelier.' + table), await n(host, 'atelier.' + table), table)
-  assert((await n(mine, 'atelier.candidates')) > 0)
+  assert((await n(mine, 'atelier.candidates')) === 1)
   const refused = (q: string) => assert.rejects(mine.query(q), /permission denied|must be owner/, q)
   for (const table of [...tables, 'state', 'requests', 'quotas', 'errors']) {
     await refused(`delete from atelier.${table}`)
@@ -205,6 +208,46 @@ test('the account reads the old tables, writes only the new ones, and a backup c
     if (table !== 'tokens') eq(await n(again, 'atelier.' + table), await n(host, 'atelier.' + table), table)
   await assert.rejects(fill(again, dir), (e) => e instanceof Refused && /已经有东西/.test(e.message))
   await assert.rejects(fill(host, dir), Refused)
+  // What was made while the old code was still there: of an old table only what is in `d`, and a list of those.
+  const first = join(mkdtempSync(join(tmpdir(), 'atelier-')), 'first')
+  cpSync(dir, first, { recursive: true })
+  const older = async (more: string) => {
+    const files = tables.flatMap((table) => {
+      const path = table + '.jsonl.gz'
+      if (!existsSync(join(dir, path))) return []
+      const rows = gunzipSync(readFileSync(join(dir, path))).toString().split('\n') // prettier-ignore
+      const kept = ['accounts', 'projects', more].includes(table) ? rows : []
+      const body = gzipSync(kept.map((row) => JSON.stringify(JSON.parse(row).d)).join('\n'))
+      writeFileSync(join(first, path), body)
+      return [{ path, bytes: body.length, sha256: hash(body) }]
+    })
+    const manifest = { format: 'atelier.backup/1', time: '', files }
+    writeFileSync(join(first, 'manifest.json'), JSON.stringify(manifest))
+    const name = 'first_' + (more || 'none')
+    await env.pg.createDatabase(name)
+    await env.db.pool.query(`grant create on database ${name} to host`)
+    return at('host', 'host', name)
+  }
+  const old = await older('')
+  await assert.rejects(old.query('select from atelier.accounts'), /does not exist/)
+  const lines = gunzipSync(readFileSync(join(first, 'projects.jsonl.gz'))).toString()
+  const without = gzipSync(lines.replace(/"current_id":"[^"]+"/, '"current_id":null'))
+  const list = JSON.parse(readFileSync(join(first, 'manifest.json'), 'utf8'))
+  Object.assign(
+    list.files.find((f: { path: string }) => f.path === 'projects.jsonl.gz'),
+    { bytes: without.length, sha256: hash(without) },
+  )
+  writeFileSync(join(first, 'projects.jsonl.gz'), without)
+  await assert.rejects(fill(old, first), (e) => e instanceof Refused && /后来改过：projects/.test(e.message))
+  writeFileSync(join(first, 'manifest.json'), JSON.stringify(list))
+  await fill(old, first)
+  const accounts = async (db: typeof mine) =>
+    (await db.query('select row_to_json(t)::text as row from atelier.accounts t order by id')).rows
+  eq([await accounts(old), await all(old)], [await accounts(again), before])
+  // From before the move: it takes the code of that time.
+  const oldest = await older('blobs')
+  await assert.rejects(fill(oldest, first), (e) => e instanceof Refused && /标签 old-site/.test(e.message))
+  for (const db of [old, oldest]) await db.end()
   // The account gets in with the same SQL as the first time, and goes on where the backup ended.
   await again.query(accountSql('secret'))
   const next = at('atelier_sync', 'secret', 'again')

@@ -13,7 +13,7 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { Refused } from './next-build.js'
 import { asAccount, move } from './next-move.js'
-import { TOKENS, byUrl } from './next-online.js'
+import { byUrl } from './next-online.js'
 
 const args = process.argv.slice(2)
 const option = (name: string) =>
@@ -150,7 +150,7 @@ function backup() {
   const own = option('from')
   if (own) return resolve(own)
   const all = existsSync(BACKUPS) ? readdirSync(BACKUPS).filter((f) => /^\d{8}-\d{6}$/.test(f)) : []
-  const found = all.sort().findLast((f) => existsSync(join(BACKUPS, f, TOKENS)))
+  const found = all.sort().findLast((f) => existsSync(join(BACKUPS, f, 'tokens.jsonl.gz')))
   if (!found) throw new Refused('找不到搬家用的那份备份。')
   return join(BACKUPS, found)
 }

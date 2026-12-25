@@ -1,6 +1,6 @@
 -- What the old site held, as files made for reading: an index, the changes of every chapter with what was
--- said about them, and their .tas files in one .zip per chapter. "npm run next -- archive" works them out
--- from the old tables, which are neither changed here nor there.
+-- said about them, and their .tas files in one .zip per chapter. They were worked out from the old tables by
+-- code that is under the tag old-site.
 -- Nothing that exists is changed, and running this again changes nothing. NEXT.md says how to undo it.
 begin;
 create schema if not exists atelier_archive;

@@ -8,8 +8,8 @@ import { join } from 'node:path'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import pg from 'pg'
 import { CA } from '../server/ca.js'
-import { DB, pool, reach, tables, type Table } from '../server/store.js'
-import { backup, restore } from './bundle.js'
+import { hash, now } from '../server/core.js'
+import { DB, pool, reach } from '../server/store.js'
 import { Refused } from './next-build.js'
 import { counter, follow, inWords, plainly, sums, type Of, type Sum } from './next-copy.js'
 import { local, migrate } from './local.js'
@@ -185,20 +185,23 @@ export function byUrl(url = '', max = 4, trust = [beside('supabase-ca.crt'), CA]
   return { db, where: `${username}@${host}` }
 }
 
-export const NAMES: Partial<Record<Table, string>> = {
-  candidates: '改法',
-  opportunities: '机会',
-  baselines: '底稿',
-  projects: '章节',
-  reviews: '评价',
-  activities: '动态',
-  imports: '导入记录',
-  events: '操作记录',
+/** The tables of the old site, each before the ones that point to it. Accounts, programs, who is signed in and
+ *  what was done to an account are still there. The others are empty where the site runs today. */
+export const OLD = {
   accounts: '账号',
   agents: '代理',
-  blobs: '底稿原文',
   tokens: '登录凭证',
+  projects: '章节',
+  blobs: '底稿原文',
+  baselines: '底稿',
+  opportunities: '机会',
+  candidates: '改法',
+  reviews: '评价',
+  activities: '动态',
+  events: '操作记录',
+  imports: '导入记录',
 }
+const OLD_TABLES = Object.keys(OLD) as (keyof typeof OLD)[]
 /** The tables of the new site, each before the ones that point to it, those with what visitors sent in, and
  *  the archive of the old site. Each part has a folder in the backup, and its schema is called after it. */
 export const NEW = {
@@ -245,9 +248,64 @@ async function copy(sql: pg.PoolClient, table: string, file: string) {
   writeFileSync(file, gzipSync(lines.join('\n')), { mode: 0o600 })
 }
 const linesIn = (file: string) => gunzipSync(readFileSync(file)).toString().split('\n').filter(Boolean)
-const saved = (dir: string, part: Part, table: string) => linesIn(fileOf(dir, part, table))
-/** Who is signed in. Only in a backup that was made to move the site. */
-export const TOKENS = 'tokens.jsonl.gz'
+
+/** A backup is whole when it has this, and every file is what it says here. */
+const MANIFEST = 'manifest.json'
+const FORMATS = ['atelier.backup/1', 'atelier.backup/2'] as const
+type Manifest = { format: (typeof FORMATS)[number]; files: { path: string; bytes: number; sha256: string }[] }
+/** The last thing that is written. */
+function seal(dir: string) {
+  const all = (readdirSync(dir, { recursive: true }) as string[]).filter((f) => f.endsWith('.gz')).sort()
+  const files = all.map((f) => {
+    const body = readFileSync(join(dir, f))
+    return { path: f.replaceAll('\\', '/'), bytes: body.length, sha256: hash(body) }
+  })
+  const manifest = { format: FORMATS[1], time: now(), files }
+  writeFileSync(join(dir, MANIFEST), JSON.stringify(manifest, null, 2), { mode: 0o600 })
+}
+/** Reads what is in it. The first format is from when the old code was still there: it lists only the files of
+ *  the old tables, and those have only what is in `d`. */
+function checked(dir: string) {
+  const { format, files } = JSON.parse(readFileSync(join(dir, MANIFEST), 'utf8')) as Manifest
+  if (!FORMATS.includes(format)) throw new Refused(`不认识这种备份：${format}`)
+  for (const { path, bytes, sha256 } of files) {
+    const fine = /^[\w-]+(\/[\w-]+)?(\.\w+)+$/.test(path) && existsSync(join(dir, path))
+    const body = fine ? readFileSync(join(dir, path)) : undefined
+    if (body?.length !== bytes || hash(body) !== sha256)
+      throw new Refused(`这份备份不完整，或者后来改过：${path}`)
+  }
+  return { first: format === FORMATS[0] }
+}
+
+/** Puts the old tables into a database that has nothing yet but what the migrations put there. */
+async function putOld(sql: pg.PoolClient, dir: string, first: boolean) {
+  for (const t of OLD_TABLES) {
+    const file = join(dir, t + '.jsonl.gz')
+    // Who is signed in is only in a backup that was made to move the site.
+    if (t === 'tokens' && !existsSync(file)) continue
+    let rows = linesIn(file)
+    if (first && rows.length && (t === 'blobs' || t === 'candidates'))
+      throw new Refused(
+        '这份备份是搬家以前的，里面有旧版的内容。要用标签 old-site 那时候的代码恢复，见 NEXT.md',
+      )
+    if (first && t !== 'tokens') rows = rows.map((d) => `{"id":${JSON.stringify(JSON.parse(d).id)},"d":${d}}`)
+    // What the database works out by itself is left out.
+    const { columns } = (
+      await sql.query<{ columns: string }>(
+        `select string_agg(attname,',' order by attnum) as columns from pg_attribute
+         where attrelid=$1::regclass and attnum>0 and not attisdropped and attgenerated=''`,
+        ['atelier.' + t],
+      )
+    ).rows[0]
+    for (let i = 0; i < rows.length; i += 500)
+      await sql.query(
+        `insert into atelier.${t}(${columns})
+         select ${columns} from json_populate_recordset(null::atelier.${t},$1::json)
+         on conflict(id) do update set d=excluded.d`,
+        [`[${rows.slice(i, i + 500).join(',')}]`],
+      )
+  }
+}
 
 /** The records of the syncs are numbered by a counter, and a new database starts again at 1. The public one
  *  gave out these numbers itself, so its counter is ahead, and the account may not move it. */
@@ -256,13 +314,13 @@ export const countOn = (sql: pg.PoolClient) =>
     from pg_get_serial_sequence('atelier_next.syncs','id') c where has_sequence_privilege(c,'update')`)
 /** Makes the tables of one part what they were in that backup. The other part is not touched. */
 export async function putBack(db: pg.Pool, dir: string, part: Part = 'next', isNew = false) {
-  // A backup from before these three were made has none of them, and they stay as they are.
-  // If one of the others is missing, the backup was cut off.
+  const { first } = checked(dir)
+  // A table that came later than the backup is not in there, and stays as it is. The first format does not say
+  // what it has: those are the only three that can be missing.
   const later = ['names', 'keepers', 'asks']
-  const has = later.some((table) => existsSync(fileOf(dir, 'desk', table)))
   const all = Object.keys(NEW[part])
-    .filter((table) => has || !later.includes(table))
-    .map((table) => ({ table, rows: saved(dir, part, table) }))
+    .filter((table) => existsSync(fileOf(dir, part, table)) || (first && !later.includes(table)))
+    .map((table) => ({ table, rows: linesIn(fileOf(dir, part, table)) }))
   const sql = await db.connect()
   try {
     await sql.query('begin')
@@ -299,14 +357,10 @@ export async function fill(db: pg.Pool, dir: string) {
   for (const { t } of there)
     if ((await db.query(`select from ${t} limit 1`)).rowCount)
       throw new Refused('这个库里已经有东西，没有动它。要换成一个全新的空库')
+  const { first } = checked(dir)
   const all = new DB(db)
   await migrate(all)
-  await all.tx(true, (d) => restore(d, dir))
-  if (existsSync(join(dir, TOKENS)))
-    await db.query(
-      'insert into atelier.tokens(id,d) select id,d from json_populate_recordset(null::atelier.tokens,$1::json)',
-      [`[${linesIn(join(dir, TOKENS)).join(',')}]`],
-    )
+  await all.work((sql) => putOld(sql, dir, first))
   const said: string[] = []
   // Older backups do not have all of them.
   for (const part of PARTS)
@@ -316,10 +370,7 @@ export async function fill(db: pg.Pool, dir: string) {
 
 /** The rows a backup has. */
 const kept = (parts: Tables, tokens: boolean): Of[] => [
-  // A file is packed again when it is put back. Its number is the hash of what is in it.
-  ...tables
-    .filter((t) => tokens || t !== 'tokens')
-    .map((t) => ({ table: 'atelier.' + t, ...(t === 'blobs' && { by: 't.d::text' }) })),
+  ...OLD_TABLES.filter((t) => tokens || t !== 'tokens').map((t) => ({ table: 'atelier.' + t })),
   ...parts.flatMap(([part, tables]) => tables.map((t) => ({ table: `atelier_${part}.${t}` }))),
 ]
 /** Fills the first of these databases that will take it with the newest backup that is whole. */
@@ -376,14 +427,16 @@ export async function keep(
       there.release()
       here.release()
     }
-    await new DB(was.db).tx(false, async (d, sql) => {
-      backup(d, dir)
-      if (tokens) await copy(sql, 'atelier.tokens', join(dir, TOKENS))
+    await new DB(was.db).work(async (sql) => {
+      mkdirSync(dir, { mode: 0o700 })
+      for (const t of OLD_TABLES)
+        if (tokens || t !== 'tokens') await copy(sql, 'atelier.' + t, join(dir, t + '.jsonl.gz'))
       for (const [part, tables] of parts) {
         mkdirSync(join(dir, part))
         for (const t of tables) await copy(sql, `atelier_${part}.${t}`, fileOf(dir, part, t))
       }
     })
+    seal(dir)
     say(`备份好了：${dir}`)
     say(
       `从线上取了 ${inWords(took.bytes())}${was.name ? `，别的和 ${was.name} 一样` : '，这里还没有能用的备份，整个取的'}`,
@@ -409,8 +462,8 @@ export async function keep(
       if (!same) wrong.push(table)
       say(`  ${same ? '✓' : '✗'} ${name}：线上 ${a.rows}，备份 ${n}，恢复后 ${b.rows}`)
     }
-    for (const t of tables)
-      if (tokens || t !== 'tokens') compare('atelier.' + t, join(dir, t + '.jsonl.gz'), NAMES[t] ?? t)
+    for (const t of OLD_TABLES)
+      if (tokens || t !== 'tokens') compare('atelier.' + t, join(dir, t + '.jsonl.gz'), OLD[t])
     say('新表：')
     for (const [part, tables] of parts)
       for (const t of tables) compare(`atelier_${part}.${t}`, fileOf(dir, part, t), NEW[part][t])

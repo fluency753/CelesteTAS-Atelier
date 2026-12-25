@@ -4,21 +4,20 @@ import { X509Certificate } from 'node:crypto'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { Pool } from 'pg'
 import type { Archive } from '../next/api.js'
 import { split } from '../next/core.js'
-import { seed, users } from '../scripts/fixtures.js'
+import { people, users } from '../scripts/fixtures.js'
 import { local } from '../scripts/local.js'
 import { Refused, build } from '../scripts/next-build.js'
 import { asAccount, move } from '../scripts/next-move.js'
-import { archive } from '../scripts/next-archive.js'
 import { addTables, byUrl, keep } from '../scripts/next-online.js'
 import { load, missing, plan, write } from '../scripts/next-sync.js'
 import { CA } from '../server/ca.js'
 import { hash } from '../server/core.js'
 import { makeApp } from '../server/http.js'
-import { DB, pool, reach } from '../server/store.js'
+import { DB, reach } from '../server/store.js'
 import { EXTRA, change, folder, world } from './next-world.js'
+import { archived } from './old-archive.js'
 import { authority } from './tls.js'
 
 const eq: (a: unknown, b: unknown, why?: string) => void = assert.deepEqual
@@ -47,7 +46,8 @@ test('the site moves to an empty database at another host', async (t) => {
   /* ---------- the site as it is, and its last backup ---------- */
   const was = await local(PORT)
   t.after(() => was.stop())
-  await was.db.tx(true, seed)
+  await people(was.db)
+  const { names } = await archived(was.db.pool)
   const repo = world()
   const dir = empty()
   const text = repo.at(repo.head, '2B.tas')!
@@ -131,8 +131,7 @@ test('the site moves to an empty database at another host', async (t) => {
       }
       eq(await ask(b), await ask(a), path)
     }
-    // The archive was not in that backup. It is made of the old tables, which were.
-    assert.ok(said.some((s) => /^ {2}✓ 旧版归档：备份 [1-9]/.test(s)))
+    assert.ok(said.includes(`  ✓ 旧版归档：备份 ${names.length}，新库 ${names.length}`))
     const list = (await (await b.request('/api/next/archive/index.json')).json()) as Archive
     assert.ok(list.changes > 0 && list.chapters.length > 0)
     eq((await b.request(new URL(list.chapters[0].tas.url).pathname)).status, 200)
@@ -153,7 +152,7 @@ test('the site moves to an empty database at another host', async (t) => {
     await now.end()
   })
   await t.test(
-    'an archive that the move did not have yet comes later, out of the same old tables',
+    'tables that the move did not have yet come later, and the account of this computer sees them',
     async () => {
       const [now, mine] = [to.url, asAccount(to.url, to.password)].map((at) => byUrl(at, 1, ca).db)
       await now.query('drop schema atelier_archive cascade')
@@ -162,14 +161,9 @@ test('the site moves to an empty database at another host', async (t) => {
       writeFileSync(join(at, 'db.json'), JSON.stringify({ url: to.url }))
       writeFileSync(join(at, 'ca.pem'), ca)
       await addTables(at, '004-archive.sql')
-      const said = await archive(mine, true, { from: was.db.pool })
-      eq(said.filter((s) => s.includes('✗')), []) // prettier-ignore
-      const rows = (db: Pool) =>
-        db
-          .query('select name,sha from atelier_archive.files order by name')
-          .then((r) => r.rows as { name: string }[])
-      await archive(was.db.pool, true)
-      eq([await rows(now), (await rows(now)).length > 2], [await rows(was.db.pool), true])
+      await archived(mine)
+      const { rows } = await now.query('select name from atelier_archive.files order by name')
+      eq(rows.map((r) => r.name).sort(), names)
       eq((await now.query('select mode from atelier_desk.state')).rows, [{ mode: 'paused' }], 'nothing else')
       await now.end()
       await mine.end()

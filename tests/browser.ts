@@ -6,11 +6,12 @@ import { readFileSync } from 'node:fs'
 import { chromium, firefox, webkit, type Locator, type Page } from 'playwright'
 import { local } from '../scripts/local.js'
 import { people } from '../scripts/next-people.js'
-import { unzip } from '../scripts/zip.js'
 import type { Archive, ArchivePart } from '../next/api.js'
 import { hash, uid } from '../server/core.js'
 import { makeApp } from '../server/http.js'
 import { fill } from './next-site.js'
+import { ZIP } from './old-archive.js'
+import { put, rowOf } from './rows.js'
 import { serve } from './serve.js'
 
 const eq: (a: unknown, b: unknown, why?: string) => void = assert.deepEqual
@@ -58,10 +59,8 @@ async function fits(p: Page, what: string) {
 async function person(id: string, account: object = {}, session: object = {}) {
   const secret = uid('s')
   const expires = new Date(Date.now() + 86400e3).toISOString()
-  await env.db.tx(true, (d) => {
-    d.put('accounts', { id, name: id, role: 'contributor', admitted: true, ...account })
-    d.put('tokens', { id: hash(secret), owner: id, method: 'password', expires, ...session })
-  })
+  await put(env.db, 'accounts', { id, name: id, role: 'contributor', admitted: true, ...account })
+  await put(env.db, 'tokens', { id: hash(secret), owner: id, method: 'password', expires, ...session })
   return secret
 }
 
@@ -147,9 +146,7 @@ try {
       p.getByLabel('下载 4A 的全部 .tas').click(),
     ])
     eq(download.suggestedFilename(), 'atelier-archive-4a.zip')
-    const files = unzip(readFileSync(await download.path()))
-    eq(files.length, chapter.changes + 1)
-    eq(hash(files.find((f) => f.name === change.file)!.data), change.sha256)
+    eq(readFileSync(await download.path()), ZIP)
     await p.locator('.olds a[href="#archive-4a"]').click()
     await p.locator('.oldp').first().waitFor()
     eq(await p.locator('.oldp').count(), chapter.places)
@@ -566,7 +563,7 @@ try {
         .filter({ hasText: `${id}：${what}` })
         .waitFor()
     }
-    const now = () => env.db.tx(false, (d) => d.get('accounts', id))
+    const now = async () => (await rowOf(env.db, 'accounts', id))!
     await press('停用', true)
     eq((await now()).suspended, true)
     await press('恢复')
@@ -580,7 +577,7 @@ try {
   }
   console.log('Administrators and accounts: OK')
 
-  await env.db.tx(true, (d) => d.put('accounts', { id: 'p_ada', name: '阿达', role: 'contributor' }))
+  await put(env.db, 'accounts', { id: 'p_ada', name: '阿达', role: 'contributor' })
   await people(env.db.pool, ['sign', 'Player A', '阿达'], true)
   for (const width of [1280, 390]) {
     // From a name in a list to what they did, and from there to one of the things.

@@ -221,7 +221,7 @@ export async function count(db: Pool, c: Count, write: boolean, github: Fetch) {
 /** One that saves nothing in our file goes back to its sender. */
 export const useless = (db: Pool, id: string, write: boolean) =>
   run(db, write, async (sql) => {
-    const { row, held } = await toCount(sql, id, write)
+    const { held } = await toCount(sql, id, write)
     if (!held) throw new Refused(`${id} 已经公开了，要撤下来用 failed`)
     const reason = '收录版里这一间已经一样快，或者更快，并进来不省帧'
     if (write)

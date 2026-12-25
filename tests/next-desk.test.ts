@@ -22,14 +22,15 @@ import { build, type Extra } from '../scripts/next-build.js'
 import { people } from '../scripts/next-people.js'
 import type { Chapter } from '../server/next-data.js'
 import { load, missing, plan, write } from '../scripts/next-sync.js'
-import { seed, users } from '../scripts/fixtures.js'
+import { people as accounts, users } from '../scripts/fixtures.js'
 import { local } from '../scripts/local.js'
+import { note as noted } from '../server/accounts.js'
 import { hash, uid } from '../server/core.js'
-import { write as rule } from '../server/domain.js'
 import { makeApp } from '../server/http.js'
 import { CHAPTERS, type Now } from '../server/next-official.js'
 import { DB, pool } from '../server/store.js'
 import { EXTRA, ROOMS, at, change, folder, tas, world, type Mine } from './next-world.js'
+import { put, rowsOf } from './rows.js'
 
 const eq: (a: unknown, b: unknown, why?: string) => void = assert.deepEqual
 const ORIGIN = 'http://localhost:5176'
@@ -91,7 +92,7 @@ after(async () => {
   await env.stop()
 })
 const db = env.db.pool
-await env.db.tx(true, seed)
+await accounts(env.db)
 {
   const two = official('2B')
   const inA: [string, string[]] = [line('2B'), [shorter(line('2B'))]]
@@ -137,8 +138,6 @@ async function signIn(id: string): Promise<Who> {
 }
 const Kai = await signIn('Kai')
 const Mira = await signIn('Mira')
-/** Moderator of the old site, which is nothing here. */
-const Reviewer = await signIn('Reviewer')
 const Admin = await signIn('Admin')
 const Admin2 = await signIn('Admin2')
 let made = 0
@@ -149,31 +148,20 @@ async function person(account: { name?: string; [key: string]: unknown } = {}, s
   const secret = uid('s')
   const name = account.name ?? 'Person-' + made
   const expires = new Date(Date.now() + 86400e3).toISOString()
-  await env.db.tx(true, (d) => {
-    d.put('accounts', { id, role: 'contributor', admitted: true, ...account, name })
-    d.put('tokens', { id: hash(secret), owner: id, method: 'password', expires, ...session })
-  })
+  await put(env.db, 'accounts', { id, role: 'contributor', admitted: true, ...account, name })
+  await put(env.db, 'tokens', { id: hash(secret), owner: id, method: 'password', expires, ...session })
   return { name, id, cookie: 'atelier=' + secret, secret }
 }
+/** With a role that the old site had. It is nothing here. */
+const Reviewer = await person({ name: 'Reviewer', role: 'moderator' })
 const EVERY = ['candidate:write', 'review:write', 'attempt:write', 'discussion:write']
 /** A program with a token of that account. The old site also gave out some that may do more. */
 async function helper(who: Who, scopes = ['candidate:write']) {
   const name = 'Helper-' + ++made
-  const agent = { name, type: 'ai', scopes }
-  const { id, secret } = await env.db.tx(
-    true,
-    (d) =>
-      rule(
-        d,
-        { user: d.get('accounts', who.id) },
-        'me/agents',
-        'POST',
-        agent,
-        new URLSearchParams(),
-        null,
-        '',
-      ).body as { id: string; secret: string },
-  )
+  const secret = uid('at')
+  const { id } = await put(env.db, 'agents', { name, type: 'ai', owner: who.id, scopes })
+  const expires = new Date(Date.now() + 86400e3).toISOString()
+  await put(env.db, 'tokens', { id: hash(secret), owner: who.id, agent: id, expires })
   return { name, id, token: secret }
 }
 
@@ -608,10 +596,7 @@ test('signed out, suspended, expired and revoked', async () => {
   assert.ok(!nobody.signed_in)
   only(nobody, ['signed_in', 'discord', 'try'])
   const is = new Map(nobody.try!.map((x) => [x.id, x.is]))
-  eq(
-    [nobody.discord, is.get('Kai'), is.get('Admin'), is.get('Reviewer')],
-    [false, 'user', 'reviewer', 'user'],
-  )
+  eq([nobody.discord, is.get('Kai'), is.get('Admin'), is.get('Sol')], [false, 'user', 'reviewer', 'user'])
 
   const [late, revoked] = [await person({}, { expires: past() }), await person({}, { revoked: past() })]
   const blocked = await person({ suspended: true })
@@ -693,12 +678,10 @@ test('a program with a token sends for its owner, and sees only what it sent', a
   const [late, revoked, dropped] = [await helper(kai), await helper(kai), await helper(kai)]
   const stopped = await person()
   const orphan = await helper(stopped)
-  await env.db.tx(true, (d) => {
-    d.put('tokens', { ...d.get('tokens', hash(late.token)), expires: past() })
-    d.put('tokens', { ...d.get('tokens', hash(revoked.token)), revoked: past() })
-    d.put('agents', { ...d.get('agents', dropped.id), revoked: past() })
-    d.put('accounts', { ...d.get('accounts', stopped.id), suspended: true })
-  })
+  await put(env.db, 'tokens', { id: hash(late.token), expires: past() })
+  await put(env.db, 'tokens', { id: hash(revoked.token), revoked: past() })
+  await put(env.db, 'agents', { id: dropped.id, revoked: past() })
+  await put(env.db, 'accounts', { id: stopped.id, suspended: true })
   await refuse(late, 'expired')
   await refuse(revoked, 'revoked')
   await refuse(dropped, 'its program was revoked')
@@ -2088,7 +2071,7 @@ test('a name of its own', async () => {
   await no(ask(who, 'me', {}), 400, 422)
   eq(changed(before, await rows(...EVERYTHING)), [])
   await ask(who, 'me', { name: 'Fine-1', role: 'admin', admitted: true, suspended: false })
-  const account = await env.db.tx(false, (d) => d.rows('accounts').find((x) => x.name === 'Fine-1'))
+  const account = (await rowsOf(env.db, 'accounts')).find((x) => x.name === 'Fine-1')
   if (account) eq([account.role, account.admitted, account.suspended], ['contributor', false, undefined])
   const said = await ok<Me>(ask(who, 'me', { name: '新名字-1' }))
   eq(said, { ...first, name: '新名字-1', named: true })
@@ -2142,11 +2125,9 @@ test('what an account sent belongs to the one it was merged into', async (t) => 
   const admin = await person({ role: 'admin' })
   const before = await person()
   const three = await give(before, lead())
-  await env.db.tx(true, (d) => {
-    const gone = { retired: true, suspended: true, role: 'contributor' }
-    d.put('accounts', { id: before.id, name: uid('retired'), ...gone })
-    d.event('merge_login', before.id, admin.id, '', { public: false })
-  })
+  const gone = { retired: true, suspended: true, role: 'contributor' }
+  await put(env.db, 'accounts', { id: before.id, name: uid('retired'), ...gone })
+  await env.db.work((sql) => noted(sql, 'merge_login', before.id, admin.id))
   const theirs = await sent(admin, three.id)
   eq([theirs.mine, theirs.can.decide], [true, false])
   await no(decide(admin, three, true), 403)

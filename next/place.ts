@@ -22,7 +22,6 @@ import {
   titled,
   partOf,
   rev,
-  room,
   roomList,
   saves,
   short,

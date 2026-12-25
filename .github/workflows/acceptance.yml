@@ -16,6 +16,3 @@ jobs:
       - run: npm run build
       - run: npm test
       - run: npm run e2e
-      - run: npm run atelier -- demo-dry-run examples
-      - run: npm run bench
-        if: github.event_name == 'workflow_dispatch'

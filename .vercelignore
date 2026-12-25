@@ -1,8 +1,6 @@
 .local/
 .env*
 tests/
-examples/
-BENCHMARK.json
 *.log
 backups/
 *.dump

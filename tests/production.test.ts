@@ -5,7 +5,7 @@ import { local, migrate } from '../scripts/local.js'
 import handler from '../api/index.js'
 import { hash } from '../server/core.js'
 import { makeApp } from '../server/http.js'
-import { oldRoutes } from '../server/old.js'
+import { eventsOf, rowOf, rowsOf } from './rows.js'
 
 test('AT28 production function: clean catalogue, trusted origin, rewrites, demo excluded', async (t) => {
   const env = await local(55676)
@@ -17,7 +17,6 @@ test('AT28 production function: clean catalogue, trusted origin, rewrites, demo 
   process.env.NODE_ENV = 'production'
   process.env.PUBLIC_ORIGIN = 'https://atelier.example'
   assert.throws(() => makeApp(env.db, 'http://localhost:5173', ['Lin']))
-  assert.throws(() => makeApp(env.db, 'https://atelier.example', undefined, undefined, oldRoutes))
   const request = (path: string, init?: RequestInit) =>
     handler.fetch(new Request('https://alias.example/api?__route=' + path, init))
   for (const path of ['join.txt', 'join.zh.txt'])
@@ -32,7 +31,8 @@ test('AT28 production function: clean catalogue, trusted origin, rewrites, demo 
   await t.test(
     'The old interface is closed, for reading and for writing, and says where things went',
     async () => {
-      const before = await env.db.tx(false, (d) => d.revision)
+      const rows = async () => (await env.db.pool.query('select revision from atelier.state')).rows
+      const before = await rows()
       const answers = [
         ...[
           'meta',
@@ -61,7 +61,7 @@ test('AT28 production function: clean catalogue, trusted origin, rewrites, demo 
         assert.equal(error.details.send, 'POST https://atelier.example/api/next/submissions')
         assert.equal(error.details.archive, 'https://atelier.example/api/next/archive/index.json')
       }
-      assert.equal(await env.db.tx(false, (d) => d.revision), before)
+      assert.deepEqual(await rows(), before)
       const { n } = (await env.db.pool.query('select count(*)::int as n from atelier.quotas')).rows[0]
       assert.equal(n, 0, 'nothing is counted or written for it')
     },
@@ -73,10 +73,8 @@ test('AT28 production function: clean catalogue, trusted origin, rewrites, demo 
   const whose = async (cookie: string, answer: Response) => {
     assert.equal(answer.status, 200)
     const said = (await answer.json()) as Session
-    const user = await env.db.tx(false, (d) => {
-      const token = d.find('tokens', hash(cookie.split('=')[1]))
-      return token && d.get('accounts', token.owner)
-    })
+    const token = await rowOf(env.db, 'tokens', hash(cookie.split('=')[1]))
+    const user = token && (await rowOf(env.db, 'accounts', token.owner))
     // The row of a session that is over goes with the next one that begins.
     if (!user) assert.equal(said.signed_in, false)
     for (const secret of ['provider', 'credentials']) assert.ok(!JSON.stringify(said).includes(secret))
@@ -177,7 +175,7 @@ test('AT28 production function: clean catalogue, trusted origin, rewrites, demo 
     assert.equal((await change(member, initial, 'contributor')).status, 200)
     assert.equal((await site.request('/api/next/admin.json', { headers: { cookie: owner } })).status, 404)
     assert.equal((await site.request('/api/next/admin.json', { headers: { cookie: member } })).status, 200)
-    const events = await db.tx(false, (d) => d.rows('events').sort((a, b) => a.seq - b.seq))
+    const events = await eventsOf(db)
     assert.deepEqual(
       events.map((e) => e.action),
       ['bootstrap_admin', 'admin', 'contributor'],
@@ -204,7 +202,7 @@ test('AT28 production function: clean catalogue, trusted origin, rewrites, demo 
     assert.equal(viaPassword.id, other.id)
     assert.equal(viaPassword.role, 'admin')
     assert.equal((await me(await login(winner ? '10001' : '10002'))).id, viaPassword.id)
-    assert.equal(await db.tx(false, (d) => d.data.accounts.size), 2)
+    assert.equal((await rowsOf(db, 'accounts')).length, 2)
     for (const keep of ['password', 'discord']) {
       const username = '归并-' + keep
       const discordCookie = await login(keep === 'password' ? '10003' : '10004')

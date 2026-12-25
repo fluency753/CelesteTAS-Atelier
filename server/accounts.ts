@@ -13,7 +13,7 @@ export type Credentials = { login: string; verifier: string; recovery: string }
 export type Account = Row & {
   /** The public name. */
   name: string
-  role: 'admin' | 'contributor' | 'moderator'
+  role: 'admin' | 'contributor'
   /** May send more in a day. */
   admitted?: boolean
   suspended?: boolean

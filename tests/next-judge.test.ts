@@ -11,7 +11,7 @@ import { gzipSync } from 'node:zlib'
 import type { Index, Page } from '../next/api.js'
 import { fingerprints, flat, rooms, split, times } from '../next/core.js'
 import { simulatedOf, type Event, type Mine, type SentPage } from '../next/desk.js'
-import { seed, users } from '../scripts/fixtures.js'
+import { people, users } from '../scripts/fixtures.js'
 import { local } from '../scripts/local.js'
 import { Refused } from '../scripts/next-build.js'
 import { failed, played, waiting } from '../scripts/next-desk.js'
@@ -285,7 +285,7 @@ test('files that wait', async (t) => {
   })
   for (const file of ['001.sql', '002-next.sql', '003-desk.sql'])
     await host.query(readFileSync(new URL('../migrations/' + file, import.meta.url), 'utf8'))
-  await new DB(host).tx(true, seed)
+  await people(new DB(host))
   await host.query(accountSql('secret'))
   const seeds = await repo.record()
   for (const id of CHAPTERS) {

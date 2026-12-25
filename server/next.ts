@@ -1,6 +1,5 @@
-// The public side of the site: everything here is the same for every visitor. It has its own tables and
-// reads only the rows it needs; the tables of the old site, and the store that loads all of them, are not
-// involved. What depends on who is asking is in next-desk.ts and next-account.ts.
+// The public side of the site: everything here is the same for every visitor. It reads only the
+// rows it needs, from tables of its own. What depends on who is asking is in next-desk.ts and next-account.ts.
 import type { Context, Hono } from 'hono'
 import { gunzipSync } from 'node:zlib'
 import type {

@@ -10,29 +10,19 @@
     "dev": "tsx scripts/dev.ts",
     "demo": "tsx tests/demo.ts",
     "build": "tsc --noEmit && vite build",
-    "migrate": "tsx scripts/cli.ts migrate",
-    "atelier": "tsx scripts/cli.ts",
     "next": "tsx scripts/next.ts",
     "test": "tsx --test tests/*.test.ts",
-    "e2e": "tsx tests/browser.ts",
-    "e2e:old": "tsx tests/old-browser.ts",
-    "bench": "tsx tests/bench.ts"
+    "e2e": "tsx tests/browser.ts"
   },
   "dependencies": {
-    "decimal.js": "^10.6.0",
     "hono": "^4.10.6",
-    "lucide-react": "^0.553.0",
     "pg": "^8.16.3",
-    "react": "^19.2.0",
-    "react-dom": "^19.2.0",
     "zod": "^4.1.12"
   },
   "devDependencies": {
     "@hono/node-server": "^2.1.13",
     "@types/node": "^24.10.0",
     "@types/pg": "^8.15.6",
-    "@types/react": "^19.2.2",
-    "@types/react-dom": "^19.2.2",
     "embedded-postgres": "18.4.0-beta.17",
     "playwright": "^1.56.1",
     "prettier": "^3.6.2",

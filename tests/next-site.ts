@@ -1,14 +1,13 @@
-// A made-up site for the tests in a browser: accounts and changes of the old site, two changes and a lead
-// of the new one, the switch open, and the archive. Nothing in it is real.
+// A made-up site for the tests in a browser: accounts, two changes and a lead, the switch open, and the archive. Nothing in it is real.
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { clock, split } from '../next/core.js'
-import { archive } from '../scripts/next-archive.js'
 import { build, type Extra } from '../scripts/next-build.js'
 import { load, missing, plan, write } from '../scripts/next-sync.js'
-import { seed } from '../scripts/fixtures.js'
+import { people } from '../scripts/fixtures.js'
 import type { DB } from '../server/store.js'
+import { archived } from './old-archive.js'
 import { EXTRA, OTHERS, ROOMS, at, change, drawn, folder, ownChange, world, type Mine } from './next-world.js'
 
 /** The same keys, some frames shorter. */
@@ -21,7 +20,7 @@ export async function fill(db: DB) {
   const line = (chapter: string, room = 0) => ROOMS[chapter][room][1][0]
   const faster = (chapter: string, room = 0, by = 1) =>
     change(official(chapter), [[line(chapter, room), [shorter(line(chapter, room), by)]]], by)
-  await db.tx(true, seed)
+  await people(db)
   const two: [string, string[]][] = [
     [line('2B'), [shorter(line('2B'))]],
     [line('2B', 1), [shorter(line('2B', 1), 2)]],
@@ -83,7 +82,7 @@ export async function fill(db: DB) {
   await write(db.pool, plan(rows, have, missing(have, seeds)), rows, have, seeds)
   await db.pool.query("update atelier_desk.state set mode='open'")
   await db.pool.query('update atelier_next.state set checked=now()')
-  await archive(db.pool, true)
+  await archived(db.pool)
   /** Our 2B with something more in r-03, which nobody had changed. */
   const last = line('2B', 2)
   const onOurs = change(mine.text, [[last, [shorter(last)]]], 1)
