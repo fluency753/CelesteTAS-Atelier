@@ -231,7 +231,8 @@ export function page(
     const name = sha && tracks.find((t) => t.sha === sha)!.rooms[+n]
     return {
       room,
-      start: e.starts?.[room] ?? 0,
+      // Where it begins in our file. Told alone it is the only change there.
+      start: left ? 0 : (e.starts?.[room] ?? 0),
       others: others.filter((x) => x.before.some(([r]) => r === room)).map((x) => x.id),
       map: name ? maps.get(name) : undefined,
       never: !sha && !!official && !(room in official.labels),
@@ -334,8 +335,16 @@ export function ways(
     const kept = mine !== undefined && !(mine === today?.[1] && after !== mine)
     const add = (id: string, name: string, text: string, hash: string) =>
       out.push({ id, name, source: 'atelier', text, hash, route: routeOf(text) })
-    const its = () =>
-      e.download && after !== undefined && add('new', '这处的改法', e.download.sha.slice(0, 12), after)
+    const its = () => {
+      if (!e.download || after === undefined) return
+      const own = e.download.sha.slice(0, 12)
+      // When nobody drew its own file, one of ours that had the very same keys there may have been drawn.
+      const drawn = older.find((f) => {
+        const h = new Map(f.keys ?? f.rooms).get(room)
+        return h === after && routeOf(f.sha.slice(0, 12))
+      })
+      add('new', '这处的改法', routeOf(own) || !drawn ? own : drawn.sha.slice(0, 12), after)
+    }
     if ((e.sender || left) && !(kept && mine === after)) {
       // Our file does not have it, or has it in another form, and may play the room in a third way.
       its()

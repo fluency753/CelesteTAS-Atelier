@@ -221,9 +221,12 @@ export function placeOf(e: Place, crumb: string, view: View = {}, top?: string):
     return card(color, label, first, button, then.map((t) => (t ? `<p>${esc(t)}</p>` : '')).join(''), e, own)
   }
   const near = others.map(link).join('、')
-  const shared = new Set(e.compare.filter((r) => r.others.length).map((r) => r.room.split('#')[0]))
+  const met = e.compare.filter((r) => r.others.length)
+  const shared = new Set(met.map((r) => r.room.split('#')[0]))
+  /** Not together with the others in our file, but as it was found. */
+  const apart = e.sender || met.every((r) => r.versions.find((v) => v.id === 'new')?.name !== '收录版')
   const where = e.rooms.length > 1 ? ` ${[...shared].map(esc).join('、')} ` : '这间房'
-  const also = e.sender
+  const also = apart
     ? `${where.trimStart()}还收过别的改法：${near}。`
     : `收录版在${where}还有${others.length > 1 ? '几' : '另一'}处改动：${near}。下面的收录版里都有，画面从这一处开始放。`
   return {

@@ -557,6 +557,17 @@ test('what visitors sent in: the commands, their account and the backup', async 
     const { answer: mineToo } = await ask<Page>('Kai', '3c-r-01.json')
     const shown = (p: Page) => p.compare[0].versions.map((v) => [v.id, v.name])
     eq(shown(mineToo), [['official', '官方版（现在的）'], ['new', '这处的改法'], ['ours', '收录版']]) // prettier-ignore
+    // Nobody drew the file with this change alone. Ours was the same there before, and that one can be drawn.
+    const drawn = hash(first).slice(0, 12)
+    const track = { sha: drawn, made: 'x', labels: { 'r-01': 0 }, rooms: ['r-01'] }
+    const later = (q: string, ...v: unknown[]) =>
+      host.query(q, v).then(() => host.query('update atelier_next.state set rev=rev+1'))
+    eq(mineToo.compare[0].versions[1].text, hash(faster('3C', 'r-01', 2)).slice(0, 12))
+    await later('insert into atelier_next.tracks(sha,chapter,d) values($1,$2,$3)', drawn, '3C', track)
+    const [, way] = (await ask<Page>('Kai', '3c-r-01.json')).answer.compare[0].versions
+    eq([way.id, way.name, way.text, way.route?.split('-')[0]], ['new', '这处的改法', drawn, drawn])
+    eq(mineToo.compare[0].start, 0, 'nothing of the others is before it')
+    await later('delete from atelier_next.tracks where sha=$1', drawn)
     const { answer: beside } = await ask<Page>('Kai', '3c-r-02.json')
     eq(shown(beside), [['official', '官方版（现在的）'], ['new', '收录版']]) // prettier-ignore
     const { answer: there } = await ask<TextPage>('Kai', `text/3c/${hash(first).slice(0, 12)}.json`)
