@@ -13,7 +13,7 @@ import { local } from '../scripts/local.js'
 import { Refused, build, type Extra } from '../scripts/next-build.js'
 import { NOT_YET, desk, failed, played, recount, spot, turn, waiting } from '../scripts/next-desk.js'
 import { accountSql, keep, putBack } from '../scripts/next-online.js'
-import { load, missing, plan, write } from '../scripts/next-sync.js'
+import { load, missing, plan, total, write } from '../scripts/next-sync.js'
 import { hash } from '../server/core.js'
 import { makeApp } from '../server/http.js'
 import { CHAPTERS } from '../server/next-official.js'
@@ -112,6 +112,8 @@ test('what visitors sent in: the commands, their account and the backup', async 
 
   /* ---------- a sync with --remove, by that account ---------- */
   const seeds = await repo.record()
+  /** How much the last sync had to write. */
+  let changes = 0
   const sync = async (mines: Mine[], extra: Partial<Extra> = {}, before: string[] = []) => {
     const dir = empty()
     await folder(dir, repo, mines, ['-1f [r-01]: 早 1 帧起跳'])
@@ -127,6 +129,7 @@ test('what visitors sent in: the commands, their account and the backup', async 
     const texts = Object.fromEntries(own.map((id) => [id, { how: '早 1 帧起跳' }]))
     const rows = await build(dir, { ...EXTRA, texts, ...extra }, official, known, repo.textAt)
     const p = plan(rows, have, missing(have, seeds))
+    changes = total(p)
     await write(mine, p, rows, have, seeds, true)
     return [p.entries.add, p.entries.gone]
   }
@@ -429,6 +432,35 @@ test('what visitors sent in: the commands, their account and the backup', async 
     sql.release()
     await work
     eq([(await row(id)).played, await rev()], [false, before])
+  })
+
+  await t.test('it does not matter which of theirs was changed last', async () => {
+    // A whole run that plays a file of each of the two.
+    const dir = empty()
+    const put = (name: string, files: Record<string, string>) => {
+      mkdirSync(join(dir, name))
+      for (const [file, text] of Object.entries(files)) writeFileSync(join(dir, name, file + '.tas'), text)
+    }
+    const all = { '0 - Any%': 'Read,2B\nRead,5C\n' }
+    const official = (chapter: string) => repo.at(repo.head, chapter + '.tas')!
+    put('before', { ...all, '2B': official('2B'), '5C': official('5C') })
+    put('played', { ...all, '2B': faster('2B', 'r-01', 1), '5C': faster('5C', 'r-01', 2) })
+    const whole = join(dir, 'whole.json')
+    const 稿子 = [{ 稿: '0 - Any%.tas', 官方: 900, 我们: 897 }]
+    writeFileSync(whole, JSON.stringify({ 放完: day(4), 官方稿: 'before', 我们的稿: 'played', 稿子 }))
+    await sync(ours('r-01'), { whole })
+    const inIt = async () => (await load(mine)).chapters.get('any') as unknown as { with: string[] }
+    eq((await inIt()).with, [one, two])
+
+    const lying = async () =>
+      (await host.query("select id from atelier_desk.listed where kind='tas'")).rows.map((r) => r.id)
+    const before = await lying()
+    for (let n = 0; n < 20 && (await lying())[0] === before[0]; n++)
+      await host.query('update atelier_desk.submissions set rev=rev where id=$1', [before[0]])
+    assert.notDeepEqual(await lying(), before, 'they come in another order now')
+    await sync(ours('r-01'), { whole })
+    eq(changes, 0, 'nothing to write')
+    eq((await inIt()).with, [one, two])
   })
 
   await t.test('one that was made on our file', async () => {

@@ -328,7 +328,7 @@ export async function knownOf(sql: Sql, github: Fetch): Promise<Known> {
   const chapters = await rows<{ d: Chapter | Other }>('select d from atelier_next.chapters')
   const ours = await rows<{ brief: Brief }>('select brief from atelier_next.entries')
   const sent = await rows<{ id: string; entry: Brief; sender: string; played: boolean }>(
-    `select id,entry,sender,played from atelier_desk.listed where kind='tas'`,
+    `select id,entry,sender,played from atelier_desk.listed where kind='tas' order by id collate "C"`,
   )
   const by = new Map(chapters.flatMap(({ d }): [string, Chapter][] => ('ours' in d ? [[d.id, d]] : [])))
   const rooms = today.map((t) => ({ ...t, rooms: t.rooms.map(([room, h]): Fingerprint => [room, h]) }))

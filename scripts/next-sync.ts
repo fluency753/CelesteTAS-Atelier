@@ -108,8 +108,12 @@ export async function load(db: Pool, folder?: string) {
     const tracks = await rows("select sha,chapter,d->>'made' as made from atelier_next.tracks")
     const maps = await rows('select chapter,room,sha from atelier_next.maps')
     const [{ head }] = await rows('select head from atelier_next.state')
+    // In the same order in every database: without one the rows come as they were last changed, and a whole run
+    // would name the same places in another order. By bytes, because each computer sorts letters its own way.
     const sent = (await hasDesk(sql))
-      ? await rows("select id,entry,sender,played from atelier_desk.listed where kind='tas'")
+      ? await rows(
+          `select id,entry,sender,played from atelier_desk.listed where kind='tas' order by id collate "C"`,
+        )
       : []
     return {
       entries: new Map<string, Entry>(entries.map((r) => [r.brief.id, { ...r.brief, ...r.d }])),
