@@ -105,6 +105,21 @@ test('what an official update means for a change', () => {
   const found = { ...update(-3, ['a', 'b']), commit: 'c1' }
   const told = mark({ ...change, taken: 'c1' }, now('z'), [found, update(0, ['b'])])!
   eq([told.kind, told.told, told.update], ['has', true, found], 'somebody looked into it')
+
+  // Two rooms, and the official version did only the first of them.
+  const both = {
+    frames: 3,
+    before: [['a', 'x'], ['b', 'old']] as Fingerprint[], // prettier-ignore
+    after: [['a', 'our'], ['b', 'ours']] as Fingerprint[], // prettier-ignore
+    taken: 'c2',
+  }
+  const today = (a: string, b: string): Fingerprint[] => [['a', a], ['b', b]] // prettier-ignore
+  const half = { ...update(-1, ['a']), commit: 'c2' }
+  const part = mark(both, today('y', 'old'), [half])!
+  eq([part.kind, part.rooms, part.update], ['part', ['a'], half])
+  eq(mark({ ...both, taken: undefined }, today('y', 'old'), [half])!.kind, 'moved', 'nobody gave it up')
+  eq(mark(both, today('y', 'z'), [half, update(-2, ['b'])])!.kind, 'has', 'and later the other one')
+  eq(mark(both, today('y', 'old'), [{ ...half, d: -3 }])!.kind, 'has', 'as much in one room as here in two')
 })
 
 const lines = (text: string) => split(text).map((l, i) => [l, 'x.tas', i + 1] as [string, string, number])
@@ -270,6 +285,7 @@ test('a place is recognised by where it is, whatever is pressed there now', () =
   eq(sameAs([spot('c d e', 3, 'n4')], before), ['wide'], 'it took in one more room')
   eq(sameAs([spot('a c d', 3, 'n4')], before), [undefined], 'it took in two of them')
   eq(sameAs([spot('d e', 3, 'n4')], before), [undefined], 'one of its rooms is left out')
+  eq(sameAs([spot('d', 0, 'n4')], before), ['wide'], 'the official version has the other room by now')
   eq(sameAs([spot('a', 1, 'n1'), spot('a', 1, 'k1')], before), [undefined, 'one'], 'the same keys come first')
   eq(sameAs([spot('a', 1, 'k1', '前一处'), spot('a', 1, 'n1', '后一处')], before), ['one', undefined])
   eq(sameAs([spot('e', 1, 'k1')], before), [undefined], 'another room')

@@ -252,6 +252,7 @@ function decide(e: SentPage): Html {
       unchanged: base.current || lead ? '' : '改自旧版。官方后来改过别处，这里没动。',
       base_changed: '官方版后来改过这间房，要重新对一遍。',
       already_has_it: '官方版已经有这处了。',
+      partly_has_it: '官方版已经有这处的一部分了。',
     }[official.state],
     ...(listed ? [] : e.log)
       .filter((x) => x.reason && !x.sim)

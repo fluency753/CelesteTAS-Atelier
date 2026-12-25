@@ -49,14 +49,27 @@ const span = (c: Change) => (c.from === c.to ? `第 ${c.from} 行` : `第 ${c.fr
 type Place = Omit<Page, 'compare'> & { compare: Compared[] }
 function alertOf(e: Place) {
   const o = e.official
-  if (o.state === 'unchanged') return ''
-  const who = o.commit ? day(o.date!) + (o.by ? `（${signed(o.by)}）` : ' ') : ''
+  const by = (u: { commit?: string; date?: string; by?: string }) =>
+    u.commit && u.date ? day(u.date) + (u.by ? `（${signed(u.by)}）` : ' ') : ''
+  const saved = (n?: number | null) => (n && n > 0 ? `，省了 ${n} 帧` : '')
+  const c = e.caught_up
+  if (o.state === 'unchanged')
+    return c
+      ? `<p class="alert has"><b>原来快 ${c.was_frames} 帧。</b>官方版 ${by(c)}也改了 ${roomList(c.rooms)}${saved(c.frames)}，这里只算剩下的 ${e.frames} 帧。</p>`
+      : ''
+  const who = by(o)
+  if (o.state === 'partly_has_it') {
+    const rest = e.rooms.filter((r) => !o.rooms!.some((x) => x.split('#')[0] === r))
+    return `<p class="alert has"><b>官方已有 ${roomList(o.rooms!)}。</b>官方版 ${who}改了这${o.rooms!.length > 1 ? '几间' : '一间'}${saved(o.frames)}，${roomList(rest)} 没改。收录版现在用官方的写法，这一处整个没再用。</p>`
+  }
   if (o.state === 'already_has_it')
     return `<p class="alert has"><b>官方已有。</b>${
       o.same_inputs
         ? `官方版 ${who}已经改成一样的按键，不用再套。`
         : o.same_find
-          ? `官方版 ${who}用另一种按键做出了同样的 ${e.frames} 帧，不用再套。`
+          ? o.frames === e.frames
+            ? `官方版 ${who}用另一种按键做出了同样的 ${e.frames} 帧，不用再套。`
+            : `官方版 ${who}改了同一间${saved(o.frames)}。收录版现在用官方的写法，不用再套。`
           : `官方版 ${who}在这间房自己也省了 ${o.frames} 帧，走法和这里不一样。两种能不能叠起来，还没试过。`
     }</p>`
   return `<p class="alert"><b>底稿变了。</b>官方版 ${who}改过这间房${
@@ -81,6 +94,8 @@ function use(e: Place, own: boolean) {
   const alone = () => {
     if (e.official.state === 'already_has_it')
       return '<b>不用再套，官方已有。</b>想看这种走法，可以在旧版上换。'
+    if (e.official.state === 'partly_has_it')
+      return '<b>不能直接套，有一部分官方已有。</b>想看这种走法，可以在旧版上换。'
     if (!fits) return '<b>不能直接套，底稿变了。</b>可以先在旧版上看。'
     const m = e.merged
     const faster = (frames: number) => `${frames} 帧，比官方版快 ${e.base.frames - frames} 帧`
@@ -250,7 +265,9 @@ ${own ? '' : `<p class="next"><a class="btn" href="#c-${e.chapter.toLowerCase()}
       compare(e.compare, {
         chapter: e.chapter,
         base: e.base.date,
-        today: e.official.state === 'already_has_it' && !e.official.same_inputs,
+        today:
+          ['already_has_it', 'partly_has_it'].includes(e.official.state) &&
+          !('same_inputs' in e.official && e.official.same_inputs),
         room: e.compare.find((r) => slug(r.room) === view.at)?.room,
         a: view.a,
         b: view.b,

@@ -38,7 +38,7 @@ export type Brief = {
   /** The rooms it changes: their keys on the official version, and ours. */
   before: Fingerprint[]
   after?: Fingerprint[]
-  /** The commit of the official update that is the same find, where the list says so. */
+  /** The commit of the official update that is the same find, or a part of it, where the list says so. */
   taken?: string
   /** Works without any other change. null: never tried on its own. */
   alone?: boolean | null
@@ -51,6 +51,8 @@ export type Brief = {
 export type Block = { room: string; file: string; from: number; to: number; old: string[]; new: string[] }
 export type Detail = {
   detail?: string
+  /** It saved this many frames before the official version did some of it too: in these rooms, last by this commit. */
+  caught?: { frames: number; rooms: string[]; commit: string }
   /** The numbered flag it is near, in the rooms of the summit that have several. */
   flag?: string
   alone_note?: string

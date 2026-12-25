@@ -30,6 +30,7 @@ import {
   roomsAt,
   roomsNow,
   textKey,
+  updatesSince,
   versionOf,
   type Official,
   type Text,
@@ -69,6 +70,7 @@ const leadInOurWords = ({ how, gap, tried, sure, ...lead }: Lead): Lead => ({
 })
 
 type Clock = { 种类: Kind; 时间: string; 帧: number } | null
+type Listing = Row['改动'][number]
 type Row = {
   章: string
   上游: { 计时: Clock; 'SHA-256': string }
@@ -143,14 +145,15 @@ const roomsOf = (id: string) => baseline(id)?.of ?? id
 type Single = Listed & { 单处: string; 不一样的房间: string[] }
 /** One of a file that was ours: where it lies, the official commit it was made on, and from when to when it was
  *  the one, by the clock of the computer that makes the list. */
-type Past = Listed & { 文件: string; 改自: string; 上线: string; 换下?: string }
+type Earlier = Listed & { 文件: string; 改自: string; 上线: string; 换下?: string }
 const DAY = /^\d{4}-\d\d-\d\d(?:[ T]\d\d:\d\d(?::\d\d)?)?$/
 const gzip = (o: unknown) => gzipSync(JSON.stringify(o), { level: 9 })
 
 type Spot = Pick<Entry, 'rooms' | 'part' | 'frames' | 'after'>
 /** Which stored change each of these is. It keeps its address, and what was noted down about it, for as
  *  long as it is the same place, also when its keys were tidied up or replaced by better ones, or it took in
- *  more rooms and saves more now. What could be two things is taken for neither. */
+ *  more rooms and saves more now, or only some of its rooms are left because the official version did the others.
+ *  What could be two things is taken for neither. */
 export function sameAs(now: Spot[], before: (Spot & { id: string })[]) {
   const together = (a: Spot, b: Spot) => a.rooms.join() === b.rooms.join()
   const rules: ((a: Spot, b: Spot) => boolean)[] = [
@@ -159,6 +162,7 @@ export function sameAs(now: Spot[], before: (Spot & { id: string })[]) {
     (a, b) => together(a, b) && a.frames === b.frames,
     (a, b) => a.part === b.part && a.frames === b.frames && a.rooms.some((r) => b.rooms.includes(r)),
     (a, b) => a.part === b.part && a.frames > b.frames && b.rooms.every((r) => a.rooms.includes(r)),
+    (a, b) => a.part === b.part && a.frames < b.frames && a.rooms.every((r) => b.rooms.includes(r)),
   ]
   const ids: (string | undefined)[] = now.map(() => undefined)
   for (const same of rules) {
@@ -171,6 +175,32 @@ export function sameAs(now: Spot[], before: (Spot & { id: string })[]) {
     })
   }
   return ids
+}
+/** What the list says of a change that the official version has by now, before the commit. */
+const TAKEN = '官方已有'
+type Past = { c: Pick<Listing, '状态'>; rooms: string[]; part?: string; frames: number }
+/** The rows of a file that say so. What a visitor sent in stays anyway. `rooms` are those that the row names. */
+const pastOf = (rows: Omit<Listing, '单处文件'>[], { h }: Official['history']): Past[] => {
+  const known = new Set(h.map((k) => k.split('|')[0].split('#')[0]))
+  return rows
+    .filter((c) => c.状态.startsWith(TAKEN) && !c.编号)
+    .map((c) => ({ c, rooms: names(c.房间, known), part: partOf(c.房间), frames: c.帧 }))
+}
+const near = (a: { rooms: string[] }, b: { rooms: string[] }) => a.rooms.some((r) => b.rooms.includes(r))
+/** Which stored change each of them is. A change can reach into a room that the row does not name. */
+const SURE: ((a: Past, b: Entry) => boolean)[] = [
+  (a, b) => a.frames === b.frames && !!b.taken && near(a, b),
+  (a, b) => a.frames === b.frames && a.rooms.join() === [...b.rooms].sort().join(),
+  (a, b) => a.frames === b.frames && near(a, b),
+]
+function storedAs(rows: Past[], stored: Entry[], rules = SURE) {
+  const found = new Map<Past, Entry>()
+  for (const same of rules)
+    for (const a of rows) {
+      const e = stored.find((b) => a.part === b.part && same(a, b) && ![...found.values()].includes(b))
+      if (e && !found.has(a)) found.set(a, e)
+    }
+  return found
 }
 
 /** Every command in these lines: whatever is neither keys, nor a comment, nor a breakpoint. */
@@ -210,6 +240,8 @@ export async function build(
     tracks: Map<string, string>
     sent?: Map<string, Entry>
     chapters?: Map<string, Chapter | Other>
+    /** A file that the site has, by its checksum. */
+    file?: (sha: string) => Promise<Buffer | undefined>
   },
   textAt: (commit: string, path: string) => Promise<Text>,
   say: (line: string) => void = () => {},
@@ -284,6 +316,28 @@ export async function build(
   /** The leads that the site has. */
   const open = before.entries.filter((e) => e.status === 'lead')
   const relabelled: string[] = []
+  /** Changes the official version has by now. Nobody has to say more about them than the list does: they stay as
+   *  the site has them. Those in extra.json are put together from what is written there. */
+  const settled: Entry[] = []
+  const byHand = new Set(extra.kept.map((k) => k.id))
+  const settle = async (id: string, { c }: Past, e: Entry) => {
+    if (byHand.has(e.id)) return
+    const { history } = official[id]
+    const hit = (u: { rooms: string[] }) => e.before.some(([r]) => u.rooms.includes(r))
+    const [sha] = /\b[0-9a-f]{7,40}\b/.exec(c.状态) ?? []
+    const named = sha && history.v.find((v) => v[3].startsWith(sha))?.[3]
+    const since = updatesSince(official[id], Math.max(versionOf(official[id], e.base.text), 0)).filter(hit)
+    const { sha: file, name } = e.download!
+    const body = await before.file?.(file)
+    must(body && hash(body) === file, `${e.id}：官方已有，要照原样留着，库里却没有它的文件`)
+    settled.push({
+      ...e,
+      taken: named || (e.taken ?? since.at(-1)?.commit),
+      // It is told alone from now on.
+      starts: startsOf(e.places!, e.blocks!, e.blocks!),
+      download: { ...e.download!, ...keep(id, name, body) },
+    })
+  }
   const notes = [`说明用的是 ${words}`]
   const chapters: Chapter[] = []
   /** The official version the list was made against: this file and everything it reads. */
@@ -301,6 +355,22 @@ export async function build(
       return other.上游['SHA-256'].slice(0, 12)
     }
     return versionOf(official[id], [x.上游['SHA-256'].slice(0, 12), ...[...reads].sort().map(sha)].join('-'))
+  }
+  const mineOf = (id: string) => before.entries.filter((e) => e.chapter === id && e.status !== 'lead')
+  /** What the official version did of a change that is still in use, but saves less than it did. */
+  const caughtUp = (id: string, was: Entry, frames: number, n: number): Entry['caught'] => {
+    if (frames > was.frames) return undefined
+    const from = versionOf(official[id], was.base.text)
+    const since = from < 0 ? [] : updatesSince(official[id], from).slice(0, Math.max(n - from, 0))
+    const hits = since.filter((u) => was.before.some(([r]) => u.rooms.includes(r)))
+    if (!hits.length || frames === was.frames) return was.caught
+    const had = new Set([...(was.caught?.rooms ?? []), ...hits.flatMap((u) => u.rooms)])
+    const all = [...new Set([...(was.caught?.rooms ?? []), ...was.before.map(([r]) => r)])]
+    return {
+      frames: was.caught?.frames ?? was.frames,
+      rooms: [...new Set(all.filter((r) => had.has(r)).map((r) => r.split('#')[0]))],
+      commit: hits.at(-1)!.commit,
+    }
   }
   /** The changes in one file, and all of them together. `n`: the official version they were made on. `told`:
    *  what the list itself says about each. Gives back how many frames they save. */
@@ -323,6 +393,7 @@ export async function build(
       saved === x.我们.比上游快几帧,
       `${id}：在用的改动加起来是 ${saved} 帧，清单写的是 ${x.我们.比上游快几帧} 帧`,
     )
+    const over = pastOf(x.改动, o.history)
     const chapter: Chapter = {
       id,
       ours: [],
@@ -334,6 +405,7 @@ export async function build(
     if (!live.length) {
       must(x.我们['SHA-256'] === x.上游['SHA-256'], `${id}：没有在用的改动，文件却和官方版不同`)
       must(ran || extra.unclear[id], `${id}：没有写实机跑得怎么样`)
+      for (const [c, e] of storedAs(over, mineOf(id), [...SURE, near])) await settle(id, c, e)
       return 0
     }
     must(ran, `${id}：收录版还没过实机，先不放`)
@@ -346,8 +418,8 @@ export async function build(
     )
 
     // Which lines each change replaces. Its own file says so when it has one.
-    const known = new Set(o.history.v[n][5].map((k) => o.history.h[k].split('|')[0].split('#')[0]))
-    const named = live.map((c) => names(c.房间, known))
+    const now = new Set(o.history.v[n][5].map((k) => o.history.h[k].split('|')[0].split('#')[0]))
+    const named = live.map((c) => names(c.房间, now))
     const singles = live.map((c) => (c.单处文件 ? split(read(c.单处文件).toString()) : null))
     const own: Change[][] = live.map((c, i) => {
       if (!singles[i]) return []
@@ -414,6 +486,11 @@ export async function build(
       const about = said.filter(
         (t) => t.chapter === id && t.frames === c.帧 && t.rooms.join() === [...s.rooms].sort().join(),
       )
+      // The official version can have some of the rooms that the list names, by the same keys.
+      if (!about.length)
+        about.push(
+          ...said.filter((t) => t.chapter === id && t.frames === c.帧 && t.rooms.join() === named[i].join()),
+        )
       // Two changes of the same size in the same room are told apart by their order.
       const twins = live.flatMap((d, j) => (d.帧 === c.帧 && named[j].join() === named[i].join() ? [j] : []))
       const line = singles[i] && !told ? about[Math.min(twins.indexOf(i), about.length - 1)] : undefined
@@ -435,12 +512,27 @@ export async function build(
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/-$/, '')
     }
+    const stored = mineOf(id)
+    const keysOf = (after?: Fingerprint[]) => JSON.stringify(after)
+    const inUse = new Set(entered.map((m) => keysOf(m.s.after)))
+    const past = storedAs(
+      over,
+      stored.filter((e) => !inUse.has(keysOf(e.after))),
+    )
+    const away = new Set([...past.values()].map((e) => e.id))
     const were = sameAs(
       entered.map((m) => ({ rooms: m.s.rooms, part: partOf(m.c.房间), frames: m.c.帧, after: m.s.after })),
-      before.entries.filter((e) => e.chapter === id && e.status !== 'lead'),
+      stored.filter((e) => !away.has(e.id)),
     )
+    const idle = stored.filter((e) => !away.has(e.id) && !were.includes(e.id))
+    const unknown = over.filter((a) => !past.has(a))
+    for (const [a, e] of storedAs(unknown, idle, [near])) past.set(a, e)
+    for (const [a, e] of past) {
+      away.add(e.id)
+      await settle(id, a, e)
+    }
     const ids = made.map((m) => (m.sent ? m.sent.id : were[entered.indexOf(m)]))
-    const gone = new Set([...extra.kept, ...extra.leads, ...open].map((e) => e.id))
+    const gone = new Set([...byHand, ...away, ...[...extra.leads, ...open].map((e) => e.id)])
     made.forEach((m, i) => {
       if (ids[i]) return
       let want = stem(m)
@@ -469,8 +561,14 @@ export async function build(
     const done: Entry[] = entered.map((m) => {
       const i = made.indexOf(m)
       const id2 = ids[i]!
-      const note = extra.notes[id2] ?? {}
-      const say = m.text ?? extra.texts[id2]
+      const was = stored.find((e) => e.id === id2)
+      const caught = was && caughtUp(id, was, m.c.帧, n)
+      const noted: Extra['notes'][string] = extra.notes[id2] ?? {}
+      // What it was to be used with can be in the official version by now.
+      const needs = noted.with?.filter((w) => !away.has(w) && !byHand.has(w))
+      const note = noted.with?.length && !needs!.length ? ({} as typeof noted) : { ...noted, with: needs }
+      // Less of it is left than the last time: then there may be no sentence about the rest.
+      const say = m.text ?? extra.texts[id2] ?? (caught && was)
       must(say, `${id2}：没有说明。在说明汇总里补一行，或者写进 extra.json 的 texts`)
       const group = [i, ...(note.with ?? []).map((w) => ids.indexOf(w))]
       must(!group.includes(-1), `${id2}：要一起用的那一处不在这一章里`)
@@ -510,7 +608,8 @@ export async function build(
         alone: note.alone !== undefined ? note.alone : m.single || alone ? true : null,
         with: note.with ?? [],
         detail: 'detail' in say ? say.detail : undefined,
-        flag: m.text?.flag,
+        caught,
+        flag: 'flag' in say ? say.flag : undefined,
         alone_note:
           note.alone_note ??
           (n2 > 1 ? `${'零一两三四五六七八九'[n2] ?? n2}间要一起套，整章快 ${m.c.帧} 帧` : undefined),
@@ -604,9 +703,15 @@ export async function build(
     for (const [i, x] of list.entries()) {
       const id = typeof x?.稿 === 'string' ? x.稿 : ''
       const [e, c, r, had] = [entries.length, chapters.length, relabelled.length, new Set(files.keys())]
+      const over = settled.length
       try {
         must(id, '没写是哪一份稿子')
-        if (!x.改动.some((c) => c.状态 === '在用')) continue
+        if (!x.改动.some((c) => c.状态 === '在用')) {
+          // The official version has all of it: nothing of that file is ours any more, but what it was stays.
+          const over = official[id] ? pastOf(x.改动, official[id].history) : []
+          for (const [a, e] of storedAs(over, mineOf(id), [...SURE, near])) await settle(id, a, e)
+          continue
+        }
         must(!taken.includes(id), `${id} 有两条，只看第一条`)
         await takeOwn(x)
         taken.push(id)
@@ -614,6 +719,7 @@ export async function build(
         entries.length = e
         chapters.length = c
         relabelled.length = r
+        settled.length = over
         for (const sha of files.keys()) if (!had.has(sha)) files.delete(sha)
         const said = (error as Error).message.replace(id + '：', '')
         const why = error instanceof TypeError ? `这一条的写法不对，${said}` : said
@@ -632,7 +738,7 @@ export async function build(
       .find((x) => x.章 === chapter)
       ?.改动.find(
         (c) =>
-          c.状态.startsWith('官方已有') &&
+          c.状态.startsWith(TAKEN) &&
           c.帧 === frames &&
           names(c.房间, new Set(at)).join() === [...at].sort().join(),
       )
@@ -673,15 +779,16 @@ export async function build(
       },
     })
   }
+  entries.push(...settled)
   for (const x of list.章)
     for (const c of x.改动.filter((c) => c.状态 !== '在用')) {
       const [room] = c.房间.match(ROOM) ?? ['']
       const all = [...entries, ...before.entries, ...(before.sent?.values() ?? [])]
-      const have = all.some((e) => e.chapter === x.章 && e.rooms.includes(room))
-      must(
-        have,
-        `${x.章} ${c.房间}：清单写着「${c.状态.slice(0, 12)}」，库里和 extra.json 的 kept 里都没有它`,
-      )
+      if (all.some((e) => e.chapter === x.章 && e.rooms.includes(room))) continue
+      const what = `${x.章} ${c.房间}：清单写着「${c.状态.slice(0, 12)}」`
+      // It came and went between two syncs. There is nothing to keep, and nothing to wait for.
+      must(c.状态.startsWith(TAKEN), `${what}，库里和 extra.json 的 kept 里都没有它`)
+      notes.push(`${what}，网站上从来没有过它，不放`)
     }
   const place = async (lead: Lead): Promise<Entry> => {
     const { at, ...words } = lead
@@ -854,8 +961,8 @@ export async function build(
     })
   // Ours as it was before. Each room that is another one than the official today is taken from the last file
   // that played it neither like that nor the way ours does now.
-  const since = (t: Past) => `${t.上线.padEnd(19, ' ')} ${t.换下 ?? '~'}`
-  const past = await listed<Past>('routes/index_上一版.json')
+  const since = (t: Earlier) => `${t.上线.padEnd(19, ' ')} ${t.换下 ?? '~'}`
+  const past = await listed<Earlier>('routes/index_上一版.json')
   for (const t of past.sort((a, b) => (since(a) < since(b) ? 1 : -1)))
     await late('没放上去的上一版', async () => {
       const chapter = chapters.find((c) => c.id === t.章)

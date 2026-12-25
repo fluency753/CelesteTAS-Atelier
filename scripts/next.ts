@@ -44,6 +44,7 @@ import { account, addTables, asOwner, byUrl, fill, keep, online, putBack } from 
 import { judge, kept } from './next-judge.js'
 import {
   describe,
+  fileOf,
   keepLeads,
   load,
   look,
@@ -160,6 +161,7 @@ async function sync() {
       tracks: have.tracks,
       sent: have.sent,
       chapters: have.chapters,
+      file: fileOf(db),
     }
     let last = 0
     const rows = await build(resolve(folder), extra, official, known, texts(), (s) => {

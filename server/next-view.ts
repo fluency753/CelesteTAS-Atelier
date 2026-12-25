@@ -139,7 +139,8 @@ export async function standing(e: Brief, now: Now, history: () => Promise<Offici
   const o = await history()
   const m = mark(e, rooms, updatesSince(o, versionOf(o, e.base.text)))!
   return {
-    state: m.kind === 'has' ? 'already_has_it' : 'base_changed',
+    state: ({ has: 'already_has_it', part: 'partly_has_it', moved: 'base_changed' } as const)[m.kind],
+    ...(m.rooms && { rooms: m.rooms }),
     same_inputs: !!m.same,
     same_find: !!m.told,
     commit: m.update?.commit,
@@ -256,6 +257,7 @@ export function page(
     ...top,
     detail: e.detail,
     merged: merged(e, ours, older),
+    caught_up: caughtUp(e, o),
     flag: e.flag,
     alone_note: e.alone_note,
     checked_with: e.checked_with ?? [],
@@ -278,6 +280,14 @@ export function page(
   }
 }
 
+function caughtUp({ caught, base }: Brief & Detail, o: Official): Page['caught_up'] {
+  if (!caught) return undefined
+  const { commit, rooms, frames } = caught
+  // The version it was made on has the update in it, so it is not one of those since.
+  const all = updatesSince(o, 0).slice(0, Math.max(versionOf(o, base.text), 0))
+  const u = all.findLast((u) => u.commit === commit)
+  return { was_frames: frames, rooms, commit, date: u?.date, by: u?.who, frames: u ? -u.d : null }
+}
 /** What came of a visitor's change in our file. Those from before this was written down have no `into`. */
 function merged(e: Brief & Detail, ours: Ours | undefined, older: Older[]): Page['merged'] {
   const was = e.into?.frames ?? e.on?.frames

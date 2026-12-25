@@ -21,7 +21,7 @@ import { unpack } from '../next/route.js'
 import { Refused, build, type Extra } from '../scripts/next-build.js'
 import { counter } from '../scripts/next-copy.js'
 import { fill, keep } from '../scripts/next-online.js'
-import { describe, keepLeads, load, missing, plan, total, write } from '../scripts/next-sync.js'
+import { describe, fileOf, keepLeads, load, missing, plan, total, write } from '../scripts/next-sync.js'
 import { seed, users } from '../scripts/fixtures.js'
 import { local, migrate } from '../scripts/local.js'
 import { hash } from '../server/core.js'
@@ -129,7 +129,12 @@ test('the new site: sync, pages and the official repository', async (t) => {
     const have = await load(to, seen)
     eq(have, await load(to), 'the same with what was read before')
     const official = { ...seeds.chapters, ...Object.fromEntries(have.official) }
-    const known = { entries: [...have.entries.values()], tracks: have.tracks, chapters: have.chapters }
+    const known = {
+      entries: [...have.entries.values()],
+      tracks: have.tracks,
+      chapters: have.chapters,
+      file: fileOf(to),
+    }
     const rows = await build(dir, { ...extra, ...more }, official, known, repo.textAt)
     const p = plan(rows, have, missing(have, seeds))
     return {
@@ -1386,7 +1391,13 @@ test('the new site: sync, pages and the official repository', async (t) => {
     const state = `官方已有：01-08 ${sha.slice(0, 7)} 用另一种按键做出了同样的 1 帧`
     const taken: Mine = { chapter: '3B', text: theirs, changes: [{ room: 'r-01', frames: 1, state }] }
     await folder(dir, now as typeof repo, [...mine, taken], words, ['2B', '5A'])
+    const never = await sync({ leads: [] }, true)
+    assert.match(never.rows.notes.join('\n'), /3B r-01：清单写着「官方已有.*」，网站上从来没有过它，不放/)
+    eq([never.p.entries.add, never.p.entries.gone], [[], []], 'it came and went between two syncs')
+    const off = { ...taken, changes: [{ ...taken.changes[0], state: '撤下：实机没过' }] }
+    await folder(dir, now as typeof repo, [...mine, off], words, ['2B', '5A'])
     await assert.rejects(sync({ leads: [] }, true), /3B r-01：.*kept 里都没有它/)
+    await folder(dir, now as typeof repo, [...mine, taken], words, ['2B', '5A'])
     const file = join(dir, '3B_r-01_1f.tas')
     writeFileSync(file, change(was, [[one, shorter(one, 1)]], 1))
     const about = { id: '3b-r-01', chapter: '3B', frames: 1, how: '早 1 帧起步', by: [A] }

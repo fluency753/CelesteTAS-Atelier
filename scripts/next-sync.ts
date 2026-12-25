@@ -33,8 +33,8 @@ const brief = (e: Entry): Brief => {
   return { ...all, alone, with: others, gap, gap_size, done_by }
 }
 const detail = (e: Entry): Detail => {
-  const { detail, flag, alone_note, checked_with, blocks, places, starts, download, tried, sure } = e
-  return { detail, flag, alone_note, checked_with, blocks, places, starts, download, tried, sure }
+  const { detail, caught, flag, alone_note, checked_with, blocks, places, starts, download, tried, sure } = e
+  return { detail, caught, flag, alone_note, checked_with, blocks, places, starts, download, tried, sure }
 }
 const NAMES: Record<string, string> = {
   rooms: '房间',
@@ -52,6 +52,7 @@ const NAMES: Record<string, string> = {
   base: '底稿',
   places: '底稿',
   taken: '官方已有',
+  caught: '官方追上了一部分',
   download: '下载的文件',
   alone: '能不能单独用',
   alone_note: '能不能单独用',
@@ -135,6 +136,10 @@ export async function load(db: Pool, folder?: string) {
   }
 }
 export type Stored = Awaited<ReturnType<typeof load>>
+/** One of the files, by its checksum. The folder no longer has that of a change the official version has by now. */
+export const fileOf = (db: Pool) => async (sha: string) =>
+  (await db.query('select body from atelier_next.files where sha=$1', [sha])).rows[0]?.body as
+    Buffer | undefined
 /** The site looks only at what comes after the commit it knows. If the histories that are put in end at another
  *  one, what lies between the two would be missing for good. */
 function fits(seeds: Seeds, head: string | null) {

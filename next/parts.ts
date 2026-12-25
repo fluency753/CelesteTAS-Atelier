@@ -50,7 +50,7 @@ export const zoned = () => `时间按你这边的时区显示：${zone()}`
 const STATUS: Record<Status, string> = { verified: '实机验过', unverified: '做成，待实机', lead: '线索' }
 /** Gold: played in the real game. Blue: done, and waits for that. Purple: a lead. */
 export const TONE = { verified: 'fast', unverified: 'wait', lead: 'lead' } as const
-const MARK = { already_has_it: '官方已有', base_changed: '底稿变了' }
+const MARK = { already_has_it: '官方已有', partly_has_it: '官方已有', base_changed: '底稿变了' }
 export type State = 'fast' | 'wait' | 'lead' | 'none'
 const STATE: Record<ChapterView['state'], State> = {
   faster_than_official: 'fast',
@@ -114,12 +114,14 @@ export const status = (s: Status) => `<span class="st ${s}">${STATUS[s]}</span>`
 export const marked = (o: Standing) =>
   o.state === 'unchanged'
     ? ''
-    : `<span class="mk ${o.state === 'already_has_it' ? 'has' : ''}">${MARK[o.state]}</span>`
+    : `<span class="mk ${o.state === 'base_changed' ? '' : 'has'}">${MARK[o.state]}${o.rooms ? ' ' + roomList(o.rooms) : ''}</span>`
+/** The official version did it as well, or enough of it that ours has it no more. */
+const past = ({ official: { state } }: Head) => state === 'already_has_it' || state === 'partly_has_it'
 export function saves(e: Head & { pending?: boolean }) {
   if (e.pending) return '<span class="fr wait">待算</span>'
   if (e.status === 'lead')
     return `<span class="fr lead">${isOpen(e) && e.frames ? `<small>可能省</small> ${e.frames}f` : ''}</span>`
-  const kind = e.official.state === 'already_has_it' ? ' out' : e.status === 'verified' ? '' : ' wait'
+  const kind = past(e) ? ' out' : e.status === 'verified' ? '' : ' wait'
   return `<span class="fr${kind}">-${e.frames}f</span>`
 }
 /** How a time changed: "-3f" is green, "+3f" is slower than before, and red. */
@@ -141,7 +143,7 @@ export const checked = (k: keyof typeof CHECK) => {
   return `<span class="ck ${kind}" role="img" aria-label="${word}：${means}" title="${means}"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="10"/><path d="${shape}"/></svg></span>`
 }
 /** The colour of an entry: what makes a chapter gold is gold, and so on. */
-export const tone = (e: Head) => (e.official.state === 'already_has_it' || e.done_by ? 'out' : TONE[e.status])
+export const tone = (e: Head) => (past(e) || e.done_by ? 'out' : TONE[e.status])
 export const slug = (r: string) => r.toLowerCase().replace(/[^a-z0-9]+/g, '-')
 
 /** `head` stands in the sky, `html` in the snow below. */

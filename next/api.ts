@@ -9,7 +9,10 @@ type Time = string
 export type Standing =
   | { state: 'unchanged' }
   | {
-      state: 'already_has_it' | 'base_changed'
+      /** `partly_has_it`: only some of its rooms, and ours plays the official ones since then. */
+      state: 'already_has_it' | 'partly_has_it' | 'base_changed'
+      /** For `partly_has_it`: which ones. */
+      rooms?: string[]
       /** The official version now presses the same keys. */
       same_inputs: boolean
       /** Other keys, but looked into: it is the same find. */
@@ -96,6 +99,16 @@ export type Page = Head & {
   /** Of what a visitor sent in: whether it is in our file. `now`: ours is what came of it. `before`: ours is another
    *  one since, and `still`: this is in there. `frames`: with it, and `was`: before it. */
   merged?: { state: 'now' | 'before' | 'not_yet'; frames: number; was: number; ours?: number; still: boolean }
+  /** It saved more before the official version did some of it too, by the update of `commit`, in `rooms`. */
+  caught_up?: {
+    was_frames: number
+    rooms: string[]
+    commit: string
+    date?: Time
+    by?: string
+    /** What that update saved. */
+    frames: number | null
+  }
   detail?: string
   /** The numbered flag it is near, in the rooms of the summit that have several. */
   flag?: string

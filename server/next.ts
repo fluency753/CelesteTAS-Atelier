@@ -53,7 +53,7 @@ const ABOUT =
   '《蔚蓝》TAS 优化点：做成的改动和线索。每条的完整内容在它的 json 网址。' +
   'status：verified 实机验过，unverified 做成但还没过实机，lead 线索，带 done_by 的已经做成，写的是做成它的那一条。' +
   'official.state：unchanged 官方版这几间没变，base_changed 底稿变了，already_has_it 官方已有' +
-  '（same_find：按键不同，但核过是同样的几帧）。' +
+  '（same_find：按键不同，但核过是同样的几帧），partly_has_it 官方只有其中几间，写在 rooms 里。' +
   'chapters 里 state：faster_than_official 收录版比官方版快，' +
   'changes_waiting 没有更快，但有做成的改动，在等实机或者等并进收录版，leads_only 只有线索，nothing_yet 都没有；' +
   'fastest 是目前最快的一份，from 是 official 时，date 和 by 是计时上一次变了的时间和人，' +

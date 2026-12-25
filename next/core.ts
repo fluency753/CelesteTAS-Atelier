@@ -266,11 +266,19 @@ export function chapterState(
   return entries.some((e) => lead(e) && !e.done_by) ? 'lead' : 'none'
 }
 
-type Mark = { kind: 'moved' | 'has'; same?: boolean; told?: boolean; update: Update | null }
+type Mark = {
+  kind: 'moved' | 'has' | 'part'
+  same?: boolean
+  told?: boolean
+  update: Update | null
+  /** For `part`: the rooms that the official version did as well. */
+  rooms?: string[]
+}
 /**
  * Does a change still fit the official file? `before` and `after` are its rooms with the old and the
  * new keys, `now` the rooms of the official file today, `updates` what the official file did since.
- * `taken` is the update that somebody found to be the same change by other keys.
+ * `taken` is the update after which the list has it no more: the official version made the same find by other keys,
+ * or only some of its rooms, and with those the rest is of no use as it is.
  */
 export function mark(
   change: { frames: number; before: Fingerprint[]; after?: Fingerprint[]; taken?: string },
@@ -284,7 +292,11 @@ export function mark(
   const last = [...updates].reverse().find(hits) || null
   if (change.after?.every(([r, h]) => current.get(r) === h)) return { kind: 'has', same: true, update: last }
   const told = updates.find((u) => u.commit === change.taken)
-  if (told) return { kind: 'has', told: true, update: told }
+  if (told) {
+    const had = change.before.filter(([r, h]) => current.get(r) !== h).map(([r]) => r)
+    const all = had.length === change.before.length || (-told.d >= change.frames && told.rooms.every(mine))
+    return { kind: all ? 'has' : 'part', told: true, update: told, ...(!all && { rooms: had }) }
+  }
   // An update that touched only these rooms and saved at least as much is the same find.
   const own = updates.find((u) => hits(u) && -u.d >= change.frames && u.rooms.every(mine))
   return own ? { kind: 'has', update: own } : { kind: 'moved', update: last }
