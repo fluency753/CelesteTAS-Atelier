@@ -427,18 +427,11 @@ const DRAW: Record<string, Draw> = {
   },
   TheoCrystal(g, { x, y }) {
     g.beginPath()
-    g.moveTo(x, y - 20)
-    g.lineTo(x + 7, y - 15)
-    g.lineTo(x + 7, y - 4)
-    g.lineTo(x, y)
-    g.lineTo(x - 7, y - 4)
-    g.lineTo(x - 7, y - 15)
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3
+      g[i ? 'lineTo' : 'moveTo'](x + Math.sin(a) * 10, y - 10 - Math.cos(a) * 10)
+    }
     g.closePath()
-    g.stroke()
-    g.beginPath()
-    ring(g, x, y - 12, 2.2)
-    g.moveTo(x - 3, y - 5)
-    g.quadraticCurveTo(x, y - 11, x + 3, y - 5)
     g.stroke()
   },
   Glider(g, { x, y }) {

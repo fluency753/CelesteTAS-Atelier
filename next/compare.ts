@@ -497,7 +497,6 @@ export function mount(el: HTMLElement, compared: Compared[], o: Options) {
       const bumps = own.length > 0 || e.t === 'Puffer'
       const kills = own.length ? own : e.k === '伤害' || is(v.fire, e, r) ? boxes : []
       if (!than) {
-        g.globalAlpha = live || taken ? 1 : 0.3
         if (e.k === '碰撞' && live) {
           g.fillStyle = colour.wall
           for (const { at } of boxes) g.fillRect(...at)
@@ -508,11 +507,13 @@ export function mount(el: HTMLElement, compared: Compared[], o: Options) {
             hatch(g, at, colour.ink, s, d, { round })
             g.globalAlpha = 1
           }
-        g.fillStyle = g.strokeStyle = e.k === '收集' ? colour.collect : colour.edge
-        g.lineWidth = 1.2 * u
-        entity(g, e, x0, y0, ice)
-        g.globalAlpha = 1
       }
+      const ink = e.k === '收集' ? colour.collect : colour.edge
+      g.globalAlpha = live || taken ? 1 : 0.3
+      g.fillStyle = g.strokeStyle = than ? colour.red : ink
+      g.lineWidth = 1.2 * u
+      entity(g, e, x0, y0, ice)
+      g.globalAlpha = 1
       if (taken || (!live && e.k === '伤害')) continue
       g.lineWidth = u
       g.strokeStyle = than
