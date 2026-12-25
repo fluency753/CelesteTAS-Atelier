@@ -31,12 +31,14 @@ const repo = world()
 const FIVE = [1, 2, 3, 4, 5].map((n): [string, string[]] => ['r-0' + n, [`${20 + n},R`, `${10 + n},R,J`]])
 repo.commit('More rooms', { '6C.tas': timed(FIVE) }, day(1))
 /** The official file of a chapter, with the first line of a room some frames shorter. */
-function faster(chapter: string, room: string, by: number) {
-  const text = repo.at(repo.head, chapter + '.tas')!
+function faster(chapter: string, room: string, by: number, sha = repo.head) {
+  const text = repo.at(sha, chapter + '.tas')!
   const lines = split(text)
   const line = lines[lines.indexOf('#lvl_' + room) + 1].trim()
   return change(text, [[line, [line.replace(/^\d+/, (n) => String(+n - by))]]], by)
 }
+/** The official file of 7C got faster in its second room. */
+repo.commit('-1f 7C.tas from Ada', { '7C.tas': faster('7C', 'r-02', 1) }, day(2))
 
 test('a file goes into the folder of its number, whatever the database calls the two', () => {
   eq(spot('2b-r-02-u1', '2B_r-02_1f.tas'), '2b-r-02-u1/2B_r-02_1f.tas')
@@ -678,6 +680,25 @@ test('what visitors sent in: the commands, their account and the backup', async 
     eq(theirsToo.map((c) => routed(c)), [old, old]) // prettier-ignore
     eq([routed(compare[0], 'new'), routed(compare[3], 'new')], [old, old])
     eq(await sync(ours('r-01')), [[], [id4]])
+    await host.query('delete from atelier_desk.submissions where id=$1', [id])
+  })
+
+  await t.test('one from before the official file went on in another room', async () => {
+    const theirs = faster('7C', 'r-01', 2, repo.commits[0].sha)
+    const id = await decide(await send({ kind: 'tas', text: theirs, how: '早 2 帧起跳' }), true)
+    await played(mine, [id], true)
+    const { entry } = (await row(id)).d
+    eq([entry.rooms, entry.frames, entry.base.commit], [['r-01'], 2, repo.commits[0].sha])
+    const changes = [{ room: 'r-01', frames: 2, single: 'single/7C_r-01_2f.tas', text: theirs, sent: id }]
+    eq(await sync([...ours('r-01'), { chapter: '7C', text: faster('7C', 'r-01', 2), changes }]), [[], []])
+    const { entries, chapters } = (await ask<Index>('Kai', 'index.json')).answer
+    eq(
+      entries.filter((e) => e.chapter === '7C').map((e) => [e.id, e.rooms, e.frames, e.status]),
+      [[id, ['r-01'], 2, 'verified']],
+    )
+    eq(chapters['7C'].faster_by, 2)
+    eq((await row(id)).d.entry, entry, 'and nothing of theirs is written')
+    await sync(ours('r-01'))
     await host.query('delete from atelier_desk.submissions where id=$1', [id])
   })
 

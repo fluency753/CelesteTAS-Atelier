@@ -354,7 +354,9 @@ export async function build(
       const others = new Set(named.filter((_, j) => j !== i).flat())
       const blocks = diff(f, singles[i]).filter((b) => {
         const room = b.room.split('#')[0]
-        return named[i].includes(room) || !others.has(room)
+        // What a visitor sent in stays as it was made. Where the official file went on since, the rest of it is
+        // only an older version of that.
+        return named[i].includes(room) || (!c.编号 && !others.has(room))
       })
       must(blocks.length, `${id} ${c.房间}：单处文件和官方版没有不同`)
       return blocks
