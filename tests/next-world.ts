@@ -171,6 +171,7 @@ function route(chapter: string, text: string, reads: Reads, kind: string) {
   const row = (c: string) => c.repeat(n)
   const zero = Array(n).fill(0)
   return {
+    格式: 'celeste-route/2',
     章: chapter,
     sha256: hash(text),
     n,
@@ -282,7 +283,10 @@ export async function folder(dir: string, repo: Repo, mine: Mine[], words: strin
       附属文件: id === '5A' ? ['5S.tas'] : [],
     })
     if (id === '5S') continue
-    put(`routes/rooms/${id}.json`, JSON.stringify({ rooms: ['r-01', 'r-02', 'r-03'].map(map) }))
+    put(
+      `routes/rooms/${id}.json`,
+      JSON.stringify({ 格式: 'celeste-rooms/2', rooms: ['r-01', 'r-02', 'r-03'].map(map) }),
+    )
     if (!tracks.includes(id)) continue
     const { reads } = await repo.textAt(repo.head, id + '.tas')
     add(id, official, reads, { 版本: '官方现行版', 提交: repo.log(id + '.tas')[0].sha.slice(0, 7) })

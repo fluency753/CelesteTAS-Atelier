@@ -50,9 +50,6 @@ import { wholeRuns } from './next-whole.js'
 
 /** Raise this when the way routes are cut changes, so that a sync replaces the pieces. */
 const CUTTER = 4
-/** Exports of the first format have nothing new to cut: what the site has of them stays, and stays as it is
- *  named, until those of the second take their place. */
-const cutter = (raw: Buffer) => (raw.subarray(0, 40).includes('"celeste-route/1"') ? 2 : CUTTER)
 /** Words of the list for which the site has its own. */
 const WORDS: [theirs: RegExp, ours: string][] = [
   [/照[搬抄](?:官方版?)?/g, '接续官方版'],
@@ -626,10 +623,11 @@ export async function build(
   const plans = new Map<string, { made: string; rooms: Map<string, RoomMap> }>()
   for (const id of CHAPTERS) {
     const raw = read(`routes/rooms/${id}.json`)
-    const { 格式, rooms: list } = JSON.parse(raw.toString()) as { 格式?: string; rooms: RoomMap[] }
+    const { 格式, rooms: list } = JSON.parse(raw.toString()) as { 格式: string; rooms: RoomMap[] }
+    must(格式 === 'celeste-rooms/2', `${id}：房间图的格式是 ${格式}，要用现在的工具重导`)
     plans.set(id, { made: hash(raw).slice(0, 12), rooms: new Map(list.map((r) => [r.name, r])) })
     for (const r of list) {
-      const drawn = JSON.stringify(mapOf(r, 格式 === 'celeste-rooms/1'))
+      const drawn = JSON.stringify(mapOf(r))
       maps.push({
         chapter: id,
         room: r.name,
@@ -646,7 +644,7 @@ export async function build(
     const plan = plans.get(t.章)!
     const raw = read('routes/' + t.路线)
     const some = only ? '-' + hash(only.join()).slice(0, 6) : ''
-    const made = `${cutter(raw)}-${hash(raw).slice(0, 12)}-${plan.made}${some}`
+    const made = `${CUTTER}-${hash(raw).slice(0, 12)}-${plan.made}${some}`
     must(hash(unsplit(lines)) === t.sha256, `${t.路线}：和它对应的 .tas 对不上`)
     must(times(lines)[t.计时种类]?.frames === t.总计时, `${t.路线}：计时和 .tas 对不上`)
     if (before.tracks.get(sha) === made) {
@@ -654,6 +652,7 @@ export async function build(
       return
     }
     const track = JSON.parse(raw.toString()) as Track
+    must(track.格式 === 'celeste-route/2', `${t.路线}：格式是 ${track.格式}，要用现在的工具重导`)
     const timed = track.t.split('1').length - 1 + track.没放的
     must(timed === t.总计时, `${t.路线}：逐帧加起来 ${timed} 帧，应该是 ${t.总计时} 帧`)
     const all = cut(track, flat(lines, reads, path), plan.rooms)

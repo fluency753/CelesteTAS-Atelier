@@ -43,6 +43,7 @@ function route(mv: Track['mv']): Track {
   const zero = Array<number>(n).fill(0)
   const keys = Object.fromEntries([...'jcdmrlzaw'].map((k) => [k, row('0')]))
   return {
+    格式: 'celeste-route/2',
     ...{ 章: '1A', sha256: '', n, 总计时: n, 计时种类: '章节计时', 没放的: 0, tas展开后行数: n },
     ...{ 段: [{ 行: [0, n - 1] }], 行号: [[0, 0]], 插入: [], 事件: [[29, 'room', 'b']] },
     ...{ 房间: [['a', 0, 29], ['b', 30, 59]] as Track['房间'] }, // prettier-ignore
@@ -73,11 +74,6 @@ test('the map has what touches the player, and areas that change how a room is p
     ['Strawberry#5', 'Seeker#6', 'WindTrigger#7'],
   )
   eq([map.ents[1].b, map.ents[1].b2], [[[6, 6, -3, -3]], [['伤', 12, 8, -6, -2]]])
-  // One of the first format stays what it was.
-  eq(
-    mapOf(maps.get('a')!, true).ents.map((e) => e.id),
-    ['Strawberry#5', 'Seeker#6'],
-  )
 })
 
 test('a berry follows into the next room until it counts, and one that lies there still does not', () => {

@@ -245,22 +245,6 @@ test('the new site: sync, pages and the official repository', async (t) => {
     )
   })
 
-  await t.test('exports of the first format are not cut anew, those of the second are', async () => {
-    const other = mkdtempSync(join(tmpdir(), 'atelier-formats-'))
-    await folder(other, repo, [], [], ['2B'])
-    const at = (file: string) => join(other, 'routes', file)
-    const [{ 路线 }] = JSON.parse(readFileSync(at('index.json'), 'utf8')) as { 路线: string }[]
-    const none = { entries: [], tracks: new Map<string, string>() }
-    const cutter = async (format: number) => {
-      for (const [file, what] of Object.entries({ [路线]: 'route', 'rooms/2B.json': 'rooms' })) {
-        const { 格式, ...rest } = JSON.parse(readFileSync(at(file), 'utf8'))
-        writeFileSync(at(file), JSON.stringify({ 格式: `celeste-${what}/${format}`, ...rest }))
-      }
-      const { tracks } = await build(other, EXTRA, seeds.chapters, none, repo.textAt)
-      return tracks.map((x) => x.d.made.split('-')[0])
-    }
-    eq([await cutter(1), await cutter(2)], [['2'], ['4']])
-  })
   await t.test('two changes that meet on the same lines: our file says how that room is played', async () => {
     const [r1, r2, r3] = ROOMS['2B'].map(([, lines]) => lines)
     const line = r2[2]
@@ -1104,6 +1088,11 @@ test('the new site: sync, pages and the official repository', async (t) => {
     eq(await told({ ...third, sha256: 'f'.repeat(64) }, second), 1)
     eq(await told({ ...third, 改自: 'abcdef0' }, second), 1)
     eq(await told({ ...third, 总计时: 1 }), 1, 'its keys can still be compared')
+    const route = join(dir, 'routes', third.路线)
+    const kept = readFileSync(route, 'utf8')
+    writeFileSync(route, kept.replace('celeste-route/2', 'celeste-route/1'))
+    eq(await told(third), 1)
+    writeFileSync(route, kept)
     writeFileSync(list, '[{')
     const { rows } = await sync({ leads: [] }, true)
     notes.push(...rows.notes.filter((x) => /没放上去|读不了/.test(x)))
@@ -1113,10 +1102,11 @@ test('the new site: sync, pages and the official repository', async (t) => {
       /^没放上去的上一版：以前\\2B_3\.tas：SHA-256 对不上/,
       /^没放上去的上一版：.*abcdef0/,
       /^没放上去的路线：.*计时和 \.tas 对不上/,
+      /^没放上去的路线：.*格式是 celeste-route\/1，要用现在的工具重导/,
       /^routes\/index_上一版\.json 读不了，先当没有：/,
     ].entries())
       assert.match(notes[i], what)
-    eq(notes.length, 5)
+    eq(notes.length, 6)
 
     rmSync(list)
     const last = await sync({ leads: [] }, true)
