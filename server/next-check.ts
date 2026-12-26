@@ -24,7 +24,7 @@ import { baseline, isDashless } from '../next/baselines.js'
 import { HIDDEN, LIMITS, WHOLE_RUN, comments, forbidden, mostOf, unrolled } from '../next/desk.js'
 import { Problem, hash } from './core.js'
 import type { Base, Brief, Chapter, Detail, Other } from './next-data.js'
-import { diff, leadKeys, played, shape, startsOf, type Block, type Files } from './next-diff.js'
+import { diff, leadKeys, played, shape, startsOf, withOurs, type Block, type Files } from './next-diff.js'
 import {
   moment,
   officialText,
@@ -159,7 +159,7 @@ async function opened(text: string, of: Of, known: Known, lead = false) {
   const ours = on && (await known.file(on.sha))
   if (on && ours === undefined) throw Error(`the text of ${on.name} is missing`)
   // It is put where the official one is, and reads the same files.
-  const against: Files = on ? { name: path, lines: split(ours!), reads } : f
+  const against = on ? withOurs(f, split(ours!)) : f
   const what = on ? '收录版' : '官方版'
   const whole = flat(against.lines, reads, against.name)
   const most = mostOf(chapter)

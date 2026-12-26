@@ -13,6 +13,7 @@ import {
   rooms,
   split,
   strange,
+  times,
   whichFile,
   type Fingerprint,
   type Update,
@@ -21,7 +22,7 @@ import {
 import { action, fromText, match } from '../next/keys.js'
 import { here, zone } from '../next/time.js'
 import { sameAs } from '../scripts/next-build.js'
-import { apply, diff, whole } from '../server/next-diff.js'
+import { apply, diff, shape, whole, withOurs } from '../server/next-diff.js'
 import { cut, type Track } from '../server/next-routes.js'
 import { BASELINES, SENDABLE, baseline } from '../next/baselines.js'
 import { CHAPTERS, credit, fileRooms, gather, moment } from '../server/next-official.js'
@@ -239,6 +240,40 @@ test('a file handed in is compared with the version it was made from', async () 
   eq(strange(['  10,R', 'EvalLua, x = 1', '#note', 'Read,5S'], ['read']), [[2, 'EvalLua, x = 1']])
 })
 
+test('which of ours a file was made from, when the first official versions had hardly a room', async () => {
+  const name = '9S.tas'
+  const ids = ['a', 'b', 'c', 'd', 'e', 'f'].map((r) => 'm-' + r)
+  const all = (less: Record<string, number>) =>
+    timed(ids.map((r, i): [string, string[]] => [r, [`${20 + i},R`, `${30 + i - (less[r] ?? 0)},L`]]))
+  const repo = world()
+  repo.commit('Begun', { [name]: timed([['m-a', ['20,R', '30,L']]]) }, at(2))
+  repo.commit('All of it', { [name]: all({}) }, at(3))
+  const { now, history } = (await repo.record()).chapters['9S']
+  const own = all({ 'm-b': 1, 'm-c': 1, 'm-d': 1, 'm-e': 1 })
+  const keys = (text: string) => fingerprints(rooms(flat(split(text))))
+  const { time, frames } = times(split(own))['章节计时']!
+  const ours = { sha: 'x', name, time, frames, timing: now.kind, commit: now.commit, rooms: keys(own) }
+  const today = { ...now, rooms: rooms(flat(split(all({})))) }
+  // It has the only room of the first version as that had it, and two others than ours.
+  const made = (less: Record<string, number>) => check(all(less), today, history, {}, [ours])
+  const on = made({ 'm-b': 1, 'm-c': 2, 'm-d': 2, 'm-e': 1 })
+  eq([on.from?.sha, on.yours.map((r) => r.id)], ['x', ['m-c', 'm-d']])
+  // With a single change of ours it was made from the official one, as before.
+  const off = made({ 'm-b': 1 })
+  eq([off.from, off.base?.commit, off.yours.map((r) => r.id)], [undefined, now.commit, ['m-b']])
+})
+test('a file that is read back by the one it reads', () => {
+  const file = (a: number, b: number) => split(`#lvl_a\n  ${a},R\n   5,J\n\n#lvl_b\n  ${b},L\n\nRead,9,End\n`)
+  const [official, ours, theirs] = [file(20, 30), file(18, 30), file(18, 27)]
+  const reads = { '9.tas': split('#Begin\nRead,9S,lvl_a,lvl_b\n#End\n   7,D\n'), '9S.tas': official }
+  const f = { name: '9S.tas', lines: official, reads }
+  const on = withOurs(f, ours)
+  const blocks = diff(on, theirs)
+  eq(blocks.map((b) => [b.room, b.file, b.old, b.new]), [['b', '9S.tas', ['30,L'], ['27,L']]]) // prettier-ignore
+  eq(shape(on, blocks).rooms, ['b'])
+  eq(apply(on, blocks).lines.map((l) => l.trim()), theirs.map((l) => l.trim())) // prettier-ignore
+  eq(withOurs({ ...f, reads: {} }, ours).reads, {})
+})
 test('one label twice in a row', () => {
   const ids = (text: string) => rooms(flat(split(text))).map((r) => [r.id, r.n])
   eq(ids('#lvl_a\n#lvl_a\n  5,R\n'), [['a', 5]])

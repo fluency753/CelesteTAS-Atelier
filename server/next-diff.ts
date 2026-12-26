@@ -26,6 +26,12 @@ export type Block = {
 /** A chapter's official files: the main one by name, the others by the name `Read` uses. */
 export type Files = { name: string; lines: string[]; reads: Reads }
 
+/** The same with a file of ours in the place of the main one. Another that reads the main one reads ours then. */
+export const withOurs = (f: Files, lines: string[]): Files => ({
+  ...{ ...f, lines },
+  reads: f.name in f.reads ? { ...f.reads, [f.name]: lines } : f.reads,
+})
+
 const isLabel = (s: string) => LABEL.test(s)
 /** Keys, or a command. */
 const does = (s: string) => !/^\s*(?:$|#|\*{3})/.test(s) && !TIME.test(s)

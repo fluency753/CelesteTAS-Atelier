@@ -15,7 +15,7 @@ import type {
   TextPage,
   Updates,
 } from '../next/api.js'
-import { flat, frames, split } from '../next/core.js'
+import { flat, frames, split, times } from '../next/core.js'
 import { fromText } from '../next/keys.js'
 import { unpack } from '../next/route.js'
 import { Refused, build, type Extra } from '../scripts/next-build.js'
@@ -1424,6 +1424,29 @@ test('the new site: sync, pages and the official repository', async (t) => {
       eq((await call(`routes/${v.route}.json`)).status, 200)
     }
     await (await sync({ leads: [] }, true)).go()
+
+    // Once it is another file the one before is still known, for whoever went on with that. Nobody keeps it in the
+    // folder: the site has it.
+    const [n1, keys1] = d.line.split(/,(.*)/)
+    const newer = change(d.was, [[d.line, ['2,D', `${+n1 - 4},${keys1}`]]], 2)
+    writeFileSync(join(dir, row1.我们.文件), newer)
+    const [clock2] = Object.values(times(split(newer)))
+    const row2 = {
+      ...row1,
+      改动: [{ ...row1.改动[0], 帧: 2 }],
+      我们: {
+        ...{ ...row1.我们, 'SHA-256': hash(newer), 比官方快几帧: 2 },
+        计时: { ...row1.我们.计时, 时间: clock2!.time, 帧: clock2!.frames },
+      },
+    }
+    put([row2, p.row], [official])
+    await (await sync({ leads: [] }, true)).go()
+    eq((await sync({ leads: [] }, true)).n, 0)
+    const { collected: ever } = await get<HistoryPage>('history/1d.json')
+    eq(
+      ever.map((f) => [f.sha, f.rooms.length]),
+      [newer, d.text].map((text) => [hash(text), 1]),
+    )
 
     // An empty list says that there are none any more.
     put([])

@@ -45,6 +45,7 @@ import {
   shape,
   startsOf,
   whole,
+  withOurs,
   type Block as Change,
   type Files,
 } from '../server/next-diff.js'
@@ -850,7 +851,7 @@ export async function build(
     const f = await openFiles(chapter, n)
     const ours = from && (files.get(from.sha)?.body ?? (await before.file?.(from.sha)))
     must(!from || ours, `找不到 ${name} 改自的那一份收录版 ${from?.name}`)
-    const against: Files = ours ? { ...f, lines: split(ours.toString()) } : f
+    const against = ours ? withOurs(f, split(ours.toString())) : f
     const what = from ? `收录版（${from.frames} 帧）` : ` ${moment(history.v[n][0]).slice(0, 10)} 的官方版`
 
     const labels = (l: string[]) => rooms(flat(l, f.reads, f.name)).map((r) => r.id)
@@ -1164,20 +1165,29 @@ export async function build(
     ),
   ])
   const put = join(folder, '以前')
-  const lying = (existsSync(put) ? readdirSync(put) : []).flatMap((name) => {
+  type Lying = { name: string; id: string; sha: string; last: number; at: number; body?: Buffer }
+  const lying = (existsSync(put) ? readdirSync(put) : []).flatMap((name): Lying[] => {
     const [, id, sha] = /^(\w+)_([0-9a-f]{12})\.tas$/.exec(name) ?? []
     return sha ? [{ name, id, sha, last: +went.has(sha), at: statSync(join(put, name)).mtimeMs }] : []
   })
+  // Of the other kinds nobody puts them there. The site has every file that ever was ours.
+  for (const { id } of chapters.filter((c) => !CHAPTERS.includes(c.id)))
+    for (const [at, v] of (before.chapters?.get(id)?.versions ?? []).entries()) {
+      const sha = v.sha.slice(0, 12)
+      const body = await before.file?.(v.sha)
+      if (!bases.has(sha)) bases.set(sha, v.base)
+      if (body) lying.push({ name: `${id}_${sha}.tas`, id, sha, last: +went.has(sha), at, body })
+    }
   for (const chapter of chapters) {
     const [ours] = chapter.ours
     const has = (sha: string) =>
       [...chapter.ours, ...(chapter.older ?? [])].some((f) => f.sha.startsWith(sha))
-    if (!ours || !CHAPTERS.includes(chapter.id)) continue
+    if (!ours) continue
     const more = lying.filter((f) => f.id === chapter.id && !has(f.sha))
     for (const f of more.sort((a, b) => b.last - a.last || b.at - a.at)) {
       if ((chapter.older?.length ?? 0) >= KEPT && !f.last) break
       await late('没放上去的旧收录版', async () => {
-        const body = read(join('以前', f.name))
+        const body = f.body ?? read(join('以前', f.name))
         must(hash(body).startsWith(f.sha), `${f.name}：SHA-256 对不上`)
         const lines = split(body.toString())
         const timing = times(lines)[ours.timing]

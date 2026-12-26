@@ -422,7 +422,11 @@ export type Collected = Timing & {
  *  go on with ours. A room of ours can be back at the official keys. */
 export function whichOurs(rs: Pick<Room, 'id' | 'h'>[], ours: Collected[], history: History) {
   const mine = new Map(rs.map((r) => [r.id, r.h]))
-  const apart = (rooms: Fingerprint[]) => rooms.filter(([id, h]) => mine.get(id) !== h).length
+  // A room that only one of the two has counts as well: some of the first versions of a file are a single room.
+  const apart = (rooms: Fingerprint[]) => {
+    const has = new Set(rooms.map(([id]) => id))
+    return rooms.filter(([id, h]) => mine.get(id) !== h).length + rs.filter((r) => !has.has(r.id)).length
+  }
   let best: { from: Collected; base: ReturnType<typeof described>; changed: number } | null = null
   for (const from of ours) {
     const version = history.v.findLast((v) => v[3] === from.commit)
