@@ -19,6 +19,7 @@ import { count } from '../scripts/next-desk.js'
 import { CAPS, config, judge } from '../scripts/next-judge.js'
 import { hash, uid } from '../server/core.js'
 import { makeApp } from '../server/http.js'
+import { later } from '../server/later.js'
 import { A_DAY, DRAWING, LOST, cloudOf, put } from '../server/next-cloud.js'
 import type { Older, Ours } from '../server/next-data.js'
 import { undraw } from '../server/next-drawn.js'
@@ -131,7 +132,9 @@ async function ours(chapter: string, texts: string[] = [], claims = 0) {
 
 /* ---------- the site, with the cloud and without ---------- */
 const ORIGIN = 'http://localhost:5180'
-const app = makeApp(env.db, ORIGIN, users, repo.fetch, { url: sky.url, key: KEY })
+/** Here nothing is played before somebody asks for it. By itself: see the end. */
+const idle = () => {}
+const app = makeApp(env.db, ORIGIN, users, repo.fetch, { url: sky.url, key: KEY }, idle)
 const plain = makeApp(env.db, ORIGIN, users, repo.fetch, undefined)
 type Who = { cookie?: string; token?: string }
 async function signIn(id: string): Promise<Who> {
@@ -160,7 +163,9 @@ async function send(text: string, who = Lin) {
 }
 const again = (id: string, rev: number, text: string, who = Lin) =>
   ask(who, 'submissions/' + id, { ...form(text), rev }, 'PUT')
+const tenMinutesLater = () => db.query("delete from atelier.quotas where id like 'judge-soon:%'")
 async function played(id: string, who = Lin) {
+  await tenMinutesLater()
   const { status, answer } = await ask<Sent>(who, `submissions/${id}/judge`, {})
   eq(status, 200, JSON.stringify(answer))
   return answer
@@ -663,7 +668,7 @@ test('turned away at the door, or not there at all', async () => {
   sky.key = KEY
   eq((await played(id)).stage, 'listed')
 
-  const nowhere = makeApp(env.db, ORIGIN, users, repo.fetch, { url: 'http://127.0.0.1:9/x', key: KEY })
+  const nowhere = makeApp(env.db, ORIGIN, users, repo.fetch, { url: 'http://127.0.0.1:9/x', key: KEY }, idle)
   const other = await send(faster(official('3B'), 'r-02', 2))
   const { status, answer } = await ask<Sent>(Lin, `submissions/${other}/judge`, {}, 'POST', nowhere)
   eq([status, answer.stage, answer.simulated], [200, 'waiting', undefined])
@@ -779,7 +784,7 @@ test('one connection to the database is enough, and it is free while a file is p
   process.env.VERCEL = '1'
   const single = new DB(pool(env.url))
   try {
-    const small = makeApp(single, 'https://atelier.example', undefined, repo.fetch, sky)
+    const small = makeApp(single, 'https://atelier.example', undefined, repo.fetch, sky, idle)
     const secret = uid('at')
     await putRow(env.db, 'agents', { id: 'g_1', name: 'Tool', type: 'ai', owner: 'Lin', scopes: ['candidate:write'] }) // prettier-ignore
     await putRow(env.db, 'tokens', { id: hash(secret), owner: 'Lin', agent: 'g_1', expires: new Date(Date.now() + 864e5).toISOString() }) // prettier-ignore
@@ -795,6 +800,118 @@ test('one connection to the database is enough, and it is free while a file is p
     delete process.env.VERCEL
     await single.pool.end()
   }
+})
+
+/* ---------- by itself ---------- */
+/** The site as it is in public, on one of the computers it runs on: `going` is what goes on after the answer. */
+function quick(waits = false) {
+  const going: Promise<void>[] = []
+  const later = (work: () => Promise<void>) => {
+    const one = work()
+    going.push(one)
+    return waits ? one : undefined
+  }
+  const site = makeApp(env.db, ORIGIN, users, repo.fetch, { url: sky.url, key: KEY }, later)
+  const sendTo = (text: string, who = Lin, method = 'POST', path = 'submissions', more = {}) =>
+    ask<{ id: string }>(who, path, { ...form(text), ...more }, method, site)
+  return { site, going, done: () => Promise.all(going), sendTo }
+}
+/** Nobody is said to be at anything any more. */
+const idleNow = async () =>
+  (await db.query("select from atelier.quotas where id like 'cloud-now:%' and used<>0")).rowCount === 0
+test('what a program sends in is played and drawn, also when it never comes back', async () => {
+  const secret = uid('at')
+  await putRow(env.db, 'agents', { id: 'g_2', name: 'Tool', type: 'ai', owner: 'Lin', scopes: ['candidate:write'] }) // prettier-ignore
+  await putRow(env.db, 'tokens', { id: hash(secret), owner: 'Lin', agent: 'g_2', expires: new Date(Date.now() + 864e5).toISOString() }) // prettier-ignore
+  sky.draw = (q) => ({ body: drawnBy(q) })
+  let go = () => {}
+  const held = new Promise<void>((done) => (go = done))
+  sky.first = () => held
+  const { sendTo, done, going } = quick()
+  const { status, answer } = await sendTo(faster(official('2B'), 'r-02', 2), { token: secret })
+  // The answer does not wait for it.
+  eq([status, (await row(answer.id)).stage, going.length], [201, 'waiting', 1])
+  go()
+  await done()
+  eq([(await row(answer.id)).stage, await steps(answer.id)], ['listed', ['sent', 'counted', 'listed']])
+  eq([sky.asked.length, sky.drawn.length, await drawnRows(), await idleNow()], [1, 1, 1, true])
+  // Whoever asks afterwards is told what is known.
+  eq((await played(answer.id)).stage, 'listed')
+  eq(sky.asked.length, 1)
+})
+test('whoever asks in the meantime waits for it, also on another computer', async () => {
+  let go = () => {}
+  const held = new Promise<void>((done) => (go = done))
+  sky.first = () => held
+  const { site, sendTo, done } = quick()
+  const { id } = (await sendTo(faster(official('2B'), 'r-02', 2))).answer
+  while (!sky.asked.length) await new Promise((done) => setTimeout(done, 10))
+  const both = [ask<Sent>(Lin, `submissions/${id}/judge`, {}, 'POST', site), ask<Sent>(Lin, `submissions/${id}/judge`, {})] // prettier-ignore
+  await new Promise((done) => setTimeout(done, 300))
+  go()
+  for (const { answer } of await Promise.all(both)) eq(answer.stage, 'listed')
+  await done()
+  eq([sky.asked.length, await idleNow()], [1, true])
+})
+test('sent once more it is played once more, and a lead is not played', async () => {
+  const { sendTo, done, going } = quick()
+  const dead = faster(official('2B'), 'r-02', 2, { paper: 'die r-02 4' })
+  const { id } = (await sendTo(dead)).answer
+  await done()
+  eq([(await row(id)).stage, (await row(id)).log.at(-1).reason], ['waiting', '死在 r-02，进房后第 4 帧'])
+  eq((await sendTo(faster(official('2B'), 'r-02', 2), Lin, 'PUT', 'submissions/' + id, { rev: 1 })).status, 200) // prettier-ignore
+  await done()
+  eq([(await row(id)).stage, sky.asked.length, going.length], ['listed', 2, 2])
+  const lead = { kind: 'lead', chapter: '3A', rooms: ['r-02'], how: '再高一点就够到了' }
+  eq((await sendTo(faster(official('3A'), 'r-02', 1), Lin, 'POST', 'submissions', lead)).status, 201)
+  eq([going.length, sky.asked.length], [2, 2])
+})
+test('nobody answers, or it goes wrong here: it is sent in all the same, and waits', async (t) => {
+  const { sendTo, done } = quick()
+  sky.first = () => ({ status: 500 })
+  const one = await sendTo(faster(official('2B'), 'r-02', 2))
+  await done()
+  eq([one.status, await steps(one.answer.id), sky.asked.length, await idleNow()], [201, ['sent'], 1, true])
+  // The page comes right after that and is told so. Nobody is asked again before some time has gone by.
+  sky.first = undefined
+  const { answer } = await ask<Sent>(Lin, `submissions/${one.answer.id}/judge`, {})
+  eq([answer.stage, answer.simulated, sky.asked.length], ['waiting', undefined, 1])
+  eq((await played(one.answer.id)).stage, 'listed')
+  const said: unknown[][] = []
+  t.mock.method(console, 'error', (...all: unknown[]) => void said.push(all))
+  const query = db.query.bind(db) as (...all: unknown[]) => unknown
+  const broken = t.mock.method(db, 'query', (...all: unknown[]) => {
+    if (/cloud-now/.test(String(all[1]))) throw new TypeError('zqwritten')
+    return query(...all)
+  })
+  const two = await sendTo(faster(official('3B'), 'r-02', 2))
+  await done()
+  broken.mock.restore()
+  eq([two.status, await steps(two.answer.id)], [201, ['sent']])
+  eq(said, [['Atelier judge', { id: two.answer.id, what: 'TypeError' }]])
+  eq((await played(two.answer.id)).stage, 'listed')
+})
+test('the host is told what still goes on, and where it cannot be told the answer waits', async (t) => {
+  const at = Symbol.for('@vercel/request-context')
+  const all = globalThis as unknown as Record<symbol, unknown>
+  t.after(() => void delete all[at])
+  const told: Promise<void>[] = []
+  let ended = 0
+  const work = async () => {
+    await new Promise((done) => setTimeout(done, 20))
+    ended++
+  }
+  all[at] = { get: () => ({ waitUntil: (going: Promise<void>) => void told.push(going) }) }
+  eq([await later(work), ended, told.length], [undefined, 0, 1])
+  await told[0]
+  for (const [i, host] of [undefined, {}, { get: () => undefined }, { get: () => ({}) }].entries()) {
+    all[at] = host
+    await later(work)
+    eq([ended, told.length], [2 + i, 1])
+  }
+  const { sendTo } = quick(true)
+  const { answer } = await sendTo(faster(official('2B'), 'r-02', 2))
+  eq((await row(answer.id)).stage, 'listed')
 })
 
 /* ---------- who may ask, and what is said about it ---------- */
@@ -823,7 +940,7 @@ test('neither the secret nor the file is in the log or in an answer', async (t) 
   for (const way of ['log', 'info', 'warn', 'error', 'debug'] as const)
     t.mock.method(console, way, (...all: unknown[]) => void said.push(all.map((x) => inspect(x)).join(' ')))
   // As in public, where these are written down.
-  const site = makeApp(env.db, 'https://atelier.example', undefined, repo.fetch, sky)
+  const site = makeApp(env.db, 'https://atelier.example', undefined, repo.fetch, sky, idle)
   const cookie = Lin.cookie!
   const headers = { cookie, origin: 'https://atelier.example', 'content-type': 'application/json' }
   const post = async (path: string, body: object) => {
@@ -840,6 +957,7 @@ test('neither the secret nor the file is in the log or in an answer', async (t) 
   sky.first = () => ({ status: 500 })
   const answers = [await post(`submissions/${id}/judge`, {})]
   sky.first = undefined
+  await tenMinutesLater()
   answers.push(await post(`submissions/${id}/judge`, {}))
   eq(said.length, 2, said.join('\n'))
   assert.match(said[0], new RegExp(`^'Atelier judge' \\{ id: '${id}', what: 'status 500', ms: ${LOST} \\}$`))

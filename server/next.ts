@@ -23,7 +23,7 @@ import { check } from './core.js'
 import { accountRoutes } from './next-account.js'
 import { archiveRoutes } from './next-archive.js'
 import { allRooms, collected, framesNow } from './next-check.js'
-import type { Cloud } from './next-cloud.js'
+import type { Cloud, Later } from './next-cloud.js'
 import { MOVED, SIMULATED, deskRoutes } from './next-desk.js'
 import { DRAWN } from './next-drawn.js'
 import { NOBODY, people, peopleIn, scores, type People, type Score } from './next-people.js'
@@ -124,6 +124,7 @@ export function nextRoutes(
   github: Fetch = fetch,
   tryOut?: string[],
   cloud?: Cloud,
+  later?: Later,
 ) {
   const { pool } = db
   const rows = async <T>(sql: string, values: unknown[] = []) => (await pool.query(sql, values)).rows as T[]
@@ -671,6 +672,7 @@ export function nextRoutes(
     },
     tryOut,
     cloud,
+    later,
   )
   accountRoutes(app, db, shared)
   return { on: shared.on }

@@ -49,6 +49,7 @@ import {
   put,
   route,
   type Cloud,
+  type Later,
   type Outcome,
   type Player,
 } from './next-cloud.js'
@@ -257,6 +258,7 @@ export function deskRoutes(
   tryOut?: string[],
   /** Where files are played at once. */
   cloud?: Cloud,
+  later: Later = (work) => void work(),
 ) {
   const rows = async <T>(sql: string, values: unknown[] = [], on: Pick<PoolClient, 'query'> = db.pool) =>
     (await on.query(sql, values)).rows as T[]
@@ -660,6 +662,7 @@ export function deskRoutes(
         )
         return id
       })
+      if (s.kind === 'tas') await atOnce(id)
       return c.json({ id, rev: 1 }, 201)
     }),
   )
@@ -705,6 +708,7 @@ export function deskRoutes(
         )
         return r.rev + 1
       })
+      if (s.kind === 'tas') await atOnce(c.req.param('id')!)
       return c.json({ id: c.req.param('id'), rev })
     }),
   )
@@ -787,7 +791,10 @@ export function deskRoutes(
     const known = async () => ({ ...(await site.known()), github })
     let out: Outcome = { is: 'later' }
     try {
-      if (await left(`${r.id} ${r.rev}`, 'judge-try', 2, 30 * DAY, 1))
+      // Without an answer it is asked once more, and not at once: the page comes right after what is sent in.
+      const turn = (kind: string, max: number, seconds: number) =>
+        left(`${r.id} ${r.rev}`, kind, max, seconds, 1)
+      if ((await turn('judge-soon', 1, 600)) && (await turn('judge-try', 2, 30 * DAY)))
         out = await judged(r, await known(), play)
     } catch (e) {
       if (!(e instanceof Problem)) throw e
@@ -871,13 +878,51 @@ export function deskRoutes(
       await spend(cost - DRAWING.lost)
     }
   }
-  /** What is being played or drawn, so that somebody who asks again waits for the same answer. */
+  /** What is being played or drawn here, so that somebody who asks in the meantime waits for the same answer. */
   const playing = new Map<string, Promise<void>>()
   const once = (key: string, work: () => Promise<void>) => {
     const now = playing.get(key) ?? work().finally(() => playing.delete(key))
     playing.set(key, now)
     return now
   }
+  /** The same with every other computer that the site runs on. Whoever comes second only waits, at most so long. */
+  const alone = (key: string, patience: number, work: () => Promise<void>) =>
+    once(key, async () => {
+      const turn = (n: number, max: number) => left(key, 'cloud-now', max, 600, n)
+      if (await turn(1, 1)) return work().finally(() => turn(-1, 0))
+      await turn(-1, 0)
+      for (const end = Date.now() + patience; Date.now() < end && !(await turn(0, 0));)
+        await new Promise((done) => setTimeout(done, 1000))
+    })
+  const fresh = async (id: string) =>
+    (await rows<Row>(`select ${COLUMNS},body from atelier_desk.submissions where id=$1`, [id]))[0]
+  const unplayed = (r?: Row) => r?.stage === 'waiting' && r.kind === 'tas' && !simulatedOf(r.log)
+  /** Has it played, unless somebody knows already how it goes. */
+  const settle = async (r: Row, cloud: Cloud) =>
+    unplayed(r) &&
+    alone(`${r.id} ${r.rev}`, PATIENCE, async () => {
+      const now = await fresh(r.id)
+      if (unplayed(now) && now.rev === r.rev) await playNow(now, cloud)
+    })
+  const picture = (id: string, cloud: Cloud) =>
+    alone('draw ' + id, DRAWING.patience, async () => {
+      const now = await fresh(id)
+      if (now) await drawNow(now, cloud)
+    })
+  /** What is sent in is played by itself, and drawn when that lets it in. Nobody has to come back and ask for it: not
+   *  every program does, and a page can be closed. */
+  const atOnce = (id: string) =>
+    cloud &&
+    later(async () => {
+      const begun = Date.now()
+      try {
+        await settle(await fresh(id), cloud)
+        if (Date.now() - begun < PATIENCE - DRAWING.lost) await picture(id, cloud)
+      } catch (e) {
+        // Then it waits for the other simulator.
+        console.error('Atelier judge', { id, what: e instanceof Problem ? e.code : (e as Error).name })
+      }
+    })
   if (cloud) {
     const mine = async (c: Context) => {
       const a = await writer(c)
@@ -890,12 +935,10 @@ export function deskRoutes(
       on(async (c) => {
         const begun = Date.now()
         const { a, r } = await mine(c)
-        if (r.stage === 'waiting' && r.kind === 'tas' && !simulatedOf(r.log))
-          await once(`${r.id} ${r.rev}`, () => playNow(r, cloud))
+        await settle(r, cloud)
         const now = await one(c, a)
         // A page says how it went and asks for the picture then. A program does not come back for that.
-        if (a.agent && Date.now() - begun < PATIENCE - DRAWING.lost)
-          await once(`draw ${r.id}`, () => drawNow(now, cloud))
+        if (a.agent && Date.now() - begun < PATIENCE - DRAWING.lost) await picture(r.id, cloud)
         return c.json(sent(now, a) satisfies Sent)
       }),
     )
@@ -903,7 +946,7 @@ export function deskRoutes(
       '/api/next/submissions/:id{[0-9][a-z0-9-]*}/draw',
       on(async (c) => {
         const { r } = await mine(c)
-        await once(`draw ${r.id}`, () => drawNow(r, cloud))
+        await picture(r.id, cloud)
         const [{ yes }] = await rows<{ yes: boolean }>(IS_DRAWN, [r.sha])
         return c.json({ drawn: yes })
       }),

@@ -667,8 +667,9 @@ try {
     await p.getByRole('link', { name: '‹ 我交的' }).click()
     await p.locator('.stc').filter({ hasText: '待审' }).waitFor()
     eq(sky.asked.length, 1)
-    // The page about them asks as well, and it comes among the public ones.
+    // The page about them asks as well, when some time has gone by, and it comes among the public ones.
     gone = false
+    await env.db.pool.query("delete from atelier.quotas where id like 'judge-soon:%'")
     await to('/#mine')
     await p.locator('.stc').filter({ hasText: '待审' }).waitFor({ state: 'detached' })
     eq(sky.asked.length, 2)
@@ -877,6 +878,7 @@ try {
     const card = p.locator('.use')
     const words = async (e: Locator) => (await e.innerText()).replace(/\s+/g, ' ')
     await go(p, '/#6c-r-01-lead')
+    await p.locator('.cmp[aria-busy=false]').waitFor()
     assert.match(await words(card), /^线索，没做成，没核过。还差 2 帧。补上以后可能省 1f。/)
     assert.match(await words(card), /放得到底，总计时不变（-0f）.*状态 线索 -0f，还没做成/)
     eq(await p.locator('main h2').first().innerText(), '两条路线')
@@ -889,6 +891,7 @@ try {
     await fits(p, 'a lead with its keys')
     // This one was made from ours, and she dies on the way.
     await go(p, '/#2b-r-03-lead')
+    await p.locator('.cmp[aria-busy=false]').waitFor()
     assert.match(await words(card), /不一定放得到底。.*改自 收录版/)
     eq(await p.locator('#nb').innerText(), '乙，这条线索')
     eq(await p.locator('#na').innerText(), '甲，收录版')

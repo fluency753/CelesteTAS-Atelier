@@ -44,6 +44,10 @@ export const A_DAY = 120_000
  *  It is nice to have, so it leaves enough of the day to play one more file. */
 export const DRAWING = { patience: 30_000, lost: 25_000, a_day: A_DAY - LOST }
 
+/** Goes on with something after the answer is out. The host may not be able to: then this ends with the work, and the
+ *  answer waits for it. The work itself never throws. */
+export type Later = (work: () => Promise<void>) => Promise<void> | void
+
 export type Question = { chapter: string; lines: string[]; official: Text & { path: string } }
 /** Both files as they were played, and by which version. */
 export type Played = { official: Ran; sent: Ran; sim: string }

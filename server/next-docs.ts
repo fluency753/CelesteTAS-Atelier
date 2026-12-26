@@ -7,11 +7,12 @@ import { LIMITS } from '../next/desk.js'
 const PLAYED = {
   en: (o: string, cloud: boolean) =>
     cloud
-      ? `It is played on a simulator:
-   POST ${o}/api/next/submissions/<id>/judge right after sending it, without a body. That takes
-   seconds, a minute at most, and answers with what submissions.json has about it. "stage" is "listed": it got to
-   the end alive in the time it claims, and is on the site, a chapter with a picture of the way it goes. "simulated" says "passed" and it still waits: only what
-   it saves in our file has to be counted, then it is. "failed" or "unsure": "reason" says why. Put it right with
+      ? `It is played on a simulator as soon as it is there. To
+   hear how it went, POST ${o}/api/next/submissions/<id>/judge right after sending it, without a body.
+   That waits until it is played, some seconds, a minute at most, and answers with what submissions.json has about
+   it. "stage" is "listed": it got to the end alive in the time it claims, and is on the site, a chapter with a
+   picture of the way it goes. "simulated" says "passed" and it still waits: only what it saves in our file has to be
+   counted, then it is. "failed" or "unsure": "reason" says why. Put it right with
    PUT and ask again, or it waits for an administrator. No "simulated": nobody could play it now. It is played
    later, do not send it again. A lead always waits for an administrator, and so does 9NMG: no simulator can tell
    whether a file uses the big glitch.`
@@ -21,8 +22,8 @@ const PLAYED = {
    simulator can tell whether a file uses the big glitch.`,
   zh: (o: string, cloud: boolean) =>
     cloud
-      ? `交完马上 POST ${o}/api/next/submissions/<编号>/judge，不用带内容，当场用模拟器从头放一遍。
-   一般几秒，最多一分钟，答的和 submissions.json 里的那一条一样：
+      ? `交上来就自动用模拟器从头放一遍。想知道放得怎样，交完马上 POST ${o}/api/next/submissions/<编号>/judge，
+   不用带内容，它等放完再答，一般几秒，最多一分钟，答的和 submissions.json 里的那一条一样：
    stage 是 listed 的，放通过了，已经公开，单章的页面上有画面。simulated 里 is 是 passed、stage 还是 waiting 的，也放通过了，
    只差算并进收录版快几帧，算好就公开。is 是 failed 或者 unsure 的，reason 写着为什么：改好用 PUT 再交，
    再请求一次；不改就等管理员看。没有 simulated 的，这会儿放不了，晚点会自动放，不用再交。
@@ -349,7 +350,7 @@ export function openapi(origin: string, cloud = false) {
     add(
       'post',
       '/submissions/{id}/judge',
-      'Has a file played now, and answers with it as in submissions.json: listed, or "simulated" says what is wrong. Without "simulated" it is played later.',
+      'Waits until a file is played, which begins when it is sent in, and answers with it as in submissions.json: listed, or "simulated" says what is wrong. Without "simulated" it is played later.',
       { token: true },
     )
     add(

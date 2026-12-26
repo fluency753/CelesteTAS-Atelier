@@ -1,4 +1,5 @@
 import { makeApp } from '../server/http.js'
+import { later } from '../server/later.js'
 import { DB, pool } from '../server/store.js'
 
 let app: ReturnType<typeof makeApp> | undefined
@@ -12,7 +13,8 @@ export default {
       .replace(/\/$/, '')
     if (!process.env.DATABASE_URL)
       return Response.json({ error: { code: 'DATABASE_NOT_CONFIGURED' } }, { status: 503 })
-    app ??= makeApp(new DB(pool(process.env.DATABASE_URL)), origin)
+    const db = () => new DB(pool(process.env.DATABASE_URL!))
+    app ??= makeApp(db(), origin, undefined, undefined, undefined, later)
     const url = new URL(req.url)
     const path = url.searchParams.get('__route')
     if (path) {

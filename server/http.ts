@@ -6,7 +6,7 @@ import { check, hash, Problem, uid } from './core.js'
 import type { DB } from './store.js'
 import { DiscordFailure, discordOAuth } from './discord.js'
 import { passwordAuth } from './login.js'
-import { cloudOf } from './next-cloud.js'
+import { cloudOf, type Later } from './next-cloud.js'
 import { closed, guide, openapi } from './next-docs.js'
 import { nextRoutes } from './next.js'
 import { markSignedIn, requestBody, source, whoIs } from './session.js'
@@ -31,13 +31,14 @@ function giveSession(ctx: Context, secret: string) {
   })
   markSignedIn(ctx)
 }
-/** `github` and `cloud` stand in for the network in tests. */
+/** `github` and `cloud` stand in for the network in tests. `later`: how something goes on after the answer. */
 export function makeApp(
   db: DB,
   origin: string,
   devUsers?: string[],
   github?: Fetch,
   cloud = cloudOf(process.env),
+  later: Later = (work) => void work(),
 ) {
   const demo = !!devUsers
   check(
@@ -165,7 +166,7 @@ export function makeApp(
     return c.redirect(destination)
   }
   app.get('/api/auth/login', (c) => discord(c))
-  const { on } = nextRoutes(app, db, origin, github, devUsers, cloud)
+  const { on } = nextRoutes(app, db, origin, github, devUsers, cloud, later)
   // The same sign-in, from a page and back to it.
   app.get(
     '/api/next/login',
