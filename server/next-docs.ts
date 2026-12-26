@@ -13,10 +13,12 @@ const PLAYED = {
    the end alive in the time it claims, and is on the site. "simulated" says "passed" and it still waits: only what
    it saves in our file has to be counted, then it is. "failed" or "unsure": "reason" says why. Put it right with
    PUT and ask again, or it waits for an administrator. No "simulated": nobody could play it now. It is played
-   later, do not send it again. A lead always waits for an administrator.`
+   later, do not send it again. A lead always waits for an administrator, and so does 9NMG: no simulator can tell
+   whether a file uses the big glitch.`
       : `It is played on a simulator, which
    takes minutes and sometimes hours. If it gets to the end alive in the time it claims, it is on the site.
-   If not, "simulated" says why, and it waits for an administrator. A lead always does.`,
+   If not, "simulated" says why, and it waits for an administrator. A lead always does, and so does 9NMG: no
+   simulator can tell whether a file uses the big glitch.`,
   zh: (o: string, cloud: boolean) =>
     cloud
       ? `交完马上 POST ${o}/api/next/submissions/<编号>/judge，不用带内容，当场用模拟器从头放一遍。
@@ -24,9 +26,10 @@ const PLAYED = {
    stage 是 listed 的，放通过了，已经公开。simulated 里 is 是 passed、stage 还是 waiting 的，也放通过了，
    只差算并进收录版快几帧，算好就公开。is 是 failed 或者 unsure 的，reason 写着为什么：改好用 PUT 再交，
    再请求一次；不改就等管理员看。没有 simulated 的，这会儿放不了，晚点会自动放，不用再交。
-   线索都是管理员看过才公开。`
+   线索都是管理员看过才公开。9NMG 也是：用没用大漏洞，模拟器看不出来。`
       : `交上来会自动用模拟器放一遍，一般几分钟，有时要等几个小时。从头放到尾、没死、计时对得上，就公开；
-   没放通过的，simulated 里写着为什么，等管理员看。线索都是管理员看过才公开。`,
+   没放通过的，simulated 里写着为什么，等管理员看。线索都是管理员看过才公开。9NMG 也是：用没用大漏洞，
+   模拟器看不出来。`,
 }
 const GUIDE = {
   en: (o: string, cloud: boolean) => `CelesteTAS Atelier | guide for programs | ${o}

@@ -2,7 +2,7 @@
 import { again, header, signIn } from './account.js'
 import type { Index } from './api.js'
 import { Refused, ask, whoami } from './ask.js'
-import { CLOUD, type Decision, type Review, type Sent, type SentPage } from './desk.js'
+import { CLOUD, HOLDS, type Decision, type Review, type Sent, type SentPage, type Simulated } from './desk.js'
 import {
   $,
   INDEX,
@@ -68,11 +68,11 @@ function stands(e: Sent): [text: string, color: string, dot: string] {
   if (e.kind === 'lead') return ['已进列表', 'lead', 'lead']
   return e.played ? ['实机验过', 'fast', 'verified'] : ['待实机', 'wait', 'unverified']
 }
+const outcome = (s: Simulated) =>
+  `自动审核${s.is === 'failed' ? '没通过' : s.reason?.startsWith(HOLDS) ? '' : '没核成'}`
 /** What the simulator had against a file that still waits. */
 const against = ({ stage, simulated: s }: Sent) =>
-  stage !== 'waiting' || !s || s.is === 'passed'
-    ? ''
-    : `<b>自动审核${s.is === 'failed' ? '没通过' : '没核成'}：</b>${esc(s.reason)}。`
+  stage !== 'waiting' || !s || s.is === 'passed' ? '' : `<b>${outcome(s)}：</b>${esc(s.reason)}。`
 const said = (e: Sent) => against(e) && against(e) + '<br>'
 const dotted = ([text, , dot]: string[]) => `<span class="st ${dot}">${text}</span>`
 const saves = (e: Sent) =>
@@ -273,7 +273,7 @@ function decide(e: SentPage): Html {
   const { simulated: sim } = e
   const by = sim && `（模拟器版本 ${esc(sim.sim)}）`
   const watch = [
-    against(e) && `自动审核${sim!.is === 'failed' ? '没通过' : '没核成'}${by}：${esc(sim!.reason)}。`,
+    against(e) && `${outcome(sim!)}${by}：${esc(sim!.reason)}。`,
     same.length && !listed ? `按键和已经收的一模一样：${same.map(which).join('、')}。不用再收。` : '',
     some.length ? `文件里多出来 ${e.comments.length} 行注释：${lines(some)}` : '',
     more.length ? `<details><summary>其余 ${more.length} 行注释</summary>${lines(more)}</details>` : '',
@@ -299,7 +299,7 @@ function decide(e: SentPage): Html {
           : sim.is === 'passed'
             ? `，在模拟器里从头放到尾也是这么多${by}`
             : listed
-              ? `，自动审核${sim.is === 'failed' ? '没通过' : '没核成'}${by}：${esc(sim.reason)}`
+              ? `，${outcome(sim)}${by}：${esc(sim.reason)}`
               : ''
       }。`
   const first = listed

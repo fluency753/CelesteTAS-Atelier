@@ -78,7 +78,6 @@ test('a file against the official one', () => {
   const is = (sent: Ran, says = 3, official = o, kind: '章节计时' | '文件计时' = '章节计时') =>
     verdict('2B', official, sent, says, kind)
   const passed: Verdict = { is: 'passed' }
-  const unsure = (why: string, room?: string) => ({ is: 'unsure', why, room })
   eq(is(ran(part({ chapter: 897 }))), passed)
   // One frame more or less in what is written, and it does not hold.
   eq(is(ran(part({ chapter: 897 })), 2), { is: 'off', says: 2, saves: 3 })
@@ -127,6 +126,7 @@ test('a file against the official one', () => {
   eq(is(ran(part({ chapter: 897 })), 3, { failed: 'cut' }), unsure('official'))
   eq(is(ran(part({ chapter: 897 })), 3, ran(part({ stop: 'done', over: false }))), unsure('official'))
 })
+const unsure = (why: string, room?: string) => ({ is: 'unsure', why, room })
 test('a file of another kind has to do what that one is there for', () => {
   type Is = Extract<Ran, { of: number }>
   const o: Is = {
@@ -157,7 +157,15 @@ test('a file of another kind has to do what that one is there for', () => {
   // It is told before the time, which can be wrong as well.
   eq(is('3SH', { got: [], parts: [part({ chapter: 700 })] }).is, 'missing')
   // In the chapters only the time counts. Without the big glitch or without a dash it is not about berries either.
-  for (const id of ['3A', '9NMG', '1D']) eq(is(id, { got: [] }), passed, id)
+  for (const id of ['3A', '1D']) eq(is(id, { got: [] }), passed, id)
+  // No simulator can tell whether that one uses the big glitch. Everything else is told as ever.
+  const nmg = is('9NMG', { got: [] })
+  eq(nmg, { is: 'unsure', why: 'glitch', saves: 3 })
+  eq(told(nmg), '放得到底，快 3 帧；用没用大漏洞要管理员看')
+  eq(told(verdict('9NMG', o, faster, 3, '章节计时', 1)), '放得到底，快 2 帧；用没用大漏洞要管理员看')
+  eq(is('9NMG', { parts: [part({ chapter: 898 })] }), { is: 'off', says: 3, saves: 2 })
+  eq(is('9NMG', { parts: [part({ chapter: 897, deaths: [['n-1', 2]] })] }).is, 'dead')
+  eq(is('9NMG', { parts: [part({ chapter: 897, leaves: 1 })] }), unsure('leaves'))
   // Nobody said it.
   const unsaid = { is: 'unsure', why: 'unsaid', room: undefined }
   for (const none of [is('3SH', { got: undefined }), is('3SH', {}, { ...o, got: undefined })])

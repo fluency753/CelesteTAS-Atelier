@@ -14,6 +14,7 @@ import { clock, fingerprints, flat, rooms, split, times } from '../next/core.js'
 import type { Sent, SentPage } from '../next/desk.js'
 import { people, users } from '../scripts/fixtures.js'
 import { local } from '../scripts/local.js'
+import { count } from '../scripts/next-desk.js'
 import { CAPS, config, judge } from '../scripts/next-judge.js'
 import { hash, uid } from '../server/core.js'
 import { makeApp } from '../server/http.js'
@@ -58,10 +59,10 @@ repo.commit('Scene', { '9.tas': order('9', 'cutscene r-03') }, at(3))
   repo.commit('More rooms', { '5A.tas': change(official('5A').replace('Read,5S,Start,End', put), [], -long) }, at(3)) // prettier-ignore
 }
 /** A file that is about a berry, the heart and the cassette, one about the golden berry, one that goes back to the map
- *  once it has the cassette, and one that nobody can play to its end. */
+ *  once it has the cassette, one that nobody can play to its end, and the one without the big glitch. */
 {
   const two = (id: string) => timed(ROOMS['1A'].slice(0, 2).map(([, l], i) => [`${id}-0${i}`, l]))
-  repo.commit('Two rooms', { '1SHC.tas': two('t'), '9NMG.tas': two('n') }, at(3))
+  repo.commit('Two rooms', { '1SHC.tas': two('t'), '9S.tas': two('m'), '9NMG.tas': two('n') }, at(3))
   const say = (id: string, ...what: string[]) => ({
     [baseline(id)!.path]: official(id).replace(
       /\n(?=.*Time: )/,
@@ -72,7 +73,7 @@ repo.commit('Scene', { '9.tas': order('9', 'cutscene r-03') }, at(3))
     ...say('3HC', 'berry strawberry r-02 4', 'heart', 'cassette'),
     ...say('3AG', 'berry golden r-02 9'),
     ...say('1SHC', 'cassette', 'return_to_map t-01'),
-    ...say('9NMG', 'unsupported n-00'),
+    ...say('9S', 'unsupported m-00'),
   }, at(3)) // prettier-ignore
 }
 const frames = (text: string) => Object.values(times(split(text)))[0]!.frames
@@ -361,6 +362,25 @@ test('a file that has what was found in the chapters: what it takes with that is
   eq((await row(both)).stage, 'waiting')
   await db.query("delete from atelier_next.chapters where id='3HC'")
 })
+test('no simulator can tell whether the big glitch is in it: it holds, and an administrator lets it in', async () => {
+  const [one, two] = [await send(less('9NMG', 2)), await send(less('9NMG', 1), Kai)]
+  const said = await played(one)
+  const reason = '放得到底，快 2 帧；用没用大漏洞要管理员看'
+  eq([said.stage, said.simulated], ['waiting', { is: 'unsure', reason, sim: 'cloud-paper' }])
+  eq([await steps(one), await isPublic(one)], [['sent', 'tried'], false])
+  // The other simulator leaves that one alone, and says the same about one that it plays itself.
+  const lines: string[] = []
+  const run = () => judge(db, { folder, write: true, say: (s) => lines.push(s), fetcher: repo.fetch, caps })
+  await run()
+  await run()
+  const line = `  ${two}：${reason.replace('2', '1')}。记下原因了，留在待审。`
+  eq([lines, await steps(two), await isPublic(two)], [[line, '没有新稿。'], ['sent', 'tried'], false])
+  // Nobody can count it into the list either.
+  const c = { id: one, frames: 2, rooms: ['n-00'], into: '222', on: 'official' }
+  await assert.rejects(count(db, c, true, repo.fetch), /还不能算/)
+  eq((await ask(Admin, `submissions/${one}/decision`, { rev: 1, accept: true })).status, 200)
+  eq([(await row(one)).stage, await isPublic(one)], ['listed', true])
+})
 test('nobody says what she got, or the official one is not played to its end: the other simulator has a look', async () => {
   const part = {
     ...{ start: 'a', stop: 'complete', detail: '', room: 'z', over: true, deaths: [], leaves: 0, rest: '' },
@@ -375,7 +395,7 @@ test('nobody says what she got, or the official one is not played to its end: th
   const id = await send(less('3HC', 2))
   eq([(await played(id)).simulated, await steps(id)], [undefined, ['sent']])
   sky.first = undefined
-  const far = await send(less('9NMG', 1))
+  const far = await send(less('9S', 1))
   eq([(await played(far)).simulated, await steps(far)], [undefined, ['sent']])
   // That one says so, and an administrator decides.
   await judge(db, { folder, write: true, say: () => {}, fetcher: repo.fetch, caps })

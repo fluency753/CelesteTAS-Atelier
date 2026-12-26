@@ -304,7 +304,7 @@ export async function judge(db: Pool, { folder, write, hold = false, say, fetche
               : '会进列表'
             : '会记下原因，留在待审'
         say(
-          `  ${id}：${v.is === 'passed' ? '通过，' : v.is === 'unsure' ? '没核成，' : '没通过，'}${told(v)}。${done}`,
+          `  ${id}：${v.is === 'passed' ? '通过，' : v.is !== 'unsure' ? '没通过，' : v.why === 'glitch' ? '' : '没核成，'}${told(v)}。${done}`,
         )
       } catch (e) {
         if (e instanceof Refused) throw e

@@ -144,6 +144,8 @@ export const BASELINES: Baseline[] = [
 export const SENDABLE = BASELINES.filter((b) => b.kind !== 'full' && b.kind !== 'other').map((b) => b.id)
 /** Those that are about not dashing: 1D, and the golden run of it. */
 export const isDashless = (id: string) => /^1D/.test(id)
+/** The one without the big glitch. No program can tell whether a file uses it, so somebody looks at each of them. */
+export const isNoGlitch = (id: string) => baseline(id)?.kind === 'nmg'
 const BY = new Map(BASELINES.map((b) => [b.id.toLowerCase(), b]))
 /** However it is written: 3hc, 3HC. */
 export const baseline = (id: string) => BY.get(id.toLowerCase())

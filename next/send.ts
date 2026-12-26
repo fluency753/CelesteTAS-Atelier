@@ -3,7 +3,15 @@
 import { header, signIn } from './account.js'
 import { get, type HistoryPage, type RoomList, type TextPage } from './api.js'
 import { ME, Refused, ask, whoami } from './ask.js'
-import { BASELINES, CATEGORIES, SENDABLE, baseline, isDashless, type Category } from './baselines.js'
+import {
+  BASELINES,
+  CATEGORIES,
+  SENDABLE,
+  baseline,
+  isDashless,
+  isNoGlitch,
+  type Category,
+} from './baselines.js'
 import {
   check,
   clock,
@@ -594,7 +602,8 @@ async function judge(
     k.moved.length && !from
       ? `你是在 ${date(base.date)} 的官方版上改的，官方后来没动过${changed.length > 1 ? '这几间' : '这间'}，照样能交。`
       : ''
-  return answer(true, `快 ${saved} 帧`, say + what, on, old, know)
+  const look = isNoGlitch(id) ? '这一份放通过了还不会公开：用没用大漏洞，要管理员看过。' : ''
+  return answer(true, `快 ${saved} 帧`, say + what, on, old, know, look)
 }
 
 /** Ours can have become a better one since. */

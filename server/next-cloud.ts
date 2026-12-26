@@ -97,7 +97,7 @@ type Entry = Brief & Detail
 export type Player = (q: Question) => Promise<Played | undefined>
 
 /** For these somebody has to look at the file. The others are about the simulator, or for the other one to say. */
-const FOR_PEOPLE: Unsure[] = ['leaves', 'scene', 'beyond', 'parts']
+const FOR_PEOPLE: (Unsure | 'glitch')[] = ['leaves', 'scene', 'beyond', 'parts', 'glitch']
 export async function judged(row: Waiting, known: Known, play: Player): Promise<Outcome> {
   const r = await ready(row, known)
   if ('is' in r) return { is: 'later' }

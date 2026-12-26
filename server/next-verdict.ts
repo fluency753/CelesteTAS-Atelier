@@ -2,9 +2,9 @@
 // cloud, or on the computer of whoever looks after the site (scripts/next-judge.ts). Both answer the same way.
 import { gunzipSync } from 'node:zlib'
 import { z } from 'zod'
-import { baseline } from '../next/baselines.js'
+import { baseline, isNoGlitch } from '../next/baselines.js'
 import { TIME, flat, split, type Fingerprint, type Kind } from '../next/core.js'
-import { LIMITS, type Event } from '../next/desk.js'
+import { HOLDS, LIMITS, type Event } from '../next/desk.js'
 import { Problem, hash } from './core.js'
 import { collected, fromFile, type FromFile, type Known } from './next-check.js'
 import type { Brief, Detail } from './next-data.js'
@@ -55,6 +55,8 @@ export type Verdict =
   | { is: 'refused'; say: string }
   /** Nobody can tell. That says nothing against the file. */
   | { is: 'unsure'; why: Unsure; room?: string }
+  /** It holds. Whether it may be done like that is not for the simulator to say. */
+  | { is: 'unsure'; why: 'glitch'; saves: number }
 export type Unsure =
   | 'cut'
   | 'play'
@@ -135,9 +137,8 @@ export function verdict(id: string, official: Ran, sent: Ran, says: number, kind
   if (less) return less
   // It can skip a scene or carry her to a door. The game allows that and the community does not.
   if (g.saves === says && g.leaves) return unsure('leaves')
-  return g.saves === says && says > 0
-    ? { is: 'passed' }
-    : { is: 'off', says: says - had, saves: g.saves - had }
+  if (g.saves !== says || says <= 0) return { is: 'off', says: says - had, saves: g.saves - had }
+  return isNoGlitch(id) ? { is: 'unsure', why: 'glitch', saves: says - had } : { is: 'passed' }
 }
 /** The end of the last chapter, which the simulator does not have. Whoever stands before it and has the same keys
  *  left as the official one ends like that one. */
@@ -192,6 +193,7 @@ export function told(v: Verdict): string {
     case 'refused':
       return v.say.replace(/。$/, '').slice(0, 300)
     case 'unsure':
+      if (v.why === 'glitch') return `${HOLDS}快 ${v.saves} 帧；用没用大漏洞要管理员看`
       return `${v.room && at(v.room) ? `放到 ${at(v.room)}，` : ''}${WHY[v.why]}`
   }
 }

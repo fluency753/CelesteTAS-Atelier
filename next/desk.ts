@@ -148,6 +148,8 @@ export type Event = {
 /** How the versions of the simulator in the cloud begin. The other one is on the computer of whoever looks after
  *  the site. */
 export const CLOUD = 'cloud-'
+/** How `reason` begins for a file that holds and that somebody has to look at all the same. */
+export const HOLDS = '放得到底，'
 /** What the simulator said to a file since it was last sent. */
 export function simulatedOf(log: Event[]): Simulated | undefined {
   const e = log.slice(log.findLastIndex((e) => e.what === 'sent')).findLast((e) => e.sim)
