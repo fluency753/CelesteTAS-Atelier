@@ -214,6 +214,28 @@ try {
     )
     assert.ok(right.x > left.x + left.width)
     eq([await words(beside), await beside.getAttribute('data-s')], ['9NMG暂无线索', 'none'])
+    // Its name is longer than those of the chapters: the frames it is faster by never lie on it, or on what follows.
+    const { height } = p.viewportSize()!
+    for (const w of [1280, 900, 390, 320]) {
+      await p.setViewportSize({ width: w, height })
+      const lies = await beside.evaluate((tile) => {
+        const mark = Object.assign(document.createElement('span'), { className: 'n up', textContent: '-88f' })
+        tile.querySelector('.nm')!.append(mark)
+        const is = mark.getBoundingClientRect()
+        // The words themselves: a box that is too small for its words tells nothing.
+        const on = ['.n', '.nil'].map((of) => {
+          const range = document.createRange()
+          range.selectNodeContents(tile.querySelector(of)!)
+          const b = range.getBoundingClientRect()
+          return b.left < is.right && b.right > is.left && b.top + 2 < is.bottom && b.bottom - 2 > is.top
+        })
+        const out = is.right > tile.getBoundingClientRect().right
+        mark.remove()
+        return [...on, out]
+      })
+      eq(lies, [false, false, false], `at ${w}`)
+    }
+    await p.setViewportSize({ width, height })
     eq(await p.locator('main .tabs a').allInnerTexts(), ['单章', '收集', '金草莓', '整局'])
     eq(await p.locator('main .tabs a[aria-current]').innerText(), '单章')
     await below.click()
@@ -909,8 +931,10 @@ try {
     eq(await p.locator('#na').innerText(), '甲，收录版')
     assert.match(await p.locator('#what').innerText(), /乙死在第 39 帧。$/)
     await p.locator('#fw').focus()
-    for (let i = 0; i < 9; i++) await p.keyboard.press('Shift+ArrowRight')
-    await p.locator('#lead').filter({ hasText: '乙死在第 39 帧' }).waitFor()
+    // Keys do nothing until the browser has told that the picture came into view.
+    const dies = p.locator('#lead').filter({ hasText: '乙死在第 39 帧' })
+    for (let i = 0; i < 99 && !(await dies.count()); i++) await p.keyboard.press('Shift+ArrowRight')
+    await dies.waitFor()
     await fits(p, 'a lead that dies')
     await go(p, '/#all-lead')
     eq(

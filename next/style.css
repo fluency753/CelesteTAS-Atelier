@@ -1893,11 +1893,12 @@ fieldset:disabled :is(input, textarea) {
 .files.long li {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-.files.long .nm {
+/* A name that can be too long to have the mark beside it. */
+:is(.files.long, .beside) .nm {
   flex-wrap: wrap;
   gap: 2px 7px;
 }
-.files.long .n.up {
+:is(.files.long, .beside) .n.up {
   margin-inline-start: 0;
 }
 .files small {
@@ -1973,10 +1974,10 @@ fieldset:disabled :is(input, textarea) {
   .chs .side span {
     padding-inline: 14px;
   }
-  .under .ch {
+  :is(.under, .beside) .ch {
     grid-template-columns: minmax(90px, max-content) 94px 1fr;
   }
-  .under .nm {
+  :is(.under, .beside) .nm {
     white-space: nowrap;
     padding-inline-end: 14px;
   }
