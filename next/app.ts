@@ -125,7 +125,7 @@ function line(e: Head, inChapter: boolean, to: string) {
   const gap = first ? `<b>${first}。</b>` : ''
   return `<li><div class="row" data-s="${tone(e)}"><a class="rm to" href="${to}">${inChapter ? '' : `<b>${short(e.chapter)}</b> `}${placeList(e.rooms)}${partOf(e)}</a>${saves(e)}
 <span class="how">${gap}${how(e)}</span><span class="meta">
-<span class="stc">${status(e.status)}${marked(e.official)}</span>
+<span class="stc">${status(e.status, e.plays_through)}${marked(e.official)}</span>
 <span class="who">${credit(e)}</span>${stamp(e.uploaded)}</span></div></li>`
 }
 const list = (es: Head[], inChapter = false, to = (e: Head) => '#' + e.id) =>
@@ -447,7 +447,7 @@ Content-Type: application/json
 
 {"kind": "tas", "text": "整份 .tas", "how": "怎么省的，一句话", "by": "归属，比如 某某 with 某模型"}
 
-{"kind": "lead", "chapter": "${e.chapter}", "rooms": ["${e.rooms[0]}"], "how": "怎么省的", "by": "归属", "gap": "还差多少", "frames": 1, "tried": ["试过什么"]}`)}</pre>
+{"kind": "lead", "chapter": "${e.chapter}", "rooms": ["${e.rooms[0]}"], "how": "怎么省的", "by": "归属", "gap": "还差多少", "frames": 1, "tried": ["试过什么"], "text": "整份 .tas，可以不附"}`)}</pre>
 <p class="after">不收的时候，回答里的 <code>error.details.say</code> 写着为什么。交过的用同一个令牌取 <code>submissions.json</code>，一条的全部内容在 <code>submissions/编号.json</code>，模拟器放得怎样写在 <code>simulated</code> 里。${INDEX.at_once ? '交完再 POST 一次 <code>submissions/编号/judge</code>，当场就放，一般几秒出结果。' : ''}退回来的改好以后，用 PUT 交到 <code>submissions/编号</code>，带上看到的 <code>rev</code>。</p>`
   return {
     title: '给 AI',

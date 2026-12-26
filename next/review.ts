@@ -320,9 +320,16 @@ function decide(e: SentPage): Html {
       .filter((x) => x.reason && !x.sim)
       .map((x) => `${day(x.at)} 退回过：${esc(x.reason)}`),
   ].filter(Boolean)
+  const from = entry.made_on
+    ? `收录版（${entry.made_on.frames} 帧）`
+    : base.current
+      ? '现在的官方版'
+      : ` ${date(base.date)} 的官方版`
   const checked = lead
-    ? '网站只查了官方版里有这间房。说得对不对，要你看。'
-    : `网站查过：是 ${e.chapter}，改自${e.entry?.made_on ? `收录版（${e.entry.made_on.frames} 帧）` : base.current ? '现在的官方版' : ` ${date(base.date)} 的官方版`}，${e.pending ? '并进收录版快几帧还没算' : `计时快 ${e.frames} 帧`}，没有官方没用过的指令${same.length ? '' : '，按键和已经收的不重'}。计时是文件里写的${
+    ? e.file
+      ? `附了一份 .tas，网站只查了格式：是 ${e.chapter} 的稿子，改自${from}，没有官方没用过的指令。没放过，说得对不对，要你看。`
+      : '网站只查了官方版里有这间房。说得对不对，要你看。'
+    : `网站查过：是 ${e.chapter}，改自${from}，${e.pending ? '并进收录版快几帧还没算' : `计时快 ${e.frames} 帧`}，没有官方没用过的指令${same.length ? '' : '，按键和已经收的不重'}。计时是文件里写的${
         !sim
           ? `，模拟器还没放过，${INDEX.at_once ? '晚点会自动放' : '一般几分钟，有时要等几个小时'}`
           : sim.is === 'passed'

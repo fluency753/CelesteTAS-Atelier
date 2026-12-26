@@ -30,9 +30,9 @@ const plain = (o: unknown): string =>
   )
 const brief = (e: Entry): Brief => {
   const { id, chapter, rooms, part, order, frames, status, how, by, base, before, after } = e
-  const { taken, alone, with: others, gap, gap_size, done_by } = e
+  const { taken, alone, with: others, gap, gap_size, done_by, on, plays_through } = e
   const all = { id, chapter, rooms, part, order, frames, status, how, by, base, before, after, taken }
-  return { ...all, alone, with: others, gap, gap_size, done_by }
+  return { ...all, alone, with: others, gap, gap_size, done_by, on, plays_through }
 }
 const detail = (e: Entry): Detail => {
   const { detail, caught, flag, alone_note, checked_with, blocks, places, starts, download, tried, sure } = e
@@ -68,6 +68,8 @@ const NAMES: Record<string, string> = {
   tried: '试过什么',
   sure: '怎么量的',
   done_by: '已做成，见哪一处',
+  on: '底稿',
+  plays_through: '放不放得到底',
   ours: '收录版',
   older: '以前的收录版',
   versions: '收录版更新记录',
@@ -237,7 +239,9 @@ export function plan(rows: Rows, have: Stored, seeds: string[]) {
   remember(rows, have, entries)
   /** A file that was ever ours is kept, whether the folder still has it or not. */
   const ever = [...rows.chapters, ...rows.others, ...have.chapters.values()].flatMap((c) => c.versions ?? [])
-  const kept = new Set(ever.map((v) => v.sha))
+  // Neither is one gone that an entry still needs, although this time nobody could read it.
+  const needed = rows.entries.flatMap((e) => [e.download, e.on].flatMap((f) => f?.sha ?? []))
+  const kept = new Set([...ever.map((v) => v.sha), ...needed])
   const files = compare(
     by(rows.files, (f) => f.sha),
     have.files,
@@ -291,8 +295,13 @@ const joined = (rows: Rows, have: Stored) =>
   })
 const keysOf = (e: Entry) => e.blocks?.map((b) => b.new) ?? []
 /** What somebody wrote down about a lead. Where it is comes from the official file. */
-const told = ({ rooms, frames, how, by, gap, gap_size, tried, sure, done_by, base }: Entry) =>
-  plain([rooms, frames, how, by, gap, gap_size, tried, sure, done_by, base.commit])
+const told = (e: Entry) => {
+  const { rooms, frames, how, by, gap, gap_size, tried, sure, done_by, base, after, plays_through } = e
+  return plain([
+    ...[rooms, frames, how, by, gap, gap_size, tried, sure, done_by, base.commit],
+    ...(after ? [after, plays_through] : []),
+  ])
+}
 const nth = (chapter: string) => BASELINES.findIndex((b) => b.id === chapter)
 /** What visitors are told about a sync. */
 export function log(p: Pick<Plan, 'entries'>, rows: Rows, have: Stored, remove = false): Log {
@@ -306,8 +315,8 @@ export function log(p: Pick<Plan, 'entries'>, rows: Rows, have: Stored, remove =
         const apart = status !== 'lead' && !sender && base.text !== files.get(chapter)?.ours?.[0]?.base.text
         return { id, chapter, rooms, part, flag, frames, status, by, ...(apart && { apart }) }
       })
-  /** Not when the same keys are only written down in other lines, or a label was moved. A lead has no keys: there
-   *  it is what is said about it. */
+  /** Not when the same keys are only written down in other lines, or a label was moved. Of a lead it is what is said
+   *  about it that counts, and its keys where it has a file. */
   const other = (id: string) => {
     if (rows.relabelled.includes(id)) return false
     const [was, is] = [have.entries.get(id)!, entries.get(id)!]

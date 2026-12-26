@@ -98,6 +98,7 @@ function shut(lead: boolean): Html {
 <label for="lh">一句话说清怎么省的 <small>比如：早 1 帧出房时人还低 0.1 像素</small></label><textarea id="lh"></textarea>
 <div class="g2"><div><label for="lg">还差多少 <small>可以不填</small></label><input id="lg"></div><div><label for="ln">可能省几 f <small>可以不填</small></label><input id="ln"></div></div>
 <label for="lt">试过什么 <small>可以不填，一行一条</small></label><textarea id="lt"></textarea>
+<label for="lf">附一份 .tas <small>可以不附</small></label><input id="lf">
 <label for="lw">你的名字 <small>会写在条目上</small></label><input id="lw">
 <p class="after"><button type="button">现在不收</button></p></fieldset></form>`,
     }
@@ -157,7 +158,8 @@ function kept(key: string, now: Record<string, string>) {
 /** Says beside the button what the server has against it, or below the field that it is about. */
 export function complain(form: HTMLElement, e: Refused) {
   const said = form.querySelector<HTMLElement>('.said')!
-  const field = e.field && form.querySelector<HTMLElement>(`[name="${CSS.escape(e.field)}"]`)
+  const named = e.field && CSS.escape(e.field)
+  const field = named && form.querySelector<HTMLElement>(`[name="${named}"], [data-field="${named}"]`)
   const ids = e.ids.map((id) => (byId(id) ? link(id) : `<a href="#mine-${esc(id)}">我交的那一条</a>`))
   const again = e.code === 'CHANGED' || e.code === 'NOT_NOW'
   const html = `<span>${esc(e.say)}${ids.length ? `看 ${ids.join('、')}。` : ''}</span>${again ? '<button type="button" class="again">刷新</button>' : ''}`
@@ -251,7 +253,7 @@ export async function sheet(lead: boolean, old?: SentPage): Promise<Html> {
   const intro = paused
     ? `<b>现在暂停收稿，过一阵再来交。</b>${lead ? '' : '可以先在你的浏览器里和官方版比。'}`
     : lead
-      ? '还没做成也能交，写清楚哪间房、怎么省。管理员看过才公开。'
+      ? '还没做成也能交，写清楚哪间房、怎么省，有按键就附一份 .tas。管理员看过才公开。'
       : `先在你的浏览器里和官方版比，点了“交上去”才发出去。${
           INDEX.at_once
             ? '交上来当场用模拟器从头放一遍，一般几秒出结果。放通过就公开，没通过会说死在哪间、差多少，可以马上改了再交。'
@@ -331,9 +333,34 @@ export async function sheet(lead: boolean, old?: SentPage): Promise<Html> {
 <div><label for="f-rooms">哪间房</label><select id="f-rooms" name="rooms" required>${places()}</select></div></div>
 ${how('比如：早 1 帧出房时人还低 0.1 像素')}
 <div class="g2"><div>${input('gap', '还差多少', '比如：高度差 0.3 像素')}</div><div>${input('frames', '可能省几 f', '可以不填', ' inputmode="numeric"')}</div></div>
-${area('tried', '试过什么', '可以不填，一行一条')}${by}${end()}</fieldset></form>`,
+${area('tried', '试过什么', '可以不填，一行一条')}
+<p class="lb">附一份 .tas <small>可以不附。要整份文件，没做完的那几间留着原来的按键</small></p>
+<p class="do" data-field="text" tabindex="-1"><input type="file" id="f-file" class="vh" accept=".tas,.txt,text/plain"><label for="f-file" class="btn">选一份</label><button type="button" id="none">不附了</button><span class="sub" id="has" role="status"></span></p>
+${by}${end()}</fieldset></form>`,
     after() {
       const form = $<HTMLFormElement>('.form')
+      const file = $<HTMLInputElement>('#f-file')
+      const none = $<HTMLButtonElement>('#none')
+      /** What goes along. It is not played, only shown. */
+      const has = (say = now.text ? `附着 ${now.name || '一份 .tas'}` : '') => {
+        $('#has').textContent = say
+        none.hidden = !now.text
+        file.nextElementSibling!.textContent = now.text ? '换一份' : '选一份'
+      }
+      has()
+      file.onchange = async () => {
+        const [f] = file.files!
+        file.value = '' // so that the same file can be chosen again once it was put right
+        if (!f) return
+        if (f.size > LIMITS.file) return has(`${f.name} 太大了，最多 ${LIMITS.file / 1000} KB`)
+        draft.put({ text: await f.text(), name: f.name })
+        has()
+      }
+      none.onclick = () => {
+        draft.put({ text: '', name: '' })
+        has()
+        file.focus()
+      }
       wire(form, () => ({
         kind: 'lead',
         ...words(),
@@ -343,6 +370,7 @@ ${area('tried', '试过什么', '可以不填，一行一条')}${by}${end()}</fi
         // What is not a number goes along as it is, so that the server can say so.
         frames: (/^\d+$/.test(now.frames.trim()) ? +now.frames : now.frames.trim() || undefined) as number,
         tried: now.tried.split('\n').filter((t) => t.trim()),
+        text: now.text || undefined,
       }))
       $<HTMLSelectElement>('#f-chapter').onchange = (e) => {
         draft.put({ chapter: (e.target as HTMLSelectElement).value, rooms: '' })

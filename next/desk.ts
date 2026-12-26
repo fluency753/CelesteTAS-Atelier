@@ -100,7 +100,7 @@ export type SentPage = Sent & {
   entry: (Omit<Page, 'compare'> & { compare: Compared[] }) | null
   /** Where a recording of it is. Always http or https. */
   video?: string
-  /** For a file. `url` answers only its owner and reviewers. */
+  /** For a file, also one that came with a lead. `url` answers only its owner and reviewers. */
   file?: Timing & { url: string; name: string; bytes: number; lines: number; sha256: string }
   /** The file itself, to start from when it is sent again. */
   text?: string
@@ -262,6 +262,8 @@ export type Form = {
       gap?: string
       frames?: number
       tried?: string[]
+      /** A whole .tas with its keys. It is not played: only its size, its lines and its chapter are looked at. */
+      text?: string
     }
 )
 /** POST submissions/<id>/decision. A reason is needed to send it back. */

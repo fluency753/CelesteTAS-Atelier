@@ -215,7 +215,7 @@ export async function head(
     ...(e.sender && { sender: e.sender, ...(e.person && { person: e.person }) }),
     uploaded: at.upload(e.id),
     ...(e.status === 'lead'
-      ? { gap: e.gap, gap_size: e.gap_size, done_by: e.done_by }
+      ? { gap: e.gap, gap_size: e.gap_size, done_by: e.done_by, plays_through: e.plays_through }
       : { alone: e.alone ?? null, with: e.with ?? [] }),
     official: await standing(e, now, history),
     base: {
@@ -235,6 +235,8 @@ export async function head(
   }
 }
 
+/** Said of the keys of a lead, whoever sent it. */
+const NOT_DONE = '这是线索的按键，没做成，也没核过。'
 const APPLY =
   '在 file 里把 from 到 to 这几行换成 new。fits_official_now 为 true 时，行号按官方版现在的文件算；' +
   '为 false 时，按 base.commit 那一版算。几处一起套，从后往前换，行号才不会错位。'
@@ -288,32 +290,14 @@ export function page(
       against: e.on && versions.find((v) => v.id !== 'new' && e.on!.sha.startsWith(v.text))?.id,
     }
   })
-  if (e.status === 'lead')
-    return {
-      ...top,
-      tried: e.tried ?? [],
-      sure: e.sure,
-      official_lines: e.before.flatMap(([room]) => {
-        const at = place.get(room)?.at
-        return at ? [{ room, file: at[0], from: at[1], to: at[1] + at[2] - 1 }] : []
-      }),
-      compare,
-    }
-  const file = e.download!
-  return {
-    ...top,
-    detail: e.detail,
-    merged: merged(e, ours, older),
-    caught_up: caughtUp(e, o),
-    flag: e.flag,
-    alone_note: e.alone_note,
-    checked_with: e.checked_with ?? [],
-    changes: e.blocks!.map((b) => {
+  /** The new keys, line by line and as a whole file. */
+  const keys = (file: NonNullable<Detail['download']>, blocks: Block[]) => ({
+    changes: blocks.map((b) => {
       // Those of a change that was made on our file are lines of that one.
       const by = e.on ? null : moved(b)
       return { ...b, from: b.from + (by ?? 0), to: b.to + (by ?? 0), fits_official_now: by !== null }
     }),
-    apply: e.on ? APPLY_ON : APPLY,
+    apply: (e.status === 'lead' ? NOT_DONE : '') + (e.on ? APPLY_ON : APPLY),
     download: {
       url: fileUrl(origin, file),
       name: file.name,
@@ -323,6 +307,28 @@ export function page(
       replayed: file.replayed,
       needs: file.needs,
     },
+  })
+  if (e.status === 'lead')
+    return {
+      ...top,
+      tried: e.tried ?? [],
+      sure: e.sure,
+      official_lines: e.before.flatMap(([room]) => {
+        const at = place.get(room)?.at
+        return at ? [{ room, file: at[0], from: at[1], to: at[1] + at[2] - 1 }] : []
+      }),
+      ...(e.download && keys(e.download, e.blocks!)),
+      compare,
+    }
+  return {
+    ...top,
+    detail: e.detail,
+    merged: merged(e, ours, older),
+    caught_up: caughtUp(e, o),
+    flag: e.flag,
+    alone_note: e.alone_note,
+    checked_with: e.checked_with ?? [],
+    ...keys(e.download!, e.blocks!),
     compare,
   }
 }
@@ -403,24 +409,32 @@ export function ways(
   if (now) official('official', '官方版（现在的）', now, [today[2], today[3], today[4]])
   if (before !== undefined && before !== today?.[1] && seen.has(before))
     official('base', '官方版（底稿）', seen.get(before)!, e.on ? undefined : e.places[room])
-  if (e.status !== 'lead') {
-    const after = new Map(e.after).get(room)
+  const lead = e.status === 'lead'
+  if (!lead || e.after) {
+    const own = e.download?.sha.slice(0, 12)
+    // Where a lead has the keys that were there before it still comes in another way: worth a look once that is drawn.
+    const same = lead && own && routeOf(own) ? new Map(e.on?.keys ?? e.before).get(room) : undefined
+    const after = new Map(e.after).get(room) ?? same
     const mine = new Map(ours?.rooms).get(room)
     // Our file no longer has the change once it was built on an official version with one of its own.
     const kept = mine !== undefined && !(mine === today?.[1] && after !== mine)
     const add = (id: string, name: string, text: string, hash: string) =>
       out.push({ id, name, source: 'atelier', text, hash, route: routeOf(text) })
     const its = () => {
-      if (!e.download || after === undefined) return
-      const own = e.download.sha.slice(0, 12)
+      if (!own || after === undefined) return
       // When nobody drew its own file, one of ours that had the very same keys there may have been drawn.
       const drawn = older.find((f) => {
         const h = new Map(f.keys ?? f.rooms).get(room)
         return h === after && routeOf(f.sha.slice(0, 12))
       })
-      add('new', '这处的改法', routeOf(own) || !drawn ? own : drawn.sha.slice(0, 12), after)
+      add(
+        'new',
+        lead ? '这条线索' : '这处的改法',
+        routeOf(own) || !drawn ? own : drawn.sha.slice(0, 12),
+        after,
+      )
     }
-    if ((e.sender || left) && !(kept && mine === after)) {
+    if (lead || ((e.sender || left) && !(kept && mine === after))) {
       // Our file does not have it, or has it in another form, and may play the room in a third way.
       its()
       if (kept && mine !== today?.[1]) add('ours', '收录版', ours!.sha.slice(0, 12), mine)

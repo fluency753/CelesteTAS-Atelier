@@ -267,6 +267,29 @@ export const startsOf = (
     }),
   )
 
+/** What a page says of a lead that has a file: how each room is played in it, both those that the lead names and those
+ *  that the file changes. `then`: the rooms of the official version under it. */
+export function leadKeys(f: Files, blocks: Block[], named: (room: string) => boolean, then: Fingerprint[]) {
+  const s = shape(f, blocks)
+  const other = new Map(s.after)
+  const shown = rooms(flat(f.lines, f.reads, f.name)).filter((r) => named(r.id) || other.has(r.id))
+  const old = new Map(then)
+  return {
+    /** The rooms as they are in the file it was made from. */
+    was: fingerprints(shown),
+    changed: s.rooms,
+    entry: {
+      before: shown.map((r): Fingerprint => [r.id, old.get(r.id)!]),
+      after: s.after,
+      blocks,
+      places: Object.fromEntries(
+        shown.map((r) => [r.id, [r.file, r.line, r.raw.length] as [string, number, number]]),
+      ),
+      starts: startsOf(s.places, blocks, blocks),
+    },
+  }
+}
+
 /** The same as one file a player can run: a Read is opened only when a block falls inside it. */
 export function whole(official: Files, blocks: Block[], before: number, after: number) {
   const done = apply(official, blocks)

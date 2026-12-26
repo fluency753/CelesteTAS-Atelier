@@ -296,7 +296,7 @@ test('what visitors sent in: the commands, their account and the backup', async 
   await t.test('played: all of them, or none', async () => {
     const wrong = {
       '2b-r-02-nope': '交来的里没有 2b-r-02-nope',
-      [lead]: `${lead} 是线索，没有文件`,
+      [lead]: `${lead} 是线索，不放`,
       [unread]: `${unread} 还没审，不在列表里`,
       [back]: `${back} 退回了，不在列表里`,
       [gone]: `${gone} 撤回了，不在列表里`,

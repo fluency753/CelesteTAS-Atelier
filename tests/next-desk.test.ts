@@ -1240,6 +1240,69 @@ test('a lead: sent, let in, shown as what it is', async () => {
   eq([batch.sent, batch.by, batch.add.map((e) => [e.id, e.status])], [true, 'Kai', [[one.id, 'lead']]])
 })
 
+test('a lead with a file: nobody plays it, and it says what it is', async () => {
+  await clean()
+  const was = await index()
+  // It does not get to the end, so the timing in it is still that of the official file.
+  const text = faster('4A', 1, 3).replace(/ChapterTime: .*/, 'ChapterTime: 0:06.885(405)') + '# 到这里人低 0.1 像素\n' // prettier-ignore
+  const form = { chapter: '4A', rooms: ['r-02'], frames: 3 }
+  const one = await give(Kai, lead({ ...form, text: '\ufeff' + text }))
+  const page = await sent(Kai, one.id)
+  only(page, SENT_PAGE)
+  eq([page.kind, page.stage, page.pending, page.simulated], ['lead', 'waiting', undefined, undefined])
+  eq([page.text, page.file!.sha256, page.file!.name], [text, hash(text), '4A_r-02_lead.tas'])
+  eq(page.comments.map(([, said]) => said), ['# 到这里人低 0.1 像素']) // prettier-ignore
+  const [part] = page.entry!.changes!
+  eq([part.room, part.old, part.new], ['r-02', [line('4A', 1)], [shorter(line('4A', 1), 3)]])
+  // Nobody else can fetch the keys yet.
+  const [place] = page.entry!.compare
+  const mine = place.versions.find((v) => v.id === 'new')!
+  eq([mine.name, (mine as { raw?: string[] }).raw?.[0]], ['这条线索', shorter(line('4A', 1), 3)])
+  const open = async () => (await app.request(`/api/next/files/${hash(text).slice(0, 12)}/x.tas`)).status
+  eq(await open(), 404)
+  eq((await send(Kai, `submissions/${one.id}/file.tas`)).status, 200)
+  // Put right, and once without a file.
+  const other = lead({ ...form, text: faster('4A', 1, 2) })
+  const { rev } = await ok<One>(again(Kai, one, other))
+  eq((await sent(Kai, one.id)).text, faster('4A', 1, 2))
+  const { rev: rev2 } = await ok<One>(again(Kai, { ...one, rev }, lead(form)))
+  eq([(await sent(Kai, one.id)).file, (await row(one.id)).sha], [undefined, null])
+  await ok(again(Kai, { ...one, rev: rev2 }, lead({ ...form, text })))
+
+  await ok(decide(Admin, await now(one.id), true))
+  const p = await get<Page>(one.id + '.json')
+  eq([p.status, p.sender, p.frames, p.download!.replayed], ['lead', 'Kai', 3, null])
+  eq(await (await app.request(new URL(p.download!.url).pathname)).text(), text)
+  const list = await index()
+  eq([list.chapters['4A'].state, records(list.chapters)], ['leads_only', records(was.chapters)])
+  // Whoever gets it done can play the room the very same way.
+  const done = await listed(Mira, file(faster('4A', 1, 3)))
+  eq((await get<Page>(done.id + '.json')).frames, 3)
+  await ok(withdraw(Kai, await now(one.id)))
+  eq(await open(), 404)
+})
+test('a lead with a file that was made on ours, or that is none of this chapter', async () => {
+  await clean()
+  const on = change(OURS, [[line('2B', 2), [shorter(line('2B', 2))]]], 0)
+  const one = await give(Kai, lead({ chapter: '2B', rooms: ['r-03'], text: on }))
+  const { entry } = await sent(Kai, one.id)
+  eq([entry!.made_on!.frames, entry!.changes!.length, entry!.compare[0].against], [402, 1, 'on'])
+  const wrong: [text: string, code: string, say: RegExp][] = [
+    [official('2B'), 'NOTHING_CHANGED', /一间都没改/],
+    [OURS, 'ALREADY_HERE', /和收录版一模一样/],
+    [faster('3B'), 'UNKNOWN_BASE', /和 2B 的哪一版官方文件都差太多/],
+    ['x'.repeat(130_000), 'TOO_BIG', /文件太大了/],
+    ['1\n'.repeat(8001), 'TOO_BIG', /行数太多了/],
+    [on.replace('#lvl_r-03', 'console kill\n#lvl_r-03'), 'LINE_NOT_ALLOWED', /第 \d+ 行“console kill”/],
+    [on.split('#lvl_r-03')[0], 'OTHER_ROOMS', /少了 r-03。要附整份文件，没做完的那几间留着原来的按键。$/],
+  ]
+  for (const [text, code, say] of wrong) {
+    const no2 = await no(send(Kai, 'submissions', lead({ chapter: '2B', text })), 422)
+    eq([no2.code, no2.field], [code, 'text'])
+    assert.match(no2.say!, say)
+  }
+})
+
 /* ---------- the other kinds of files ---------- */
 test('a file of another kind stands on the page of that file, and in no chapter', async () => {
   await clean()

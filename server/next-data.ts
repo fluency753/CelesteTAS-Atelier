@@ -30,14 +30,15 @@ export type Brief = {
   /** Its public name today. Not stored, but worked out when it is read. */
   person?: string
   base: Base
-  /** Our file of the chapter that it was made on, by whoever sent it in. Then it is only what is new about it:
+  /** Our file of the chapter that it was made on, by whoever sent it in or has a lead. Then it is only what is new about it:
    *  the frames, and the lines to replace, are those against this file, and `base` is the official version
    *  under it. `keys`: the rooms it changes, as they are in this file. */
   on?: Timing & { sha: string; name: string; keys: Fingerprint[] }
   /** Of what a visitor sent in: our file before this was put into it. `rooms` and `frames` are how the two differ,
    *  as the simulator had it, and nobody works them out here. Without a checksum it is the official file. */
   into?: { sha?: string; frames: number }
-  /** The rooms it changes: their keys on the official version, and ours. */
+  /** The rooms it changes: their keys on the official version, and ours. A lead has the rooms it is about here, and
+   *  `after` only when there is a file with its keys. */
   before: Fingerprint[]
   after?: Fingerprint[]
   /** The commit of the official update that is the same find, or a part of it, where the list says so. */
@@ -49,6 +50,8 @@ export type Brief = {
   gap_size?: number
   /** For a lead that came true: the change that did it. */
   done_by?: string
+  /** For a lead with a file: that goes to the end and takes as long as the one it was made from. */
+  plays_through?: boolean
 }
 export type Block = { room: string; file: string; from: number; to: number; old: string[]; new: string[] }
 export type Detail = {

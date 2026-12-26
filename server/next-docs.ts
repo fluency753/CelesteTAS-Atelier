@@ -48,6 +48,8 @@ GET ${o}/api/next/index.json
     golden or full run.
 GET ${o}/api/next/<id>.json
     One place: "changes" are the lines to replace, "download" is the whole .tas, "with" is what it needs.
+    A lead can have these too. Then they are what somebody tried: not done, checked by nobody, and it may stop on
+    the way. With "plays_through" it gets to the end and takes as long as before, a -0f.
     With "caught_up" it saved "was_frames" before the official version did some of it too; "frames" is what is left.
     With "made_on" somebody went on with our file of the chapter: "frames" counts from that one.
     "merged" says whether our file of the chapter has it: now, before (it plays another way there since), not_yet.
@@ -77,6 +79,8 @@ SEND, only when your owner asked you to
    have. Add "chapter":"3SH", an id of official.json, to say which file it is. Without it the site finds out by the
    rooms and the keys, and answers WHICH_FILE when it cannot tell. In a lead it can be any of these too.
    One about collecting or a golden berry has to take along everything the official one does.
+   A lead can have "text" too, a whole .tas with the keys so far. It is not played and may stop on the way: leave the
+   rooms behind it as they were. Only its size, its lines and its chapter are looked at.
    Full runs are not taken: send the change for the file that the run reads, and the run gets faster with it.
    ${PLAYED.en(o, cloud)}
 3. A refusal says what is wrong in error.details.say. What you sent is in GET ${o}/api/next/submissions.json,
@@ -105,6 +109,8 @@ GET ${o}/api/next/index.json
     other_kinds 写法一样，是无冲、收集、金草莓、整局这些稿子自己的，单章里没有。
 GET ${o}/api/next/<编号>.json
     一处的全部内容：changes 是换哪几行，download 是整份 .tas，with 是要和谁一起用。
+    线索也可能带 changes 和 download：那是试到一半的按键，没做成，没核过，不一定放得到底。
+    带 plays_through 的放得到底，总计时不变，就是官方说的 -0f。
     带 caught_up 的，原来快 was_frames 帧，官方后来也做了其中几间，frames 只算剩下的。
     带 made_on 的是有人在这里的收录版上接着改的，frames 只算比那一份快几帧。
     merged 说收录版里有没有它：now 现在有，before 以前有、现在换成了别的走法，not_yet 还没并进去。
@@ -131,6 +137,8 @@ GET ${o}/api/next/archive/index.json  旧版网站的几千份局部改法，都
    单章、无冲、收集、金草莓都收。是哪一份，加一栏 "chapter":"3SH" 写明，写的是 official.json 里的 id。不写的话，网站照房间和按键认，
    认不准会答 WHICH_FILE，写明再交。线索的 chapter 也能写这些。
    收集、金草莓的，官方那份拿到的东西一样都不能少。
+   线索也能加一栏 text，附上整份 .tas，可以不附。不送去放，放不到底也行，没做完的那几间留着原来的按键。
+   只查大小、行数、是不是这一份稿子。
    整局、序章、尾声不收：整局的路线都读自别的稿子，把改动交到它读的那一份上，整局自己会跟着快。
    ${PLAYED.zh(o, cloud)}
 3. 不收的时候，error.details.say 写着为什么。交过的在 GET ${o}/api/next/submissions.json，
@@ -209,6 +217,10 @@ const SCHEMAS: Record<string, Schema> = {
         type: 'array',
         items: { type: 'string', maxLength: LIMITS.tried[1] },
         maxItems: LIMITS.tried[0],
+      },
+      text: {
+        type: 'string',
+        description: `A whole .tas with the keys so far, at most ${LIMITS.file} bytes. It is not played.`,
       },
       ...SHARED,
     },

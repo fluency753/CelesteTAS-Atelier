@@ -1744,12 +1744,12 @@ pre.code {
   max-width: 760px;
   padding: 6px 20px 18px;
 }
-.form label {
+.form :is(label:not(.btn), .lb) {
   display: block;
   margin: 14px 0 4px;
   font-weight: 600;
 }
-.form label small {
+.form :is(label, .lb) small {
   font-weight: 400;
   color: var(--sub);
   font-size: 14px;
@@ -1765,11 +1765,13 @@ pre.code {
 .drop.over {
   outline-color: var(--main);
 }
-.drop .do {
+:is(.drop, .form) .do {
   align-items: center;
+}
+.drop .do {
   margin: 0 0 6px;
 }
-.drop input:focus-visible + label {
+:is(.drop, .form) input:focus-visible + label {
   outline: 3px solid var(--red);
   outline-offset: 2px;
 }

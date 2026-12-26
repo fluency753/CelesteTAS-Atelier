@@ -804,9 +804,13 @@ test('only whoever sent it can ask', async () => {
   eq([await status({}), await status(Kai), await status(Admin), await status(Lin, '2b-r-02-unone')], [401, 404, 404, 404]) // prettier-ignore
   const away = await app.request(`/api/next/submissions/${id}/judge`, { method: 'POST', headers: { cookie: Lin.cookie! } }) // prettier-ignore
   eq(away.status, 403, 'not from a page of another site')
+  // A lead is not played, also when there is a file with it.
   const lead = { kind: 'lead', chapter: '3A', rooms: ['r-02'], how: '再高一点就够到了', by: 'X' }
-  const { answer } = await ask<{ id: string }>(Lin, 'submissions', lead)
-  eq((await played(answer.id)).stage, 'waiting')
+  const text = faster(official('3A'), 'r-02', 1)
+  for (const more of [{}, { how: '再高一点，按键附在后面', text }]) {
+    const { answer } = await ask<{ id: string }>(Lin, 'submissions', { ...lead, ...more })
+    eq((await played(answer.id)).stage, 'waiting')
+  }
   eq(sky.asked.length, 0)
   await db.query("update atelier_desk.state set mode='paused'")
   eq((await played(id)).stage, 'listed', 'what is there already is still played')

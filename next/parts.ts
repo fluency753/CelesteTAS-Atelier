@@ -150,7 +150,9 @@ export const when = (time: string, by: string, ours = '') => {
   const names = ours ? by.split('、').map((name) => named(name, behind(name) ?? sent(name))) : [signed(by)]
   return time + (by ? `，${names.join('、')}` : '')
 }
-export const status = (s: Status) => `<span class="st ${s}">${STATUS[s]}</span>`
+/** `zero`: a lead whose file goes to the end and takes as long as before, the way the official repository says it. */
+export const status = (s: Status, zero = false) =>
+  `<span class="st ${s}"${zero ? ' title="放得到底，总计时不变"' : ''}>${STATUS[s]}${zero ? ' -0f' : ''}</span>`
 export const marked = (o: Standing) =>
   o.state === 'unchanged'
     ? ''

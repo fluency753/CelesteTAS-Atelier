@@ -824,19 +824,25 @@ export function mount(el: HTMLElement, compared: Compared[], o: Options) {
     g.arc(v.x[r], v.y[r], (3.5 * d) / s, 0, 7)
     g.fill()
   }
+  /** How a route ends that does not get out of the room. */
+  const ending = ({ over, timed, rows }: Route) =>
+    over === 'died' ? `死在第 ${timed[rows - 1]} 帧` : `只到第 ${timed[rows - 1]} 帧，没走出这间房`
   /** Which frame this is, and how far ahead the second one is. */
   function words(rows: [number, number], two: boolean) {
     const box = $('lead')
     const people = routes!.flatMap((v, k) => (v ? [{ v, r: rows[k] }] : []))
     const frozen = people.some(({ v, r }) => r && v.timed[r] === v.timed[r - 1])
     box.textContent = `进房第 ${Math.max(...people.map(({ v, r }) => v.timed[r]))} 帧${frozen ? '，冻结中' : ''}`
-    if (!two) return
-    const [a, b] = drawn()
     const add = (text: string, bold = false) => {
       const e = document.createElement(bold ? 'b' : 'span')
       e.textContent = '，' + text
       box.append(e)
     }
+    // One that does not get out of the room is ahead of nobody any more.
+    const over = people.findIndex(({ v, r }) => v.over && r === v.rows - 1)
+    if (over >= 0) return add((two ? '甲乙'[over] : '') + ending(people[over].v), true)
+    if (!two) return
+    const [a, b] = drawn()
     if (people.some(({ v, r }) => r === v.rows - 1)) {
       const lead = a.timer - b.timer
       return add(lead ? `乙出房${lead > 0 ? '早' : '晚'} ${Math.abs(lead)} 帧` : '两边计时相同', true)
@@ -1011,6 +1017,7 @@ export function mount(el: HTMLElement, compared: Compared[], o: Options) {
       official?.date && !find('base') ? `官方版在这间房从 ${here(official.date)[0]} 起没变过。` : '',
       find('new')?.name === '收录版' ? '收录版是官方版加上这里收的改动。' : '',
       lead && lead > 0 ? `到这一处时乙已经早 ${lead} 帧，是这间房前面那处省的。` : '',
+      B.route?.over ? `乙${ending(B.route)}。` : '',
     ].join('')
     $('what').textContent = what
     $('what').hidden = !what || solo

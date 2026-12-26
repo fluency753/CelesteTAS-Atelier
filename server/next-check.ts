@@ -24,7 +24,7 @@ import { baseline, isDashless } from '../next/baselines.js'
 import { HIDDEN, LIMITS, WHOLE_RUN, comments, forbidden, mostOf, unrolled } from '../next/desk.js'
 import { Problem, hash } from './core.js'
 import type { Base, Brief, Chapter, Detail, Other } from './next-data.js'
-import { diff, played, shape, startsOf, type Block, type Files } from './next-diff.js'
+import { diff, leadKeys, played, shape, startsOf, type Block, type Files } from './next-diff.js'
 import {
   moment,
   officialText,
@@ -89,14 +89,17 @@ const no = (code: string, say: string, more: Record<string, unknown> = {}): neve
 const few = (list: string[], n = 6) =>
   list.slice(0, n).join('、') + (list.length > n ? ` 等 ${list.length} 间` : '')
 
-/** Entries that already have these keys in these rooms, or null when some room is played in a new way. */
+/** Entries that already have these keys in these rooms, or null when some room is played in a new way. A lead does
+ *  not have them: it is not done, and whoever gets it done may play a room the very same way. */
 export function already(
   after: Fingerprint[],
   chapter: string,
-  known: Pick<Known, 'chapters'> & { entries: Pick<Brief, 'id' | 'chapter' | 'after'>[] },
+  known: Pick<Known, 'chapters'> & {
+    entries: (Pick<Brief, 'id' | 'chapter' | 'after'> & { status?: string })[]
+  },
 ) {
   const ours = new Map(known.chapters.get(chapter)?.ours[0]?.rooms)
-  const here = known.entries.filter((e) => e.chapter === chapter && e.after)
+  const here = known.entries.filter((e) => e.chapter === chapter && e.after && e.status !== 'lead')
   const ids = after.map(
     ([room, keys]) =>
       (
@@ -107,12 +110,10 @@ export function already(
   return ids.includes(undefined) ? null : [...new Set(ids as string[])]
 }
 
-/** `of`: which file it is, when somebody said so, and what it was called, which is only a hint. */
-export async function fromFile(
-  text: string,
-  of: { chapter?: string; name?: string },
-  known: Known,
-): Promise<FromFile> {
+type Of = { chapter?: string; name?: string }
+/** What a file is, whatever it is sent in for: of which chapter, made from which version, and in which rooms it is
+ *  another one. `of`: which one it is, when somebody said so, and what it was called, which is only a hint. */
+async function opened(text: string, of: Of, known: Known, lead = false) {
   const bytes = Buffer.byteLength(text)
   if (bytes > LIMITS.file)
     no('TOO_BIG', `文件太大了，最多 ${LIMITS.file / 1000} KB。官方最长的一份也就 36 KB。`)
@@ -174,10 +175,13 @@ export async function fromFile(
   if (lost.length || extra.length)
     no(
       'OTHER_ROOMS',
-      `房间和${what}对不上：${[lost.length ? `少了 ${few(lost)}` : '', extra.length ? `多了 ${few(extra)}` : ''].filter(Boolean).join('，')}。要交整份文件；要是走的房间真的不一样，先交一条线索说清楚。`,
+      `房间和${what}对不上：${[lost.length ? `少了 ${few(lost)}` : '', extra.length ? `多了 ${few(extra)}` : ''].filter(Boolean).join('，')}。${lead ? '要附整份文件，没做完的那几间留着原来的按键。' : '要交整份文件；要是走的房间真的不一样，先交一条线索说清楚。'}`,
     )
   if (is.some((r, i) => r.id !== was[i].id))
-    no('OTHER_ROOMS', `走房间的先后和${what}不一样。先交一条线索说清楚。`)
+    no(
+      'OTHER_ROOMS',
+      `走房间的先后和${what}不一样。${lead ? '只写线索，先别附文件。' : '先交一条线索说清楚。'}`,
+    )
   const changed = was.filter((r) => mine.get(r.id)!.h !== r.h)
   if (!changed.length) {
     if (!on) return no('NOTHING_CHANGED', `按键和 ${chapter} 的官方版一样，一间都没改。`)
@@ -189,6 +193,26 @@ export async function fromFile(
   }
   if (changed.length > most.rooms)
     no('TOO_MUCH', `改了 ${changed.length} 间，最多 ${most.rooms} 间。一份只收一处，改了几处就分几份交。`)
+  return {
+    ...{ bytes, lines, chapter, o, old, reads, path, key, current, on, f, against, what, mine, changed },
+    ...{ commit, date, by },
+  }
+}
+type Opened = Awaited<ReturnType<typeof opened>>
+/** The lines that it replaces. */
+function blocksOf({ chapter, against, lines, changed, mine, what }: Opened) {
+  const most = mostOf(chapter)
+  const blocks = place(against, lines, changed, mine, what)
+  const put = blocks.reduce((sum, b) => sum + Math.max(b.new.length, b.old.length), 0)
+  if (put > most.lines)
+    no('TOO_MUCH', `一共换了 ${put} 行，最多 ${most.lines} 行。一份只收一处，改了几处就分几份交。`)
+  return blocks
+}
+
+export async function fromFile(text: string, of: Of, known: Known): Promise<FromFile> {
+  const file = await opened(text, of, known)
+  const { bytes, lines, chapter, o, old, reads, path, key, current, on, f, against, what } = file
+  const { mine, changed, commit, date, by } = file
   if (isDashless(chapter)) {
     // The official one dashes as well, but only where it is over.
     const fine = new Map(rooms(flat(old, reads, path)).map((r) => [r.id, dashes(r)]))
@@ -235,10 +259,7 @@ export async function fromFile(
   const moved = changed.filter((r) => keysNow.get(r.id) !== keysThen.get(r.id)).map((r) => r.id)
   if (moved.length) no('ROOM_MOVED', `${few(moved)} 官方后来也改过。先把你的改动搬到现在的官方版上，再交。`)
 
-  const blocks = place(against, lines, changed, mine, what)
-  const put = blocks.reduce((sum, b) => sum + Math.max(b.new.length, b.old.length), 0)
-  if (put > most.lines)
-    no('TOO_MUCH', `一共换了 ${put} 行，最多 ${most.lines} 行。一份只收一处，改了几处就分几份交。`)
+  const blocks = blocksOf(file)
   const s = shape(against, blocks)
   const same = already(s.after, chapter, known)
   if (same) no('ALREADY_HERE', '这处已经收过了，按键一模一样。', { ids: same })
@@ -300,11 +321,12 @@ function place(f: Files, lines: string[], changed: Room[], mine: Map<string, Roo
   return no('CANNOT_PLACE', `没法把你的改动对到${what}的行上。在${what}上只改要改的那几行，再交。`)
 }
 
-/** A lead is about rooms of the official version of today. */
+/** A lead is about rooms of the official version of today. It can come with a file. That one is not played, and
+ *  nothing is said about how fast it is: only that it is one of this chapter, and what was changed in it. */
 export async function fromLead(
-  want: { chapter: string; rooms: string[]; frames: number },
-  known: Pick<Known, 'history'>,
-): Promise<Made> {
+  want: { chapter: string; rooms: string[]; frames: number; text?: string },
+  known: Known,
+): Promise<Pick<FromFile, 'entry'> & Partial<FromFile>> {
   const { now, history } = await known.history(want.chapter)
   const plain = (id: string) => id.split('#')[0]
   const found = now.rooms.filter(([id]) => want.rooms.includes(plain(id)))
@@ -323,7 +345,7 @@ export async function fromLead(
     }),
   )
   const v = history.v.findLast((v) => v[3] === now.commit)!
-  return {
+  const entry: Made = {
     chapter: want.chapter,
     rooms: want.rooms,
     order: starts.get(found[0][0])!,
@@ -341,5 +363,32 @@ export async function fromLead(
     },
     before: found.map(([id, h]) => [id, h]),
     places: Object.fromEntries(found.map(([id, , file, line, length]) => [id, [file, line, length]])),
+  }
+  if (want.text === undefined) return { entry }
+  const file = await opened(want.text, { chapter: want.chapter }, known, true)
+  const { bytes, lines, old, reads, path, key, on, f, against, commit, date, by } = file
+  const official = rooms(flat(old, reads, path))
+  const named = (id: string) => want.rooms.includes(plain(id))
+  const keys = leadKeys(against, blocksOf(file), named, fingerprints(official))
+  const kind: Kind = times(old)['文件计时'] ? '文件计时' : '章节计时'
+  const { time, frames } = times(old)[kind] ?? now
+  const under = { time, frames, timing: kind, commit, date: moment(date), by, text: key }
+  return {
+    entry: {
+      ...entry,
+      ...keys.entry,
+      base: { ...under, file: official.find((r) => named(r.id))?.file ?? path },
+      ...(on && { on: { sha: on.sha, name: on.name, time: on.time, frames: on.frames, keys: keys.was } }),
+      download: {
+        ...(times(lines)[kind] ?? { time: (on ?? under).time, frames: (on ?? under).frames }),
+        sha: hash(Buffer.from(want.text)),
+        name: `${want.chapter}_${want.rooms.map(inFile).join('_')}`.slice(0, 60) + '_lead.tas',
+        needs: readsOf(lines, path),
+        replayed: null,
+      },
+    },
+    comments: comments(want.text, f),
+    bytes,
+    lines: lines.length,
   }
 }

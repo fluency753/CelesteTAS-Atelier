@@ -342,7 +342,7 @@ try {
     const green = theirs.last().locator('.came section')
     eq(await green.evaluate((e) => getComputedStyle(e).backgroundColor), 'rgb(207, 238, 216)')
     eq(await p.locator('.batch').count(), 3)
-    eq(await p.locator('.batch summary').allInnerTexts(), ['线索新增 1 条'])
+    eq(await p.locator('.batch summary').allInnerTexts(), ['线索新增 3 条'])
     await fits(p, 'the updates')
     await go(p, '/#c-1SH1')
     assert.match(await h1(p), /没有这一页/)
@@ -520,7 +520,7 @@ try {
       Math.abs(drawn[0].unit - drawn[1].unit) < 0.05 && drawn.every((d) => d.off < 0.05),
       JSON.stringify(drawn),
     )
-    const row = p.locator('.row').filter({ hasText: 'r-03' })
+    const row = p.locator('.row').filter({ hasText: 'r-03' }).first() // behind it is the lead
     eq(await row.locator('.fr').innerText(), '-1f')
     await set("stage='withdrawn',listed=null")
     await env.db.pool.query('update atelier_next.state set rev=rev+1')
@@ -780,17 +780,17 @@ try {
     await p.locator('.row .who a').first().click()
     await p.getByRole('heading', { name: '阿达' }).waitFor()
     assert.equal(decodeURIComponent(new URL(p.url()).hash), '#u-阿达')
-    eq((await numbers()).slice(1), [3, 2, 1])
+    eq((await numbers()).slice(1), [3, 2, 3])
     eq(await p.locator('.sums dt').allInnerTexts(), ['总优化', '收录版采纳', '做成', '线索'])
-    eq(await p.locator('.list.more .row').count(), 3, 'two of 2B and the lead')
+    eq(await p.locator('.list.more .row').count(), 5, 'two of 2B and the leads')
     await fits(p, 'the page about somebody')
     eq(await p.locator('.ways, .asking').count(), 0)
     await p.locator('.tabs a').filter({ hasText: '线索' }).click()
     await p.locator('.tabs a[aria-current]').filter({ hasText: '线索' }).waitFor()
     await ready(p)
-    eq(await p.locator('.list.more .row').count(), 1)
+    eq(await p.locator('.list.more .row').count(), 3)
     // Beside the name a click opens the thing itself.
-    await p.locator('.row .how').first().click({ force: true })
+    await p.locator('.row').filter({ hasText: '人再高一点' }).locator('.how').click({ force: true })
     await p.getByText('人再高一点就接得上').first().waitFor()
     await p.waitForURL(/#3a-r-02-lead$/)
     await ready(p)
@@ -871,6 +871,79 @@ try {
     await q.context().close()
   }
   console.log('The page about somebody, asking to be an administrator, and closing an account: OK')
+  for (const width of [1280, 390]) {
+    // A lead with its keys: both ways to play the room, and that it is not done.
+    const p = await open('', width)
+    const card = p.locator('.use')
+    const words = async (e: Locator) => (await e.innerText()).replace(/\s+/g, ' ')
+    await go(p, '/#6c-r-01-lead')
+    assert.match(await words(card), /^线索，没做成，没核过。还差 2 帧。补上以后可能省 1f。/)
+    assert.match(await words(card), /放得到底，总计时不变（-0f）.*状态 线索 -0f，还没做成/)
+    eq(await p.locator('main h2').first().innerText(), '两条路线')
+    eq(await p.locator('#rms button').allInnerTexts(), ['r-01', 'r-02'])
+    const load = p.getByRole('link', { name: '下载这份 6C.tas' })
+    const [file] = await Promise.all([p.waitForEvent('download'), load.click()])
+    eq(file.suggestedFilename(), '6c-r-01-lead.tas')
+    await card.getByRole('button', { name: /^复制新按键/ }).first().click() // prettier-ignore
+    await p.locator('#did').filter({ hasText: /./ }).waitFor()
+    await fits(p, 'a lead with its keys')
+    // This one was made from ours, and she dies on the way.
+    await go(p, '/#2b-r-03-lead')
+    assert.match(await words(card), /不一定放得到底。.*改自 收录版/)
+    eq(await p.locator('#nb').innerText(), '乙，这条线索')
+    eq(await p.locator('#na').innerText(), '甲，收录版')
+    assert.match(await p.locator('#what').innerText(), /乙死在第 39 帧。$/)
+    await p.locator('#fw').focus()
+    for (let i = 0; i < 9; i++) await p.keyboard.press('Shift+ArrowRight')
+    await p.locator('#lead').filter({ hasText: '乙死在第 39 帧' }).waitFor()
+    await fits(p, 'a lead that dies')
+    await go(p, '/#all-lead')
+    eq(
+      (await p.locator('.stc').filter({ hasText: '-0f' }).allInnerTexts()).map((s) => s.trim()),
+      ['线索 -0f'],
+    )
+    await p.context().close()
+
+    // Somebody sends one in with a file. It is a lead all the same.
+    const q = await open(await person('lead-' + width), width)
+    await go(q, '/#submit-lead')
+    const has = q.locator('#has')
+    const attach = (name: string, text: string) =>
+      q.locator('#f-file').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(text) })
+    const chapter = width > 999 ? '1C' : '3C'
+    await q.getByLabel('哪一份').selectOption(chapter)
+    await q.getByLabel('哪间房').selectOption('r-01')
+    await q.getByLabel('一句话说清怎么省的').fill('早起跳，差一点够到')
+    await q.getByLabel('归属').fill('Model X')
+    eq(await q.getByRole('button', { name: '不附了' }).isVisible(), false)
+    await attach('long.tas', 'x'.repeat(130_000))
+    await has.filter({ hasText: 'long.tas 太大了，最多 120 KB' }).waitFor()
+    await attach('other.tas', faster('5B'))
+    await has.filter({ hasText: '附着 other.tas' }).waitFor()
+    await fits(q, 'the form of a lead')
+    await q.getByRole('button', { name: '交上去' }).click()
+    await q.locator('#wrong').filter({ hasText: `和 ${chapter} 的哪一版官方文件都差太多` }).waitFor() // prettier-ignore
+    await fits(q, 'a file of another chapter')
+    await q.getByRole('button', { name: '不附了' }).click()
+    eq(await has.innerText(), '')
+    await attach('mine.tas', faster(chapter))
+    await q.getByRole('button', { name: '交上去' }).click()
+    await q.locator('.desk').getByText('等管理员看，通过以后才公开。').waitFor()
+    await q.getByText('线索，没做成，没核过。').waitFor()
+    await q.locator('.cmp[aria-busy=false]').waitFor()
+    await fits(q, 'a lead that waits')
+    const id = new URL(q.url()).hash.replace('#mine-', '')
+    // It is still there when somebody puts the words right.
+    await go(q, '/#edit-' + id)
+    eq(await has.innerText(), `附着 ${chapter}_r-01_lead.tas`)
+    const r = await open(await person('reader-' + width, { role: 'admin' }), width)
+    await go(r, '/#review-' + id)
+    await r.getByText('附了一份 .tas，网站只查了格式').waitFor()
+    await fits(r, 'a lead with a file, for a reviewer')
+    await q.context().close()
+    await r.context().close()
+  }
+  console.log('Leads with their keys: OK')
   // The browser itself writes down every answer that is a refusal. Those were asked for here.
   eq(
     errors.filter((e) => !/Failed to load resource.*(?:40[0149]|422)/.test(e)),

@@ -47,6 +47,8 @@ export type Head = {
   gap_size?: number
   /** For a lead that came true: the entry that did it. */
   done_by?: string
+  /** For a lead with a file: that goes from start to finish and takes as long as the one it was made from. */
+  plays_through?: boolean
   official: Standing
   base: Timing & {
     file: string
@@ -124,7 +126,8 @@ export type Page = Head & {
   tried?: string[]
   sure?: string
   official_lines?: { room: string; file: string; from: number; to: number }[]
-  /** For a change. */
+  /** For a change, and `changes`, `download` and `apply` for a lead with a file as well: nobody checked that one, and
+   *  it may stop on the way. */
   alone_note?: string
   checked_with?: string[]
   /** Files of other kinds that it is of use in, by their ids: the same three as in `ours` of each, but not the file
@@ -423,6 +426,8 @@ export type Piece = {
   /** The last row on which something is there. -1: it never was on this visit. */
   gone: Record<string, number>
   runs: [frames: number, line: number][]
+  /** Of a lead that does not get out of this room: it ends where she dies, or where nobody knows how to go on. */
+  over?: 'died' | 'stuck'
   /** Things the map does not have: they came later, or came along from another room. `mv` says from when on. */
   own?: Entity[]
   /** The row it was taken on. From there it follows the player, until it is `gone`. */

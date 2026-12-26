@@ -106,7 +106,7 @@ async function files(sql: PoolClient, ids: string[], write: boolean, again = fal
   const wrong = [...new Set(ids)].flatMap((id) => {
     const r = rows.find((r) => r.id === id)
     if (!r) return [`交来的里没有 ${id}`]
-    if (r.kind === 'lead') return [`${id} 是线索，没有文件`]
+    if (r.kind === 'lead') return [`${id} 是线索，不放`]
     if (r.stage !== 'listed') return [`${id} ${STAGES[r.stage]}，不在列表里`]
     return r.played && !again ? [`${id} 已经标过了`] : []
   })

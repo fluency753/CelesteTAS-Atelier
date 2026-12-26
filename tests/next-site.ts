@@ -1,5 +1,5 @@
 // A made-up site for the tests in a browser: accounts, two changes and a lead, the switch open, and the archive. Nothing in it is real.
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { clock, split } from '../next/core.js'
@@ -38,7 +38,37 @@ export async function fill(db: DB) {
   const extra: Extra = { ...EXTRA, leads: [{ ...place, ...about, tried: ['小改了一遍，没有。'] }] }
   const dir = mkdtempSync(join(tmpdir(), 'atelier-site-'))
   const words = ['-3f 2B 0:01.000(1) -> 0:01.000(1)', '-1f [r-01]: 早 1 帧起跳', '-2f [r-02]: 少等 2 帧']
-  await folder(dir, repo, [mine], words, ['2B'])
+  await folder(dir, repo, [mine], words, ['2B', '6C'])
+  // Two leads with their keys. One is early and waits for it, the other one dies.
+  const [l1, l2, l3] = [line('6C'), line('6C', 1), line('2B', 2)]
+  const waits = change(official('6C'), [[l1, [shorter(l1)]], [l2, [shorter(l2, -1)]]], 0) // prettier-ignore
+  const dies = change(mine.text, [[l3, ['2,R,J', shorter(l3, 6)]]], 0)
+  const { uploader } = EXTRA
+  const found = { frames: 1, by: [uploader], at: repo.head, chapter: '6C' }
+  const keys = [
+    { ...found, id: '6c-r-01-lead', rooms: ['r-01'], how: '早 1 帧出房，在 r-02 等掉', gap: '还差 2 帧', on: 'official', plays_through: true }, // prettier-ignore
+    { ...found, id: '2b-r-03-lead', chapter: '2B', rooms: ['r-03'], how: '早起跳，差一点够到', on: 'ours', sure: '死在 r-03 的刺上。' }, // prettier-ignore
+  ].map((l) => ({ ...l, file: l.id + '.tas' }))
+  mkdirSync(join(dir, 'leads'))
+  for (const [i, text] of [waits, dies].entries()) writeFileSync(join(dir, 'leads', keys[i].file), text)
+  extra.leadsIn = join(dir, 'leads.json')
+  writeFileSync(extra.leadsIn, JSON.stringify([...extra.leads, ...keys]))
+  const routes = [
+    drawn(dir, '6C', waits, {}, { 线索: keys[0].id, 不一样的房间: ['r-01', 'r-02'] }),
+    drawn(dir, '2B', dies, {}, { 线索: keys[1].id, 不一样的房间: ['r-03'] }),
+  ]
+  {
+    const at = join(dir, 'routes', routes[1].路线)
+    const track = JSON.parse(readFileSync(at, 'utf8'))
+    const [from] = track.房间[2].slice(1)
+    const total = +/\((\d+)\)\s*$/.exec(dies)![1]
+    const n = from + 40
+    const cut = { n, 段: [{ 行: [0, n - 1] }], 房间: [...track.房间.slice(0, 2), ['r-03', from, n - 1]] }
+    const over = { 事件: [...track.事件, [n - 1, 'death', null]], t: track.t.slice(0, n) }
+    writeFileSync(at, JSON.stringify({ ...track, ...cut, ...over, 总计时: total, 没放的: total - n }))
+    routes[1].总计时 = total
+  }
+  writeFileSync(join(dir, 'routes/index_线索.json'), JSON.stringify(routes))
   // Ours had r-02 in another way before.
   const was = line('2B', 1)
   const older = change(official('2B'), [[was, ['1,L', shorter(was, 2)]]], 1)

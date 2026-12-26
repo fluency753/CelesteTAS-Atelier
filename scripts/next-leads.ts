@@ -5,19 +5,23 @@ import { readFileSync } from 'node:fs'
 import { z } from 'zod'
 import { CHAPTERS } from '../next/chapters.js'
 
+/** Beside leads.json: the .tas of those that have one. */
+export const KEYS = 'leads'
 /** What means something only to those who work on this: where a file is, what a program is called, the letter and
  *  number of a helper. A .tas may be named. */
 const PRIVATE =
   /\S*\\\w\S*|(?<!\w)\/\w+\/\S*|\w+\.(?:py|md|jsonl?|csv|txt|log|cs|m?[jt]s|exe|dll|zip)\b|(?<![\w-])[A-Z]\d(?!\w)|会话|子代理/
+/** The first thing in a text that nobody outside can make sense of. */
+export const inside = (text: string) => PRIVATE.exec(text)?.[0]
 const word = z.string('要写成文字')
 const text = word
   .trim()
   .min(1, '是空的')
-  .refine((s) => !PRIVATE.test(s), {
-    error: ({ input }) => `里面有“${PRIVATE.exec(String(input))![0]}”，外面的人看不懂，换个说法`,
+  .refine((s) => !inside(s), {
+    error: ({ input }) => `里面有“${inside(String(input))}”，外面的人看不懂，换个说法`,
   })
 const list = <T extends z.ZodType>(of: T) => z.array(of, '要写成列表')
-const LEAD = z.object({
+const FIELDS = z.object({
   id: word.regex(/^\d[a-z0-9-]*-lead$/, '要写成 6a-05-lead 这样'),
   chapter: word.refine((c) => CHAPTERS.includes(c), '没有这一章'),
   rooms: list(word).min(1, '一间都没有'),
@@ -31,7 +35,14 @@ const LEAD = z.object({
   /** The commit of the official file it was found on, or the beginning of that. */
   at: word.regex(/^[0-9a-f]{7,40}$/, '要写官方那一版的提交号，至少 7 位'),
   done_by: word.optional(),
+  /** Its keys: a whole .tas, in which only what the lead is about was changed. */
+  file: word.regex(/^[\w-]+\.tas$/, '只写文件名，像 6a-05-lead.tas').optional(),
+  /** What that file was made from: our file of the chapter, or the official one. */
+  on: z.enum(['ours', 'official'], '要写 ours 或者 official').optional(),
+  /** The file plays to the end and takes as long as the one it was made from: what it saves is waited for later. */
+  plays_through: z.boolean('要写 true 或者 false').optional(),
 })
+const LEAD = FIELDS.refine((l) => !l.file || l.on, { path: ['on'] })
 export type Lead = z.infer<typeof LEAD>
 /** `id` is the lead that cannot go to the site as it is written. Where that is not known, there is none. */
 export type Wrong = { id?: string; why: string }
@@ -53,7 +64,7 @@ export function readLeads(file: string) {
         const [field] = path.map(String)
         return `${field} ${field in lead ? message : '没有写'}`
       })
-      const known = LEAD.shape.id.safeParse(lead.id).data
+      const known = FIELDS.shape.id.safeParse(lead.id).data
       wrong.push({ ...(known && { id: known }), why: `${which}：${what.join('；')}` })
     }
   })

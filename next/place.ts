@@ -90,16 +90,57 @@ const IN_OURS = {
   before: '以前并进过收录版，这里现在换成了别的走法。',
   not_yet: '还没并进收录版。',
 }
+/** The new keys: the buttons that copy them or download the file, and where they go for whoever puts them in by hand.
+ *  `main`: one of the buttons is what the page is for. */
+function keysOf(e: Place, main: boolean): [buttons: string, steps: string] {
+  const changes = e.changes!
+  const on = e.made_on
+  const fits = e.official.state === 'unchanged'
+  const several = <K extends 'file' | 'room'>(k: K) => new Set(changes.map((c) => c[k])).size > 1
+  copies = changes.map((c) => c.new.map(pad).join('\n') + '\n')
+  const at = (c: Change) =>
+    `${several('room') ? esc(c.room) + '，' : ''}${several('file') ? esc(c.file) + ' ' : ''}${span(c)}`
+  const download = (first: boolean) =>
+    `<a class="btn${first && main ? ' main' : ''}" href="${esc(here(e.download!.url))}" download>下载${e.status === 'lead' ? '这份' : '改好的'} ${fileOf(e)}</a>`
+  const old = fits ? '' : '照旧版算，'
+  const [one] = changes
+  const take = on ? `先<a href="${esc(here(on.file))}" download>下载那份收录版</a>，` : ''
+  const gone = (c: Change) => `<code>${esc(c.old.join(' / '))}</code>`
+  if (changes.length > 1) {
+    const say = `${old}${take || `官方版${several('file') ? '' : ` ${one.file} `}`}里${on ? '面' : ''}要换 ${changes.length} 段`
+    const all = changes.map(
+      (c, i) =>
+        `<li><span>${at(c)}${c.new.length ? `，换成 ${c.new.length} 行` : `，删掉（${gone(c)}）`}</span>${
+          c.new.length ? `<button data-copy="${i}" aria-label="复制新按键，${at(c)}">复制新按键</button>` : ''
+        }</li>`,
+    )
+    const ol = `<ol>${all.join('')}</ol>`
+    // Dozens of them are folded away: whoever wants all that takes the file.
+    const many = all.length > 12
+    return [
+      download(!!on || many),
+      many
+        ? `<p>自己换的话，${say}。</p><details><summary>看是哪 ${all.length} 段</summary>${ol}</details>`
+        : `<p>${say}：</p>${ol}`,
+    ]
+  }
+  if (one.new.length)
+    return [
+      `${on ? download(true) : ''}<button${fits && !on && main ? ' class="main"' : ''} data-copy="0">复制新按键（${one.new.length} 行）</button>${on ? '' : download(false)}`,
+      `<p>${old}${take || `打开官方版 ${one.file}，`}把${on ? '里面' : ''}${span(one)}（${one.old.length} 行）换成复制的这些。</p>`,
+    ]
+  return [
+    download(true),
+    `<p>或者自己改：${old}${take || `打开官方版 ${one.file}，`}删掉${on ? '里面' : ''}${span(one)}（${gone(one)}）。</p>`,
+  ]
+}
 /** What to do with a change: copy the keys, or download a file with it put in. */
 function use(e: Place, own: boolean) {
-  const changes = e.changes!
   const file = e.download!
   const on = e.made_on
   const others = file.includes
   const fits = e.official.state === 'unchanged'
-  const several = <K extends 'file' | 'room'>(k: K) => new Set(changes.map((c) => c[k])).size > 1
   const total = e.frames + others.reduce((n, id) => n + (byId(id)?.frames ?? 0), 0)
-  copies = changes.map((c) => c.new.map(pad).join('\n') + '\n')
   const alone = () => {
     if (e.official.state === 'already_has_it')
       return '<b>不用再套，官方已有。</b>想看这种走法，可以在旧版上换。'
@@ -135,40 +176,7 @@ function use(e: Place, own: boolean) {
       own
     )
   }
-  const at = (c: Change) =>
-    `${several('room') ? esc(c.room) + '，' : ''}${several('file') ? esc(c.file) + ' ' : ''}${span(c)}`
-  const download = (first: boolean) =>
-    `<a class="btn${first ? ' main' : ''}" href="${esc(here(file.url))}" download>下载改好的 ${fileOf(e)}</a>`
-  const old = fits ? '' : '照旧版算，'
-  const [one] = changes
-  const take = on ? `先<a href="${esc(here(on.file))}" download>下载那份收录版</a>，` : ''
-  const gone = (c: Change) => `<code>${esc(c.old.join(' / '))}</code>`
-  /** One line for each stretch. Dozens of them are folded away: whoever wants all that takes the file. */
-  const list = () => {
-    const say = `${old}${take || `官方版${several('file') ? '' : ` ${one.file} `}`}里${on ? '面' : ''}要换 ${changes.length} 段`
-    const all = changes.map(
-      (c, i) =>
-        `<li><span>${at(c)}${c.new.length ? `，换成 ${c.new.length} 行` : `，删掉（${gone(c)}）`}</span>${
-          c.new.length ? `<button data-copy="${i}" aria-label="复制新按键，${at(c)}">复制新按键</button>` : ''
-        }</li>`,
-    )
-    const ol = `<ol>${all.join('')}</ol>`
-    return all.length > 12
-      ? `<p>自己换的话，${say}。</p><details><summary>看是哪 ${all.length} 段</summary>${ol}</details>`
-      : `<p>${say}：</p>${ol}`
-  }
-  const [do_, steps] =
-    changes.length > 1
-      ? [download(!!on || changes.length > 12), list()]
-      : one.new.length
-        ? [
-            `${on ? download(true) : ''}<button${fits && !on ? ' class="main"' : ''} data-copy="0">复制新按键（${one.new.length} 行）</button>${on ? '' : download(false)}`,
-            `<p>${old}${take || `打开官方版 ${one.file}，`}把${on ? '里面' : ''}${span(one)}（${one.old.length} 行）换成复制的这些。</p>`,
-          ]
-        : [
-            download(true),
-            `<p>或者自己改：${old}${take || `打开官方版 ${one.file}，`}删掉${on ? '里面' : ''}${span(one)}（${gone(one)}）。</p>`,
-          ]
+  const [do_, steps] = keysOf(e, true)
   const ran = file.replayed
     ? { game: '在真实游戏里从头跑到尾过', simulator: '在模拟器里从头放到尾过，还没单独上实机' }[file.replayed]
     : e.sender
@@ -206,7 +214,7 @@ function card(
   })
   const lead = e.status === 'lead'
   const facts = [
-    ['状态', status(e.status) + (!lead ? '' : e.done_by ? '，已经做成' : '，还没做成')],
+    ['状态', status(e.status, e.plays_through) + (!lead ? '' : e.done_by ? '，已经做成' : '，还没做成')],
     ['谁', e.by.map((by) => named(by, e.sender ? e.person : behind(by))).join('、')],
     ...(e.sender && e.sender !== e.by[0] ? [['交的人', named(e.sender, e.person)]] : []),
     ...(own ? [] : [['上传时间', moment(e.uploaded)]]),
@@ -250,7 +258,11 @@ export function placeOf(e: Place, crumb: string, view: View = {}, top?: string):
   const drawn = e.compare.some((r) => r.map && r.versions.filter((v) => v.route).length > 1)
   const others = [...new Set(e.compare.flatMap((r) => r.others))]
   const missing = () => {
-    const more = [e.gap && `<b>${esc(e.gap)}。</b>`, e.frames && `补上以后可能省 ${e.frames}f。`]
+    const more = [
+      e.changes && '<b>线索，没做成，没核过。</b>',
+      e.gap && (e.changes ? `${esc(e.gap)}。` : `<b>${esc(e.gap)}。</b>`),
+      e.frames && `补上以后可能省 ${e.frames}f。`,
+    ]
     const [color, label, first, button] = e.done_by
       ? [
           'out',
@@ -265,7 +277,18 @@ export function placeOf(e: Place, crumb: string, view: View = {}, top?: string):
           own ? '' : `<a class="btn" href="#submit">做出来了，${INDEX.desk ? '交上来' : '先拿来比一比'}</a>`,
         ]
     const then = [e.done_by && e.gap && `当时写的差距：${e.gap}。`, e.detail, e.sure]
-    return card(color, label, first, button, then.map((t) => (t ? `<p>${esc(t)}</p>` : '')).join(''), e, own)
+    const words = then.map((t) => (t ? `<p>${esc(t)}</p>` : '')).join('')
+    if (!e.changes) return card(color, label, first, button, words, e, own)
+    const [take, steps] = keysOf(e, false)
+    const from = e.made_on ? `收录版（${e.made_on.frames} 帧）` : `${day(e.base.date)} 的官方版`
+    const file = [
+      `下载的是整份，照${from}改的，只换了这条线索的几处。`,
+      e.plays_through ? '放得到底，总计时不变（-0f）：前面早出房，后面又等了回去。' : '不一定放得到底。',
+      besides(e.base.file, e.download!.needs),
+    ].join('')
+    const all = `${words}${steps}<p class="sub">${file}</p>
+<p class="sub" role="status" id="did"></p>`
+    return card(color, label, first, button + take, all, e, own)
   }
   const near = others.map(link).join('、')
   const met = e.compare.filter((r) => r.others.length)
@@ -284,7 +307,7 @@ export function placeOf(e: Place, crumb: string, view: View = {}, top?: string):
     html: `<article>${top ?? ''}${alertOf(e)}${lead ? missing() : use(e, own)}
 ${e.also_in ? alsoIn(e.also_in) : ''}
 ${e.tried?.length ? `<h2>试过什么</h2><ul class="tried">${e.tried.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
-<h2>${lead ? '官方版现在怎么走' : drawn ? '两条路线' : '新旧按键'}</h2>
+<h2>${lead && !e.changes ? '官方版现在怎么走' : drawn ? '两条路线' : '新旧按键'}</h2>
 ${others.length && !lead ? `<p class="sub">${also}</p>` : ''}<div id="cmp"></div>
 ${own ? '' : `<p class="next"><a class="btn" href="#c-${e.chapter.toLowerCase()}">${baseline(e.chapter)!.kind === 'side' ? `${e.chapter} 的其他优化点` : `回到 ${short(e.chapter)}`}</a></p>`}</article>`,
     after() {

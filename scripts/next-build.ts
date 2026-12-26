@@ -2,7 +2,7 @@
 // does not add up stops the run: a wrong checksum, a timing that does not match, a change that cannot
 // be found in the file, or a place without a sentence.
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import {
   INP,
@@ -35,10 +35,12 @@ import {
   type Official,
   type Text,
 } from '../server/next-official.js'
+import { collected } from '../server/next-check.js'
 import type { Base, Chapter, Entry, Older, Other, Ours, TrackInfo } from '../server/next-data.js'
 import {
   apply,
   diff,
+  leadKeys,
   played,
   shape,
   startsOf,
@@ -48,7 +50,8 @@ import {
 } from '../server/next-diff.js'
 import { cut, kept, mapOf, type RoomMap, type Track } from '../server/next-routes.js'
 import { baseline } from '../next/baselines.js'
-import { readLeads, type Lead } from './next-leads.js'
+import { comments, forbidden, mostOf } from '../next/desk.js'
+import { KEYS, inside, readLeads, type Lead } from './next-leads.js'
 import { packs, type Packed } from './next-pack.js'
 import { wholeRuns } from './next-whole.js'
 
@@ -814,11 +817,55 @@ export async function build(
       must(c.状态.startsWith(TAKEN), `${what}，库里和 extra.json 的 kept 里都没有它`)
       notes.push(`${what}，网站上从来没有过它，不放`)
     }
+  /** The file of a lead, and which version it was made from. Its own keys say that: what `at` names can be older. */
+  const withFile = async ({ chapter, on, at }: Lead, name: string) => {
+    const path = join(dirname(extra.leadsIn ?? ''), KEYS, name)
+    must(extra.leadsIn && existsSync(path), `没有 ${KEYS} 文件夹里的 ${name}`)
+    const body = readFileSync(path)
+    const lines = split(body.toString())
+    const { history } = official[chapter]
+    const newest = await openFiles(chapter, history.v.length - 1)
+    const mine = rooms(flat(lines, newest.reads, newest.name))
+    const is = new Map(fingerprints(mine))
+    const apart = (c: { rooms: Fingerprint[] }) => c.rooms.filter(([r, h]) => is.get(r) !== h).length
+    const now = chapters.find((c) => c.id === chapter)
+    const was = before.chapters?.get(chapter)
+    const all = [...collected(now), ...(was && 'ours' in was ? collected(was) : [])]
+    must(on !== 'ours' || all.length, `on 写着 ours，可是 ${chapter} 没有收录版`)
+    const [from] = on === 'ours' ? all.sort((a, b) => apart(a) - apart(b)) : []
+    // In a chapter of three rooms two others are too many to tell by. Then it is the one that the lead was found on.
+    const n = versionAt(chapter, from?.commit ?? whichBase(mine, history)?.commit ?? at)
+    const f = await openFiles(chapter, n)
+    const ours = from && (files.get(from.sha)?.body ?? (await before.file?.(from.sha)))
+    must(!from || ours, `找不到 ${name} 改自的那一份收录版 ${from?.name}`)
+    const against: Files = ours ? { ...f, lines: split(ours.toString()) } : f
+    const what = from ? `收录版（${from.frames} 帧）` : ` ${moment(history.v[n][0]).slice(0, 10)} 的官方版`
+
+    const labels = (l: string[]) => rooms(flat(l, f.reads, f.name)).map((r) => r.id)
+    const [has, theirs] = [labels(lines), labels(against.lines)]
+    const lost = theirs.filter((r) => !has.includes(r))
+    must(
+      has.join() === theirs.join(),
+      `${name} 的房间和${what}对不上${lost.length ? `，少了 ${lost.slice(0, 6).join('、')}` : ''}，要写整章的`,
+    )
+    const known = { lines: [...against.lines, ...f.lines], reads: f.reads }
+    const [odd] = forbidden(lines, known, f.name)
+    must(!odd, `${name} 第 ${odd?.[0]} 行“${odd?.[1].slice(0, 40)}”不能有，只能有按键、注释和原来就有的指令`)
+    const said = comments(lines.join('\n'), known).find(([, text]) => inside(text))
+    must(!said, `${name} 第 ${said?.[0]} 行的注释里有“${inside(said?.[1] ?? '')}”，外面的人看不懂，删掉它`)
+    const blocks = diff(against, lines)
+    must(blocks.length, `${name} 和${what}一样，一间都没改`)
+    const put = apply(against, blocks)
+    const print = (l: string[], reads: Reads) => signature(fingerprints(rooms(flat(l, reads, f.name))))
+    must(print(put.lines, put.reads) === print(lines, f.reads), `${name} 改的地方对不到${what}的行上`)
+    return { name, body, lines, from, n, f, against, blocks, what }
+  }
   const place = async (lead: Lead): Promise<Entry> => {
-    const { at, ...words } = lead
-    const n = versionAt(lead.chapter, at, lead.id)
-    const f = await openFiles(lead.chapter, n)
-    const is = (r: Room, id: string) => meant(r.id, (x) => x === id)
+    const { at, file, on, plays_through, ...words } = lead
+    const own = file ? await withFile(lead, file) : undefined
+    const n = own?.n ?? versionAt(lead.chapter, at, lead.id)
+    const f = own?.f ?? (await openFiles(lead.chapter, n))
+    const is = (r: Pick<Room, 'id'>, id: string) => meant(r.id, (x) => x === id)
     const all = rooms(flat(f.lines, f.reads, f.name))
     const lost = lead.rooms.filter((id) => !all.some((r) => is(r, id)))
     must(!lost.length, `${lead.id}：官方文件里找不到 ${lost.join('、')}`)
@@ -830,13 +877,47 @@ export async function build(
       !lead.done_by || (did && did.status === 'verified'),
       `${lead.id}：写着已经做成，见 ${lead.done_by}，可是没有这一处，或者它还没过实机`,
     )
-    return {
+    const base = baseOf(lead.chapter, n, f)
+    const entry: Entry = {
       ...words,
       status: 'lead',
       order: played(f)(found[0].file, found[0].line),
-      base: { ...baseOf(lead.chapter, n, f), file: found[0].file },
+      base: { ...base, file: found[0].file },
       before: fingerprints(found),
       places: Object.fromEntries(found.map((r) => [r.id, [r.file, r.line, r.raw.length]])),
+    }
+    if (!own) return entry
+    const { from, against, blocks, what } = own
+    const named = (id: string) => lead.rooms.some((r) => is({ id }, r))
+    const keys = leadKeys(against, blocks, named, fingerprints(all))
+    const other = keys.changed.join('、')
+    must(
+      keys.changed.length <= mostOf(lead.chapter).rooms,
+      `${file} 和${what}有 ${keys.changed.length} 间不一样，不像只换了线索那几间`,
+    )
+    must(
+      keys.entry.after.some(([id]) => named(id)),
+      `${file} 换的是 ${other}，线索写的是 ${lead.rooms.join('、')}`,
+    )
+    const { time, frames } = from ?? base
+    const told = times(own.lines)[base.timing]
+    const was = open.find((e) => e.id === lead.id && e.on?.sha === from?.sha)?.on
+    must(
+      !plays_through || told?.frames === frames,
+      `写着放得到底、总计时不变，可是 ${file} 里的计时是 ${told?.frames ?? '空的'}，${what.trim()}是 ${frames}`,
+    )
+    return {
+      ...entry,
+      ...keys.entry,
+      // Among those that were ours the same file is called something else. For the lead it stays what it was.
+      ...(from && { on: { sha: from.sha, name: was?.name ?? from.name, time, frames, keys: keys.was } }),
+      plays_through: plays_through || undefined,
+      download: {
+        ...(told ?? { time, frames }),
+        ...keep(lead.chapter, own.name, own.body),
+        needs: readsOf(own.lines),
+        replayed: null,
+      },
     }
   }
   if (extra.leadsIn) {
@@ -844,7 +925,11 @@ export async function build(
     for (const lead of leads)
       await place(leadInOurWords(lead)).then(
         (e) => entries.push(e),
-        (e: Error) => wrong.push({ id: lead.id, why: e.message }),
+        ({ message }: Error) =>
+          wrong.push({
+            id: lead.id,
+            why: message.startsWith(lead.id + '：') ? message : `${lead.id}：${message}`,
+          }),
       )
     // One that is not right stays as the site has it, and nothing else waits for it. When nobody can tell which
     // one it is, none of the others counts as missing either.
@@ -881,7 +966,7 @@ export async function build(
   }
   const tracks: Rows['tracks'] = []
   const keeps: string[] = []
-  type From = { lines: string[]; reads: Reads; path: string; commit?: string }
+  type From = { lines: string[]; reads: Reads; path: string; commit?: string; lead?: true }
   const planOf = (t: Listed) => {
     const plan = plans.get(roomsOf(t.章))
     must(plan, `${t.路线}：没有它的房间图`)
@@ -898,7 +983,7 @@ export async function build(
     return true
   }
   /** `only`: the rooms to keep of it. */
-  const draw = (t: Listed, { lines, reads, path, commit }: From, only?: string[]) => {
+  const draw = (t: Listed, { lines, reads, path, commit, lead }: From, only?: string[]) => {
     const sha = t.sha256.slice(0, 12)
     const plan = planOf(t)
     const raw = read('routes/' + t.路线)
@@ -907,14 +992,16 @@ export async function build(
     const made = madeOf(t, print, only)
     must(hash(unsplit(lines)) === t.sha256, `${t.路线}：和它对应的 .tas 对不上`)
     const told = times(lines)
-    if (t.计时种类 === '没写') must(!Object.keys(told).length, `${t.路线}：写着没写计时，可是 .tas 里有`)
-    else must(told[t.计时种类]?.frames === t.总计时, `${t.路线}：计时和 .tas 对不上`)
+    // What a lead says about its time is that of the file it was made from: it does not have to get to the end.
+    if (!lead && t.计时种类 === '没写')
+      must(!Object.keys(told).length, `${t.路线}：写着没写计时，可是 .tas 里有`)
+    else if (!lead) must(told[t.计时种类 as Kind]?.frames === t.总计时, `${t.路线}：计时和 .tas 对不上`)
     if (stored(t, made)) return
     const track = JSON.parse(raw.toString()) as Track
     must(track.格式 === 'celeste-route/2', `${t.路线}：格式是 ${track.格式}，要用现在的工具重导`)
     const timed = track.t.split('1').length - 1 + track.没放的
-    must(timed === t.总计时, `${t.路线}：逐帧加起来 ${timed} 帧，应该是 ${t.总计时} 帧`)
-    const { lost, d, pieces } = kept(cut(track, flat(lines, reads, path), plan.rooms), only)
+    must(lead || timed === t.总计时, `${t.路线}：逐帧加起来 ${timed} 帧，应该是 ${t.总计时} 帧`)
+    const { lost, d, pieces } = kept(cut(track, flat(lines, reads, path), plan.rooms, lead), only)
     if (lost.length) notes.push(`${t.路线}：里面没有 ${lost.join('、')}，页面上只比按键`)
     tracks.push({
       sha,
@@ -983,6 +1070,8 @@ export async function build(
     notes.push(`${id}：官方的和我们的两条路线没到齐，网站上有的先留着`)
   }
   const sent = [...(before.sent?.values() ?? [])]
+  /** Whoever went on with a file of ours, visitors and leads: that one is needed for as long as they are here. */
+  const onward = [...sent, ...entries].filter((e) => e.on)
   // The file of one change, for rooms in which ours has more than that one, or another one.
   for (const t of await listed<Single>('routes/index_单处.json'))
     await late('没放上去的路线', async () => {
@@ -992,6 +1081,20 @@ export async function build(
       const { reads, name: path } = await openFiles(t.章, versionAt(t.章, e.base.commit))
       want(t, { lines: split(body.toString()), reads, path }, t.不一样的房间)
     })
+  // The file of a lead, in the rooms that it changes. It does not have to go any further than that.
+  for (const t of await listed<Listed & { 线索: string; 不一样的房间: string[] }>('routes/index_线索.json'))
+    await late('没放上去的线索路线', async () => {
+      const e = entries.find((e) => e.status === 'lead' && e.id === t.线索)
+      must(e?.download?.sha === t.sha256, `${t.路线}：不是线索 ${t.线索} 现在带的那一份`)
+      const { reads, name: path } = await openFiles(t.章, versionAt(t.章, e.base.commit))
+      // Where the lead as it is written now was not taken, the site still has the file it had.
+      const body = files.get(t.sha256)?.body ?? (await before.file?.(t.sha256))
+      must(body, `${t.路线}：没有它的 .tas`)
+      want(t, { lines: split(body.toString()), reads, path, lead: true }, t.不一样的房间)
+    })
+  // One that nobody drew anew, or whose list cannot be read, keeps what the site has.
+  for (const e of entries.filter((e) => e.status === 'lead' && e.download))
+    if (before.tracks.has(e.download!.sha.slice(0, 12))) keeps.push(e.download!.sha.slice(0, 12))
   // Ours as it was before. Each room that is another one than the official today is taken from the last file
   // that played it neither like that nor the way ours does now.
   const since = (t: Earlier) => `${t.上线.padEnd(19, ' ')} ${t.换下 ?? '~'}`
@@ -1019,7 +1122,7 @@ export async function build(
       const own = keys.filter(([id, h]) => changed(id) && h !== now.get(id) && h !== today.get(id))
       // Somebody who went on with this file is compared with it in each of their rooms, also where ours is back at
       // the official keys.
-      const compared = sent.flatMap((e) => (e.on?.sha === t.sha256 ? e.on.keys.map(([id]) => id) : []))
+      const compared = onward.flatMap((e) => (e.on!.sha === t.sha256 ? e.on!.keys.map(([id]) => id) : []))
       if (!own.length && !compared.length) return
       const [day, time] = t.上线.split(/[ T]/)
       const file: Older = {
@@ -1037,10 +1140,10 @@ export async function build(
     })
   // Whoever sends something in can have gone on with one that no room above is taken from: then something was put
   // into another room since. The last few of each chapter are kept to tell, and those somebody did go on with.
-  const went = new Set(sent.flatMap((e) => e.on?.sha.slice(0, 12) ?? []))
+  const went = new Set(onward.map((e) => e.on!.sha.slice(0, 12)))
   /** What the site already knows of such a file. */
   const bases = new Map([
-    ...sent.flatMap((e) => (e.on ? [[e.on.sha.slice(0, 12), e.base.commit] as const] : [])),
+    ...onward.map((e) => [e.on!.sha.slice(0, 12), e.base.commit] as const),
     ...[...(before.chapters?.values() ?? [])].flatMap((c) =>
       'ours' in c
         ? [...c.ours, ...(c.older ?? [])].map((f) => [f.sha.slice(0, 12), f.base.commit] as const)

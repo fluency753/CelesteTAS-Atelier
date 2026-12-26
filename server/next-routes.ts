@@ -143,8 +143,9 @@ export function mapOf(room: RoomMap) {
   }
 }
 
-/** Every visit to a room, in order, with the label the .tas file has for it (null when it has none). */
-export function cut(track: Track, lines: Line[], maps: Map<string, RoomMap>) {
+/** Every visit to a room, in order, with the label the .tas file has for it (null when it has none). `lead`: nobody
+ *  says that it gets through. Where the last visit is not left, the piece says how it ends. */
+export function cut(track: Track, lines: Line[], maps: Map<string, RoomMap>, lead = false) {
   const input = frames(lines)
   check(input.length === track.tas展开后行数, 'ROUTE_DOES_NOT_FIT_THE_FILE')
   const px = sums(track.px)
@@ -181,11 +182,23 @@ export function cut(track: Track, lines: Line[], maps: Map<string, RoomMap>) {
     const [from, first] = track.行号[at(track.行号, row)]
     return input[first + row - from] ?? -1
   }
-  const visits = track.房间.map(([name, from, last]) => {
+  const visits = track.房间.map(([name, from, last], nth) => {
     const end = segment(from)[1]
     const next = enters.find((row) => row >= from)
     // The last row is the one on which the next room begins.
-    const to = next === undefined || next > end || next > last + 1 ? Math.min(last, end) : next
+    const out = next !== undefined && next <= end && next <= last + 1
+    let to = out ? next : Math.min(last, end)
+    let over: 'died' | 'stuck' | undefined
+    if (
+      lead &&
+      !out &&
+      nth === track.房间.length - 1 &&
+      !track.事件.some((e) => e[1] === 'cutscene' && e[0] >= to)
+    ) {
+      const died = track.事件.find((e) => e[1] === 'death' && e[0] > from)
+      over = died ? 'died' : 'stuck'
+      if (died) to = Math.min(to, died[0])
+    }
     const rows = to - from + 1
     const slice = <T>(list: T[]) => list.slice(from, to + 1)
     const delta = (list: number[]) => slice(list).map((v, i) => (i ? v - list[from + i - 1] : v))
@@ -258,7 +271,7 @@ export function cut(track: Track, lines: Line[], maps: Map<string, RoomMap>) {
       }
     // Row r shows what was pressed on row r-1, so the first line belongs to row 1.
     const runs: [frames: number, line: number][] = []
-    const until = Math.min(starts.find((row) => row > from) ?? Infinity, segment(from)[1])
+    const until = Math.min(starts.find((row) => row > from) ?? Infinity, over ? to : segment(from)[1])
     for (let row = from + 1; row <= until; row++) {
       const line = lineOf(row)
       const run = runs[runs.length - 1]
@@ -292,6 +305,7 @@ export function cut(track: Track, lines: Line[], maps: Map<string, RoomMap>) {
         on,
         gone,
         runs,
+        ...(over && { over }),
         ...(own.length ? { own } : {}),
         ...(Object.keys(got).length ? { got } : {}),
         ...Object.fromEntries(Object.entries(more).filter(([, of]) => Object.keys(of).length)),

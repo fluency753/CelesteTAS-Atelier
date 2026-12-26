@@ -188,8 +188,10 @@ function address(value: unknown) {
 }
 const FIELDS = {
   tas: ['kind', 'text', 'name', 'chapter', 'how', 'by', 'video', 'rev'],
-  lead: ['kind', 'chapter', 'rooms', 'how', 'by', 'gap', 'frames', 'tried', 'rev'],
+  lead: ['kind', 'chapter', 'rooms', 'how', 'by', 'gap', 'frames', 'tried', 'text', 'rev'],
 }
+/** Without the mark that some programs begin a file with. */
+const bare = (text: string) => text.replace(/^\uFEFF/, '')
 function readForm(body: any) {
   const kind: Kind = body?.kind
   if (kind !== 'tas' && kind !== 'lead') return bad('kind', '没写交的是文件还是线索。')
@@ -211,14 +213,15 @@ function readForm(body: any) {
     if (typeof body.text !== 'string' || !body.text.trim()) bad('text', '没有文件。')
     const name = typeof body.name === 'string' ? body.name.slice(0, 100) : ''
     const of = { name, chapter: empty(chapter) ? undefined : (chapter as string) }
-    return { kind, ...shared, text: body.text as string, of, video: address(body.video) }
+    return { kind, ...shared, text: bare(body.text), of, video: address(body.video) }
   }
-  const { rooms, frames, tried = [] } = body
+  const { rooms, frames, text, tried = [] } = body
   if (!empty(frames) && !(Number.isInteger(frames) && frames > 0 && frames <= LIMITS.frames))
     bad('frames', `可能省几帧要写 1 到 ${LIMITS.frames} 的整数，不知道就空着。`)
   const [many, long] = LIMITS.tried
   if (!Array.isArray(tried) || tried.length > many) bad('tried', `试过什么最多写 ${many} 行。`)
   const lines = (tried as unknown[]).filter((t) => !empty(t))
+  if (!empty(text) && (typeof text !== 'string' || !text.trim())) bad('text', '没有文件。')
   return {
     kind,
     ...shared,
@@ -229,6 +232,7 @@ function readForm(body: any) {
       ? undefined
       : words(body.gap, 'gap', '还差多少', [1, LIMITS.gap]).replace(/[。.]+$/, ''),
     tried: lines.map((t) => words(t, 'tried', '试过什么', [1, long])),
+    text: empty(text) ? undefined : bare(text as string),
   }
 }
 
@@ -583,21 +587,22 @@ export function deskRoutes(
     const body = await form(c, LIMITS.file * 2)
     const sent = readForm(body)
     const known = { ...(await site.known()), github }
-    const made =
-      sent.kind === 'tas'
-        ? await fromFile(sent.text.replace(/^\uFEFF/, ''), sent.of, known)
-        : { entry: { ...(await fromLead(sent, known)), gap: sent.gap, tried: sent.tried } as Made }
+    const made = sent.kind === 'tas' ? await fromFile(sent.text, sent.of, known) : await fromLead(sent, known)
     const { chapter } = made.entry
     check(maySend(a, chapter), 'SCOPE_DENIED', 403, { say: `这个令牌不能交 ${chapter}。` })
     const { entry, ...found } = made
     const kept: Omit<Kept, 'entry'> & { entry: Made & Pick<Brief, 'how' | 'by'> } = {
-      entry: { ...entry, how: sent.how, by: [sent.by] },
+      entry: {
+        ...entry,
+        ...(sent.kind === 'lead' && { gap: sent.gap, tried: sent.tried }),
+        ...{ how: sent.how, by: [sent.by] },
+      },
       sender: a.user.name,
       agent: a.agent?.name,
       video: sent.kind === 'tas' ? sent.video : undefined,
       ...found,
     }
-    const file = sent.kind === 'tas' ? Buffer.from(sent.text.replace(/^\uFEFF/, '')) : null
+    const file = sent.text === undefined ? null : Buffer.from(sent.text)
     return { kind: sent.kind, chapter, kept, file, rev: body.rev as unknown }
   }
   type Sending = Awaited<ReturnType<typeof read>>
