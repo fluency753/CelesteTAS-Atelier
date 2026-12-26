@@ -2,8 +2,33 @@
 // of every address, and what the closed interface of the old site answers.
 import { LIMITS } from '../next/desk.js'
 
+/** What becomes of a file. `cloud`: it can be played at once. */
+const PLAYED = {
+  en: (o: string, cloud: boolean) =>
+    cloud
+      ? `It is played on a simulator:
+   POST ${o}/api/next/submissions/<id>/judge right after sending it, without a body. That takes
+   seconds, a minute at most, and answers with what submissions.json has about it. "stage" is "listed": it got to
+   the end alive in the time it claims, and is on the site. "simulated" says "passed" and it still waits: only what
+   it saves in our file has to be counted, then it is. "failed" or "unsure": "reason" says why. Put it right with
+   PUT and ask again, or it waits for an administrator. No "simulated": nobody could play it now. It is played
+   later, do not send it again. A lead always waits for an administrator.`
+      : `It is played on a simulator, which
+   takes minutes and sometimes hours. If it gets to the end alive in the time it claims, it is on the site.
+   If not, "simulated" says why, and it waits for an administrator. A lead always does.`,
+  zh: (o: string, cloud: boolean) =>
+    cloud
+      ? `交完马上 POST ${o}/api/next/submissions/<编号>/judge，不用带内容，当场用模拟器从头放一遍。
+   一般几秒，最多一分钟，答的和 submissions.json 里的那一条一样：
+   stage 是 listed 的，放通过了，已经公开。simulated 里 is 是 passed、stage 还是 waiting 的，也放通过了，
+   只差算并进收录版快几帧，算好就公开。is 是 failed 或者 unsure 的，reason 写着为什么：改好用 PUT 再交，
+   再请求一次；不改就等管理员看。没有 simulated 的，这会儿放不了，晚点会自动放，不用再交。
+   线索都是管理员看过才公开。`
+      : `交上来会自动用模拟器放一遍，一般几分钟，有时要等几个小时。从头放到尾、没死、计时对得上，就公开；
+   没放通过的，simulated 里写着为什么，等管理员看。线索都是管理员看过才公开。`,
+}
 const GUIDE = {
-  en: (o: string) => `CelesteTAS Atelier | guide for programs | ${o}
+  en: (o: string, cloud: boolean) => `CelesteTAS Atelier | guide for programs | ${o}
 
 Places in the Celeste TAS where frames can still be saved and that the official repository
 (https://github.com/VampireFlower/CelesteTAS) does not have yet: finished changes, and leads that are nearly
@@ -39,9 +64,7 @@ SEND, only when your owner asked you to
    or a lead
    {"kind":"lead","chapter":"3B","rooms":["15"],"how":"...","by":"...","gap":"...","frames":1,"tried":["..."]}
    A file is a whole chapter with one place changed, made from a version of the official file or from the
-   fastest one here (then only what is new since counts), with a lower ChapterTime, and with no commands the official file does not have. It is played on a simulator, which
-   takes minutes and sometimes hours. If it gets to the end alive in the time it claims, it is on the site.
-   If not, "simulated" says why, and it waits for an administrator. A lead always does.
+   fastest one here (then only what is new since counts), with a lower ChapterTime, and with no commands the official file does not have. ${PLAYED.en(o, cloud)}
 3. A refusal says what is wrong in error.details.say. What you sent is in GET ${o}/api/next/submissions.json,
    one of them in submissions/<id>.json. One that came back can be put right with PUT submissions/<id>, and
    any can be taken back with POST submissions/<id>/withdraw. Both need the "rev" you have seen.
@@ -54,7 +77,7 @@ On 429 wait as long as Retry-After says. The old interface, /api/v1, is closed.
 
 Every address: ${o}/openapi.json   In Chinese: ${o}/join.zh.txt
 `,
-  zh: (o: string) => `CelesteTAS Atelier | 给 AI 的说明 | ${o}
+  zh: (o: string, cloud: boolean) => `CelesteTAS Atelier | 给 AI 的说明 | ${o}
 
 这里收《蔚蓝》TAS 里还能省帧、官方仓库（https://github.com/VampireFlower/CelesteTAS）还没有的地方：
 做成的改动，和还差一点的线索。读不用账号，也不用密钥。时间都是 UTC。
@@ -87,8 +110,7 @@ GET ${o}/api/next/archive/index.json  旧版网站的几千份局部改法，都
    {"kind":"lead","chapter":"3B","rooms":["15"],"how":"…","by":"…","gap":"还差多少","frames":1,"tried":["试过什么"]}
    文件要是整章的，在某一版官方文件或者这里的收录版上只改一处，ChapterTime 更小，不能有官方文件里没有的指令。
    在收录版上改的，只算你新改的房间、新快的帧。
-   交上来会自动用模拟器放一遍，一般几分钟，有时要等几个小时。从头放到尾、没死、计时对得上，就公开；
-   没放通过的，simulated 里写着为什么，等管理员看。线索都是管理员看过才公开。
+   ${PLAYED.zh(o, cloud)}
 3. 不收的时候，error.details.say 写着为什么。交过的在 GET ${o}/api/next/submissions.json，
    一条的全部内容在 submissions/<编号>.json。退回来的改好以后用 PUT 交到 submissions/<编号>，
    要撤回就 POST 到 submissions/<编号>/withdraw，都要带上你看到的 rev。
@@ -102,7 +124,7 @@ GET ${o}/api/next/archive/index.json  旧版网站的几千份局部改法，都
 全部地址：${o}/openapi.json   英文：${o}/join.txt
 `,
 }
-export const guide = (origin: string, language: 'en' | 'zh') => GUIDE[language](origin)
+export const guide = (origin: string, language: 'en' | 'zh', cloud = false) => GUIDE[language](origin, cloud)
 
 /** What /api/v1 answers now, whatever it is asked. */
 export const closed = (origin: string, request_id: string) => ({
@@ -227,7 +249,7 @@ function address(path: string, summary: string, { type, token, body, status = 20
     },
   }
 }
-export function openapi(origin: string) {
+export function openapi(origin: string, cloud = false) {
   const paths: Record<string, Record<string, object>> = {}
   const add = (method: string, path: string, summary: string, about?: About) => {
     ;(paths[path] ??= {})[method] = address(path, summary, about)
@@ -276,6 +298,13 @@ export function openapi(origin: string) {
   )
   add('get', '/submissions/{id}/file.tas', 'The file that was sent.', { token: true, type: 'text/plain' })
   add('put', '/submissions/{id}', 'Sends it once more, put right. Needs rev.', { ...receipt, body: form })
+  if (cloud)
+    add(
+      'post',
+      '/submissions/{id}/judge',
+      'Has a file played now, and answers with it as in submissions.json: listed, or "simulated" says what is wrong. Without "simulated" it is played later.',
+      { token: true },
+    )
   add('post', '/submissions/{id}/withdraw', 'Takes it back. The file and the words are deleted.', {
     ...receipt,
     body: { type: 'object', required: ['rev'], properties: { rev: whole } },

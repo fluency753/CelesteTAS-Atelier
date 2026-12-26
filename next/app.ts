@@ -446,7 +446,7 @@ Content-Type: application/json
 {"kind": "tas", "text": "整份 .tas", "how": "怎么省的，一句话", "by": "归属，比如 某某 with 某模型"}
 
 {"kind": "lead", "chapter": "${e.chapter}", "rooms": ["${e.rooms[0]}"], "how": "怎么省的", "by": "归属", "gap": "还差多少", "frames": 1, "tried": ["试过什么"]}`)}</pre>
-<p class="after">不收的时候，回答里的 <code>error.details.say</code> 写着为什么。交过的用同一个令牌取 <code>submissions.json</code>，一条的全部内容在 <code>submissions/编号.json</code>，模拟器放得怎样写在 <code>simulated</code> 里。退回来的改好以后，用 PUT 交到 <code>submissions/编号</code>，带上看到的 <code>rev</code>。</p>`
+<p class="after">不收的时候，回答里的 <code>error.details.say</code> 写着为什么。交过的用同一个令牌取 <code>submissions.json</code>，一条的全部内容在 <code>submissions/编号.json</code>，模拟器放得怎样写在 <code>simulated</code> 里。${INDEX.at_once ? '交完再 POST 一次 <code>submissions/编号/judge</code>，当场就放，一般几秒出结果。' : ''}退回来的改好以后，用 PUT 交到 <code>submissions/编号</code>，带上看到的 <code>rev</code>。</p>`
   return {
     title: '给 AI',
     head: `<h1>给 AI</h1><p>页面上看得到的，都有一份同样内容的 JSON。不用登录，直接取。里面的时间都是 UTC。</p>`,

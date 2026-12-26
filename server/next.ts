@@ -20,6 +20,7 @@ import { check } from './core.js'
 import { accountRoutes } from './next-account.js'
 import { archiveRoutes } from './next-archive.js'
 import { allRooms, collected } from './next-check.js'
+import type { Cloud } from './next-cloud.js'
 import { MOVED, SIMULATED, deskRoutes } from './next-desk.js'
 import { NOBODY, people, peopleIn, scores, type People, type Score } from './next-people.js'
 import { dates, fileHead, filePage, files, ours, since, type Files } from './next-files.js'
@@ -83,6 +84,7 @@ const ABOUT_DESK =
   '有 sender 的条目是访客交的，在模拟器里从头放到尾、计时对得上，或者管理员看过，才放进来：' +
   'sender 是交的时候的账号名，person 是那个账号现在的名字，how 和 by 是他自己写的，不论写了谁都算 person 的。moved 里是换成了更快的一条的旧编号。' +
   '还没过实机的是 unverified。没并进收录版的不算进 chapters 里的 fastest。'
+const ABOUT_CLOUD = 'at_once 是真的时候，交来的文件当场就能放，怎么放写在 join.zh.txt。'
 /** Parts of an entry that lists do not need. */
 const DETAIL = '{detail,flag,alone_note,checked_with,blocks,places,starts,download,tried,sure}'
 
@@ -101,7 +103,14 @@ type Rows = {
 }
 type Listed = { id: string; entry: Brief & Detail; sender: string; played: boolean; listed: Date }
 
-export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fetch, tryOut?: string[]) {
+export function nextRoutes(
+  app: Hono,
+  db: DB,
+  origin: string,
+  github: Fetch = fetch,
+  tryOut?: string[],
+  cloud?: Cloud,
+) {
   const { pool } = db
   const rows = async <T>(sql: string, values: unknown[] = []) => (await pool.query(sql, values)).rows as T[]
 
@@ -298,13 +307,13 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
       head(origin, e, s.today.get(e.chapter)!, () => s.history(e.chapter), routed.has(e.chapter), s.at)
     keep(c, s)
     return c.json({
-      about: s.mode === 'off' ? ABOUT : ABOUT + ABOUT_DESK,
+      about: s.mode === 'off' ? ABOUT : ABOUT + ABOUT_DESK + (cloud ? ABOUT_CLOUD : ''),
       rev: s.rev,
       official_repo: GITHUB,
       official_checked: s.checked.toISOString(),
       official_commit: s.head ?? '',
       maybe_outdated: Date.now() - s.checked.getTime() > DAY,
-      ...(s.mode !== 'off' && { desk: s.mode }),
+      ...(s.mode !== 'off' && { desk: s.mode, ...(cloud && { at_once: true as const }) }),
       ...(s.moved.size > 0 && { moved: Object.fromEntries(s.moved) }),
       chapters: Object.fromEntries(await Promise.all(CHAPTERS.map(async (id) => [id, await s.view(id)]))),
       count: s.entries.length,
@@ -569,6 +578,7 @@ export function nextRoutes(app: Hono, db: DB, origin: string, github: Fetch = fe
       done: async () => new Map([...(await (await site()).score())].map(([name, s]) => [name, s.done])),
     },
     tryOut,
+    cloud,
   )
   accountRoutes(app, db, shared)
   return { on: shared.on }

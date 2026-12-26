@@ -1,10 +1,11 @@
 // What was sent in: the pages for whoever sent it, and for the reviewers. For everybody else it is not there.
-import { header, signIn } from './account.js'
+import { again, header, signIn } from './account.js'
 import type { Index } from './api.js'
 import { Refused, ask, whoami } from './ask.js'
-import type { Decision, Review, Sent, SentPage } from './desk.js'
+import { CLOUD, type Decision, type Review, type Sent, type SentPage } from './desk.js'
 import {
   $,
+  INDEX,
   byId,
   date,
   day,
@@ -31,6 +32,31 @@ export const relist = () =>
   })
 /** Somebody let it in or took it back since the list was fetched. */
 export const moved = (e: Sent) => (e.stage === 'listed') !== !!byId(e.id)
+
+/* ---------- files that can be played at once ---------- */
+/** Those that were asked about since this page was loaded. Once is enough: without an answer they are played later. */
+const asked = new Set<string>()
+const turn = (e: Sent) => `${e.id} ${e.rev}`
+/** Nobody has played it yet, and it can be asked for. */
+export const unplayed = (e: Sent) =>
+  !!INDEX.at_once &&
+  e.mine &&
+  e.kind === 'tas' &&
+  e.stage === 'waiting' &&
+  !e.simulated &&
+  !asked.has(turn(e))
+/** Has them played, one after the other, and then shows the page anew, if `still` it is the one that is open. */
+export async function playNow(list: Sent[], still: () => boolean) {
+  const todo = list.filter(unplayed)
+  for (const e of todo) asked.add(turn(e))
+  for (const e of todo)
+    await ask(`submissions/${e.id}/judge`, {}).catch(() => {
+      // Then it is as if it could not be played now.
+    })
+  if (!todo.length) return
+  void header()
+  if (still()) again()
+}
 
 /* ---------- lists ---------- */
 /** How far it has come: in words, with the colour of the row and the dot before the words. */
@@ -134,22 +160,35 @@ function own(e: SentPage): Html {
   const out = before === 'listed' || before === 'played' || before === 'back'
   const lead = e.kind === 'lead'
   const sim = e.simulated?.is
+  const cloud = !!e.simulated?.sim.startsWith(CLOUD)
+  const now = unplayed(e)
   const waits =
     lead || sim === 'unsure'
       ? '等管理员看，通过以后才公开。'
       : sim === 'failed'
-        ? '改好再交，会重新审一遍。不改的话，等管理员看。'
+        ? cloud
+          ? '改了马上能再交，几秒就有结果。不改的话，等管理员看。'
+          : '改好再交，会重新审一遍。不改的话，等管理员看。'
         : sim === 'passed'
-          ? '模拟器里从头放到尾过了，正在算并进收录版快几帧，算完就公开。'
-          : '会自动用模拟器从头放一遍，一般几分钟出结果，有时要等几个小时。放通过就公开，没通过再等管理员看。'
+          ? cloud
+            ? '模拟器里从头放到尾，没死，计时也对得上。并进收录版快几帧要另外算，有时要等几个小时，算好自动进列表，不用再交。'
+            : '模拟器里从头放到尾过了，正在算并进收录版快几帧，算完就公开。'
+          : now
+            ? '正在用模拟器从头放一遍，一般几秒出结果，最多一分钟。'
+            : INDEX.at_once
+              ? '这会儿放不了，晚点会自动审，不用再交。'
+              : '会自动用模拟器从头放一遍，一般几分钟出结果，有时要等几个小时。放通过就公开，没通过再等管理员看。'
+  const at = cloud && sim === 'failed' ? '没放通过。' : cloud && sim === 'passed' ? '放过了。' : '待审。'
   const first = {
-    waiting: `<b>${told() || '待审。'}</b>${waits}`,
+    waiting: `<b>${told() || at}</b><span role="status">${waits}</span>`,
     returned: `<b>${last === 'failed' ? '实机没对上，' : ''}${out ? '从列表里撤下来了' : '退回了'}。</b>改好再交，会再审一遍。`,
     listed: lead
       ? '<b>进列表了。</b>谁都看得到。'
       : e.played
         ? '<b>进列表了，实机验过。</b>'
-        : `<b>进列表了，待实机。</b>${sim === 'passed' ? '模拟器里从头放到尾过了，' : ''}等人在真实游戏里从头跑一遍。`,
+        : cloud && sim === 'passed'
+          ? `<b>过了，快 ${e.frames} 帧，已经进列表。</b>还差在真实游戏里从头放一遍，放过了会标成实机验过。`
+          : `<b>进列表了，待实机。</b>${sim === 'passed' ? '模拟器里从头放到尾过了，' : ''}等人在真实游戏里从头跑一遍。`,
     withdrawn: e.replaced_by
       ? `<b>收起来了。</b>你后来交的 ${link(e.replaced_by)} 在同一处省得更多。旧网址会跳到那一条。`
       : '<b>已撤回。</b>文件和你写的字都从库里删掉了，备份里还会留一阵。',
@@ -160,7 +199,7 @@ function own(e: SentPage): Html {
       head: `${crumb}<h1 class="place" tabindex="-1"><b>${e.chapter}</b> ${roomList(e.rooms)}</h1>`,
       html: card('out', '到哪一步', first, '<a class="btn" href="#submit">再交一份</a>'),
     }
-  const back = e.stage === 'returned'
+  const back = e.stage === 'returned' || (cloud && e.stage === 'waiting' && sim === 'failed')
   const buttons = [
     e.stage === 'listed' ? `<a class="btn main" href="#${e.id}">看公开的那一页</a>` : '',
     e.can.edit
@@ -178,9 +217,10 @@ function own(e: SentPage): Html {
     ...q,
     after() {
       q.after!()
+      const desk = $('.desk')
+      void playNow([e], () => desk.isConnected)
       const undo = document.querySelector<HTMLButtonElement>('#undo')
       if (!undo) return
-      const desk = $('.desk')
       let asked = 0
       undo.onclick = async () => {
         if (!asked) {
@@ -254,7 +294,7 @@ function decide(e: SentPage): Html {
     ? '网站只查了官方版里有这间房。说得对不对，要你看。'
     : `网站查过：是 ${e.chapter}，改自${e.entry?.made_on ? `收录版（${e.entry.made_on.frames} 帧）` : base.current ? '现在的官方版' : ` ${date(base.date)} 的官方版`}，${e.pending ? '并进收录版快几帧还没算' : `计时快 ${e.frames} 帧`}，没有官方没用过的指令${same.length ? '' : '，按键和已经收的不重'}。计时是文件里写的${
         !sim
-          ? '，模拟器还没放过，一般几分钟，有时要等几个小时'
+          ? `，模拟器还没放过，${INDEX.at_once ? '晚点会自动放' : '一般几分钟，有时要等几个小时'}`
           : sim.is === 'passed'
             ? `，在模拟器里从头放到尾也是这么多${by}`
             : listed

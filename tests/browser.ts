@@ -7,8 +7,10 @@ import { chromium, firefox, webkit, type Locator, type Page } from 'playwright'
 import { local } from '../scripts/local.js'
 import { people } from '../scripts/next-people.js'
 import type { Archive, ArchivePart } from '../next/api.js'
+import { flat, frames, split } from '../next/core.js'
 import { hash, uid } from '../server/core.js'
 import { makeApp } from '../server/http.js'
+import { cloud } from './next-cloud.js'
 import { fill } from './next-site.js'
 import { ZIP } from './old-archive.js'
 import { put, rowOf } from './rows.js'
@@ -495,6 +497,111 @@ try {
     await p.context().close()
   }
   console.log('One that goes on with our file: OK')
+
+  // The same site with a simulator in the cloud. What that answers is made up here, from the frames of the two files.
+  const sky = await cloud(undefined as never, 'key')
+  const there = `http://127.0.0.1:${PORT + 1}`
+  const quick = await serve(makeApp(env.db, there, [], repo.fetch, { url: sky.url, key: 'key' }), PORT + 1)
+  for (const width of [1280, 390]) {
+    let deaths: [string, number][] = []
+    let wait = Promise.resolve()
+    let gone = false
+    sky.asked = []
+    sky.first = async ({ tas, base }) => {
+      await wait
+      if (gone) return { status: 500 }
+      const run = (text: string, deaths: [string, number][] = []) => {
+        const n = frames(flat(split(text))).length
+        const part = { start: 'a', stop: 'complete', detail: 'Completed', room: 'end', over: true, file: n, chapter: n, deaths, leaves: 0, rest: '' } // prettier-ignore
+        return { of: 1, parts: [part] }
+      }
+      const runs = { official: run(base!), sent: run(tas, deaths) }
+      return { body: { ok: true, runs, server: { ms: 900, waited_ms: 0 }, version: { commit: 'made-up' } } }
+    }
+    const session = await person('quick-' + width)
+    const p = await open(session, width)
+    await p.context().addCookies([
+      { name: 'atelier', value: session, url: there },
+      { name: 'atelier_signed', value: '1', url: there },
+    ])
+    const to = async (at: string) => {
+      await p.goto('about:blank')
+      await p.goto(there + at)
+      await ready(p)
+    }
+    const desk = p.locator('.desk')
+    const choose = (text: string) =>
+      p
+        .locator('#file')
+        .setInputFiles({ name: 'mine.tas', mimeType: 'text/plain', buffer: Buffer.from(text) })
+    const give = async (text: string) => {
+      const data = { kind: 'tas', text, how: '早几帧就起跳', by: 'Model X' }
+      const res = await p.request.post(there + '/api/next/submissions', { headers: { origin: there }, data })
+      eq(res.status(), 201)
+      return ((await res.json()) as { id: string }).id
+    }
+    const [one, two, three] = width > 999 ? ['5B', '7B', '8B'] : ['6B', '7A', '8A']
+
+    // From the form to the list, with a word about what is going on in between.
+    await to('/#submit')
+    await p.getByText('交上来当场用模拟器从头放一遍，一般几秒出结果。').waitFor()
+    await choose(faster(one))
+    await p.getByLabel('一句话说清怎么省的').fill('少走 1 帧就起跳')
+    let done = () => {}
+    wait = new Promise((ok) => (done = ok))
+    await p.getByRole('button', { name: '交上去' }).click()
+    await desk.getByText('正在用模拟器从头放一遍，一般几秒出结果，最多一分钟。').waitFor()
+    await fits(p, 'a file that is being played')
+    done()
+    await desk.getByText('过了，快 1 帧，已经进列表。').waitFor()
+    assert.match(await desk.innerText(), /还差在真实游戏里从头放一遍/)
+    await fits(p, 'a file that got through')
+    await desk.getByRole('link', { name: '看公开的那一页' }).click()
+    await p.getByText('模拟器里从头放到尾过，还没过实机。').waitFor()
+
+    // It dies. Put right, it is played once more.
+    deaths = [['r-02', 7]]
+    await to('/#mine-' + (await give(faster(two))))
+    await desk.getByText('没放通过。').waitFor()
+    await desk.getByText('自动审核没通过：死在 r-02，进房后第 7 帧。').waitFor()
+    await fits(p, 'a file that did not')
+    await desk.getByRole('link', { name: '改了再交' }).click()
+    await p.getByText('改好再交，会重新放一遍。').waitFor()
+    deaths = []
+    await choose(faster(two, 0, 2))
+    await p.getByRole('heading', { name: two + '，快 2 帧' }).waitFor()
+    await p.getByRole('button', { name: '交上去' }).click()
+    await desk.getByText('过了，快 2 帧，已经进列表。').waitFor()
+
+    // Nobody answers. It is not asked again before the page is loaded anew.
+    gone = true
+    sky.asked = []
+    const id = await give(faster(three))
+    await to('/#mine-' + id)
+    await desk.getByText('这会儿放不了，晚点会自动审，不用再交。').waitFor()
+    await fits(p, 'a file that nobody could play')
+    await p.getByRole('link', { name: '‹ 我交的' }).click()
+    await p.locator('.stc').filter({ hasText: '待审' }).waitFor()
+    eq(sky.asked.length, 1)
+    // The page about them asks as well, and it comes among the public ones.
+    gone = false
+    await to('/#mine')
+    await p.locator('.stc').filter({ hasText: '待审' }).waitFor({ state: 'detached' })
+    eq(sky.asked.length, 2)
+    eq(await p.locator(`.list.more a[href="#mine-${id}"]`).count(), 1)
+
+    // Ours plays that room in another way: it holds, and what it saves is counted elsewhere.
+    await to('/#mine-' + (await give(faster('2B', 0, width > 999 ? 3 : 4))))
+    await desk.getByText('放过了。').waitFor()
+    assert.match(await desk.innerText(), /并进收录版快几帧要另外算.*算好自动进列表，不用再交。/)
+    await fits(p, 'a file that waits to be counted')
+    await env.db.pool.query('delete from atelier_desk.submissions where owner=$1', ['quick-' + width])
+    await env.db.pool.query('update atelier_next.state set rev=rev+1')
+    await p.context().close()
+  }
+  await quick.close()
+  await sky.close()
+  console.log('Played in the cloud as soon as it is sent: OK')
 
   {
     const time = new Date().toISOString()

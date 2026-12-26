@@ -1,0 +1,162 @@
+// The simulator in the cloud: a program of its own, on an address of its own, that plays a file beside the official
+// one it was made from. It has no way into the database, and nothing of it is in this repository. Two settings say
+// where it is and hold the secret it wants to hear. Without one of them the site is what it is without all this,
+// and files wait for the computer of whoever looks after it (scripts/next-judge.ts).
+import { basename } from 'node:path'
+import { z } from 'zod'
+import { fingerprints, flat, rooms, split, times } from '../next/core.js'
+import { CLOUD } from '../next/desk.js'
+import { Problem } from './core.js'
+import { again, type Known } from './next-check.js'
+import type { Brief, Detail } from './next-data.js'
+import { apply, diff, type Files } from './next-diff.js'
+import { officialText, roomsNow, type Text } from './next-official.js'
+import {
+  Answer,
+  counted,
+  gain,
+  ready,
+  verdict,
+  type Ran,
+  type Unsure,
+  type Verdict,
+  type Waiting,
+} from './next-verdict.js'
+
+export type Cloud = { url: string; key: string }
+/** From the environment, as somebody pasted it there. */
+export function cloudOf(env: Record<string, string | undefined>): Cloud | undefined {
+  const [url, key] = [env.JUDGE_URL?.trim(), env.JUDGE_KEY?.trim()]
+  return url && key ? { url, key } : undefined
+}
+
+/* ---------- one question ---------- */
+/** How long somebody waits for all of it, and what one that nobody answered may have taken: it stops by itself then.
+ *  All of them together may take so much of the processor in a day. All in milliseconds. */
+export const PATIENCE = 60_000
+export const LOST = 40_000
+export const A_DAY = 120_000
+
+export type Question = { chapter: string; lines: string[]; official: Text }
+/** Both files as they were played, and by which version. */
+export type Played = { official: Ran; sent: Ran; sim: string }
+/** `took`: of the processor, in milliseconds. `why`: for the log, when there is nothing to go by. */
+export type Reply = { took: number; played?: Played; why?: string }
+
+const Server = z.object({ ms: z.number().nonnegative(), waited_ms: z.number().nonnegative() })
+const Said = z.discriminatedUnion('ok', [
+  z.object({
+    ok: z.literal(true),
+    runs: z.object({ official: Answer, sent: Answer }),
+    server: Server,
+    version: z.object({ commit: z.string().regex(/^[\w.-]{1,40}$/) }),
+  }),
+  z.object({ ok: z.literal(false), failed: z.enum(['cut', 'play', 'memory', 'time']), server: Server }),
+])
+/** Never throws, and what it says has neither the secret nor anything of the file in it. */
+export async function put(cloud: Cloud, q: Question, signal: AbortSignal): Promise<Reply> {
+  const text = (lines: string[]) => lines.join('\n')
+  const reads = Object.entries(q.official.reads).map(([path, lines]) => [basename(path), text(lines)])
+  const body = JSON.stringify({
+    ...{ chapter: q.chapter, tas: text(q.lines), base: text(q.official.lines) },
+    ...(reads.length > 0 && { reads: Object.fromEntries(reads) }),
+  })
+  try {
+    const res = await fetch(cloud.url, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + cloud.key, 'Content-Type': 'application/json' },
+      ...{ body, signal, redirect: 'error' },
+    })
+    // Turned away at the door, it was not played.
+    if (!res.ok) return { took: res.status < 500 ? 0 : LOST, why: `status ${res.status}` }
+    const said = Said.safeParse(await res.json())
+    if (!said.success) return { took: LOST, why: 'an answer nobody understands' }
+    const { data } = said
+    const took = Math.max(0, Math.ceil(data.server.ms - data.server.waited_ms))
+    if (!data.ok) return { took, why: data.failed }
+    return { took, played: { ...data.runs, sim: CLOUD + data.version.commit } }
+  } catch {
+    return { took: LOST, why: signal.aborted ? 'too late' : 'no answer' }
+  }
+}
+
+/* ---------- what came of it ---------- */
+/** `later`: nobody knows anything about the file now, and nothing is written down. The other simulator plays it.
+ *  `passed`: it holds, and what it saves in ours has to be counted elsewhere. */
+export type Outcome =
+  { is: 'later' } | { is: 'tried'; v: Verdict; sim: string } | { is: 'passed'; sim: string; entry?: Entry }
+type Entry = Brief & Detail
+/** Without an answer: there is none to be had now. */
+export type Player = (q: Question) => Promise<Played | undefined>
+
+/** For these somebody has to look at the file. The others are about the simulator, or for the other one to say. */
+const FOR_PEOPLE: Unsure[] = ['leaves', 'scene', 'beyond', 'parts']
+export async function judged(row: Waiting, known: Known, play: Player): Promise<Outcome> {
+  const r = await ready(row, known)
+  if ('is' in r) return { is: 'later' }
+  const { made, lines, official } = r
+  const { chapter, base } = made.entry
+  const played = await play({ chapter, lines, official })
+  if (!played) return { is: 'later' }
+  const v = verdict(played.official, played.sent, r.says, base.timing, r.had)
+  if (v.is === 'unsure' && !FOR_PEOPLE.includes(v.why)) return { is: 'later' }
+  if (v.is !== 'passed') return { is: 'tried', v, sim: played.sim }
+  const entry = await worth(again(made, row.d.entry), lines, known, play).catch((e) => {
+    if (e instanceof Problem) return undefined // GitHub does not answer. It holds all the same.
+    throw e
+  })
+  return { is: 'passed', sim: played.sim, entry }
+}
+
+/** What it is put into: our file of today, or the official one of a chapter that has none. */
+export async function bottom(chapter: string, known: Pick<Known, 'chapters' | 'history'>) {
+  const { now } = await known.history(chapter)
+  const [ours] = known.chapters.get(chapter)?.ours ?? []
+  return { ours, now, into: ours ? { sha: ours.sha, frames: ours.frames } : { frames: now.frames } }
+}
+/** The entry with what the file saves in ours. Nothing where that is not plain to see: ours plays these rooms in some
+ *  other way by now, or it is no faster there. Then several ways to put the two together have to be played, and that
+ *  is not done here. */
+async function worth(entry: Entry, lines: string[], known: Known, play: Player): Promise<Entry | undefined> {
+  const { chapter } = entry
+  const { ours, now, into } = await bottom(chapter, known)
+  // Made on that very file, so what was played is what ours becomes.
+  if (ours ? entry.on?.sha === ours.sha : !entry.on && entry.base.text === now.text)
+    return counted(entry, entry.rooms, entry.frames, into)
+
+  const there = new Map(ours?.rooms ?? roomsNow(now))
+  const before = entry.on?.keys ?? entry.before
+  if (!before.every(([room, keys]) => there.get(room) === keys)) return undefined
+  const under = await officialText(
+    known.github,
+    await known.history(chapter),
+    ours?.base.commit ?? now.commit,
+  )
+  const text = ours && (await known.file(ours.sha))
+  const kind = ours?.timing ?? now.kind
+  const official = times(under.lines)[kind]
+  if ((ours && text === undefined) || !official) return undefined
+  const file = { name: under.path, lines: text === undefined ? under.lines : split(text), reads: under.reads }
+  const both = swapped(file, lines, new Map(entry.after))
+  const played = both && (await play({ chapter, lines: both, official: under }))
+  if (!played) return undefined
+  const g = gain(played.official, played.sent, kind)
+  if ('is' in g || g.leaves) return undefined
+  const frames = g.saves - (official.frames - into.frames)
+  return frames > 0 ? counted(entry, entry.rooms, frames, into) : undefined
+}
+/** A file with these rooms the way another one plays them, and everything else as it was. Nothing when the two can
+ *  not be told apart line by line, or when such a room is in a part that the file reads from somewhere else. */
+function swapped(file: Files, lines: string[], after: Map<string, string>): string[] | undefined {
+  try {
+    const blocks = diff(file, lines).filter((b) => after.has(b.room))
+    if (blocks.some((b) => b.file !== file.name)) return undefined
+    const done = apply(file, blocks)
+    const keys = (f: Files) => fingerprints(rooms(flat(f.lines, f.reads, f.name)))
+    const want = keys(file).map(([room, h]) => [room, after.get(room) ?? h])
+    return JSON.stringify(keys(done)) === JSON.stringify(want) ? done.lines : undefined
+  } catch (e) {
+    if (e instanceof Problem) return undefined
+    throw e
+  }
+}

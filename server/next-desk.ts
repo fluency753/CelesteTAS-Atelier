@@ -1,6 +1,6 @@
 // Sending things in, and looking at what was sent: whatever on the new site depends on who is asking.
 // Only this file reads atelier_desk.submissions. The public pages read the view atelier_desk.listed, which
-// has nothing in it that a reviewer or the simulator (see scripts/next-judge.ts) did not let in, and the two
+// has nothing in it that a reviewer or the simulator (see next-verdict.ts) did not let in, and the two
 // questions below. As long as the switch is off none of these addresses exist.
 import { randomInt } from 'node:crypto'
 import { gunzipSync, gzipSync } from 'node:zlib'
@@ -37,8 +37,10 @@ import {
 import { Problem, check, hash } from './core.js'
 import { isFresh } from './login.js'
 import { already, fromFile, fromLead, type Known, type Made } from './next-check.js'
+import { A_DAY, PATIENCE, bottom, judged, put, type Cloud, type Outcome, type Player } from './next-cloud.js'
 import { visitor, type Brief, type Detail } from './next-data.js'
 import { CHAPTERS, moment, type Fetch } from './next-official.js'
+import { tried } from './next-verdict.js'
 import { requestBody, source, whoIs } from './session.js'
 import type { DB } from './store.js'
 
@@ -230,6 +232,8 @@ export function deskRoutes(
   site: Site,
   /** On the computer of a developer: accounts to try. */
   tryOut?: string[],
+  /** Where files are played at once. */
+  cloud?: Cloud,
 ) {
   const rows = async <T>(sql: string, values: unknown[] = [], on: Pick<PoolClient, 'query'> = db.pool) =>
     (await on.query(sql, values)).rows as T[]
@@ -709,6 +713,105 @@ export function deskRoutes(
     }),
   )
 
+  /* ---------- played in the cloud ---------- */
+  /** Entries with the same keys. Read once more: somebody may just have let one in. */
+  async function here(sql: PoolClient, { id, chapter, d }: Row, known: Pick<Known, 'chapters' | 'entries'>) {
+    const sent = await rows<Pick<Brief, 'id' | 'chapter' | 'after'>>(
+      `select id,chapter,entry->'after' as after from atelier_desk.listed
+       where chapter=$1 and kind='tas' and id<>$2`,
+      [chapter, id],
+      sql,
+    )
+    const entries = [...known.entries.filter((e) => !e.sender), ...sent]
+    return d.entry.after && already(d.entry.after, chapter, { ...known, entries })
+  }
+  /** Whether so much of it is left. */
+  const left = (whose: string, kind: string, max: number, seconds: number, cost: number) =>
+    db.quota(whose, kind, max, seconds, cost).then(
+      () => true,
+      (e) => {
+        if (e instanceof Problem) return false
+        throw e
+      },
+    )
+  const today = (cost = 0) => left('cloud', 'judge-ms', A_DAY, DAY, cost)
+  /** Has a file played and writes down what came of it. While it is played no connection to the database is held. */
+  async function playNow(r: Row, cloud: Cloud) {
+    const say = (what: string, ms?: number) => {
+      if (!tryOut) console.log('Atelier judge', { id: r.id, what, ms })
+    }
+    if (!(await today())) return say('nothing left today')
+    if (!(await left(`${r.id} ${r.rev}`, 'judge-try', 2, 30 * DAY, 1))) return
+    const signal = AbortSignal.timeout(PATIENCE)
+    let asked = 0
+    const play: Player = async (q) => {
+      if (asked++ && !(await today())) return void say('nothing left today')
+      const { took, played, why } = await put(cloud, q, signal)
+      await today(took)
+      say(why ?? 'played', took)
+      return played
+    }
+    const known = async () => ({ ...(await site.known()), github })
+    const out = await judged(r, await known(), play).catch((e) => {
+      if (!(e instanceof Problem)) throw e
+      say(e.code) // GitHub does not answer
+      return { is: 'later' } as Outcome
+    })
+    if (out.is === 'later') return
+    // Ours can have become another file in the meantime. Then it has to be counted anew, and not here.
+    const now = await known()
+    const { into } = await bottom(r.chapter, now)
+    const entry =
+      out.is === 'passed' && JSON.stringify(out.entry?.into) === JSON.stringify(into) ? out.entry : undefined
+    await tx(async (sql) => {
+      await lock(sql, 'decisions')
+      const [is] = await rows<Row>(
+        `select ${COLUMNS} from atelier_desk.submissions where id=$1 for update`,
+        [r.id],
+        sql,
+      )
+      // Sent once more, taken back, decided on, or played by somebody else.
+      if (is?.rev !== r.rev || is.stage !== 'waiting' || simulatedOf(is.log)) return
+      if (out.is === 'passed' && (await here(sql, is, now))) return
+      const at = moment(new Date().toISOString())
+      const add = (events: Omit<Event, 'at'>[]) => JSON.stringify(events.map((e) => ({ at, ...e })))
+      if (!entry) {
+        const event = out.is === 'tried' ? tried(out.v, out.sim) : { what: 'passed' as const, sim: out.sim }
+        await sql.query('update atelier_desk.submissions set log=log||$2::jsonb where id=$1', [
+          r.id,
+          add([event]),
+        ])
+        return
+      }
+      await sql.query(
+        `update atelier_desk.submissions set d=jsonb_set(d,'{entry}',$2::jsonb),log=log||$3::jsonb,rev=rev+1,
+           stage='listed',listed=now(),played=false where id=$1`,
+        [r.id, JSON.stringify(entry), add([{ what: 'counted' }, { what: 'listed', sim: out.sim }])],
+      )
+      await putAside(sql, at)
+      await changed(sql)
+    })
+  }
+  /** What is being played, so that somebody who asks again waits for the same answer. */
+  const playing = new Map<string, Promise<void>>()
+  if (cloud)
+    app.post(
+      '/api/next/submissions/:id{[0-9][a-z0-9-]*}/judge',
+      on(async (c) => {
+        const a = await writer(c)
+        await db.quota(a.user.id, 'desk-read', 240)
+        const r = await one(c, a)
+        if (!own(r, a)) return missing()
+        if (r.stage === 'waiting' && r.kind === 'tas' && !simulatedOf(r.log)) {
+          const key = `${r.id} ${r.rev}`
+          const work = playing.get(key) ?? playNow(r, cloud).finally(() => playing.delete(key))
+          playing.set(key, work)
+          await work
+        }
+        return c.json(sent(await one(c, a), a) satisfies Sent)
+      }),
+    )
+
   /* ---------- reviewing ---------- */
   app.post(
     '/api/next/submissions/:id{[0-9][a-z0-9-]*}/decision',
@@ -727,16 +830,7 @@ export function deskRoutes(
         check(!a.ids.includes(r.owner), 'SELF_REVIEW', 403, { say: '自己交的不能自己审，要另一位管理员来。' })
         check(r.rev === rev, 'CHANGED', 409, { say: stale })
         check(r.stage === 'waiting' || (!accept && r.stage === 'listed'), 'CHANGED', 409, { say: stale })
-        const { entry } = r.d
-        // Read once more: another reviewer may just have let in the same keys.
-        const sent = await rows<Pick<Brief, 'id' | 'chapter' | 'after'>>(
-          `select id,chapter,entry->'after' as after from atelier_desk.listed
-           where chapter=$1 and kind='tas' and id<>$2`,
-          [r.chapter, r.id],
-          sql,
-        )
-        const entries = [...known.entries.filter((e) => !e.sender), ...sent]
-        const same = accept && entry.after && already(entry.after, r.chapter, { ...known, entries })
+        const same = accept && (await here(sql, r, known))
         check(!same, 'ALREADY_HERE', 409, {
           ids: same || [],
           say: '同样的按键已经收过了，退回时写上是哪一处。',

@@ -5,7 +5,7 @@ import { get, type Head, type PersonPage } from './api.js'
 import { Refused, ask, whoami } from './ask.js'
 import { LIMITS, type Me, type Mine, type Sent } from './desk.js'
 import { $, INDEX, about, byId, day, empty, esc, rev, type Html } from './parts.js'
-import { moved, relist, unlisted } from './review.js'
+import { moved, playNow, relist, unlisted } from './review.js'
 import { told } from './send.js'
 
 type SignedIn = Extract<Me, { signed_in: true }>
@@ -145,6 +145,11 @@ ${es.length ? `${open.length ? '<h2>公开的</h2>' : ''}${tabs(es, tab, here, '
 ${hit.length ? list(hit, false, (e) => (mine.has(e.id) ? '#mine-' + e.id : '#' + e.id)) : own && open.length && !es.length ? '' : none}
 ${own && es.length + open.length ? '<p class="next"><a class="btn" href="#submit">再交一份</a></p>' : ''}
 ${own ? asking(own) : ''}`,
-    after: wireAsking,
+    after() {
+      wireAsking()
+      // Whoever closed the page while a file was played finds what came of it here. Not under a form that is filled in.
+      const here = document.querySelector('.ways')
+      void playNow(open, () => !!here?.isConnected && !document.querySelector('.asking[open]'))
+    },
   }
 }

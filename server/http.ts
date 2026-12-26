@@ -6,6 +6,7 @@ import { check, hash, Problem, uid } from './core.js'
 import type { DB } from './store.js'
 import { DiscordFailure, discordOAuth } from './discord.js'
 import { passwordAuth } from './login.js'
+import { cloudOf } from './next-cloud.js'
 import { closed, guide, openapi } from './next-docs.js'
 import { nextRoutes } from './next.js'
 import { markSignedIn, requestBody, source, whoIs } from './session.js'
@@ -30,8 +31,14 @@ function giveSession(ctx: Context, secret: string) {
   })
   markSignedIn(ctx)
 }
-/** `github` stands in for the network in tests. */
-export function makeApp(db: DB, origin: string, devUsers?: string[], github?: Fetch) {
+/** `github` and `cloud` stand in for the network in tests. */
+export function makeApp(
+  db: DB,
+  origin: string,
+  devUsers?: string[],
+  github?: Fetch,
+  cloud = cloudOf(process.env),
+) {
   const demo = !!devUsers
   check(
     !demo ||
@@ -104,9 +111,9 @@ export function makeApp(db: DB, origin: string, devUsers?: string[], github?: Fe
       err.status as 400,
     )
   })
-  app.get('/join.txt', (c) => c.text(guide(origin, 'en')))
-  app.get('/join.zh.txt', (c) => c.text(guide(origin, 'zh')))
-  app.get('/openapi.json', (c) => c.json(openapi(origin)))
+  app.get('/join.txt', (c) => c.text(guide(origin, 'en', !!cloud)))
+  app.get('/join.zh.txt', (c) => c.text(guide(origin, 'zh', !!cloud)))
+  app.get('/openapi.json', (c) => c.json(openapi(origin, !!cloud)))
   if (demo)
     app.post('/api/auth/local', async (c) => {
       check(c.req.header('origin') === origin)
@@ -158,7 +165,7 @@ export function makeApp(db: DB, origin: string, devUsers?: string[], github?: Fe
     return c.redirect(destination)
   }
   app.get('/api/auth/login', (c) => discord(c))
-  const { on } = nextRoutes(app, db, origin, github, devUsers)
+  const { on } = nextRoutes(app, db, origin, github, devUsers, cloud)
   // The same sign-in, from a page and back to it.
   app.get(
     '/api/next/login',

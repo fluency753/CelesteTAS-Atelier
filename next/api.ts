@@ -175,6 +175,8 @@ export type Index = {
   maybe_outdated: boolean
   /** Visitors can send things in. `paused`: not just now. */
   desk?: 'open' | 'paused'
+  /** A file that is sent in is played when its sender asks for it, in seconds, and not only some time later. */
+  at_once?: true
   /** Entries that gave way to a better one of the same person: the old id, and the one that is there now. */
   moved?: Record<string, string>
   chapters: Record<string, ChapterView>
