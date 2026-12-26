@@ -411,9 +411,37 @@ test('so much a day, for everybody together', async () => {
   const d = await send(faster(official('6B'), 'r-02', 2))
   sky.asked = []
   sky.first = async () => {
-    await db.query("update atelier.quotas set used=$1 where id like 'judge-ms:%'", [A_DAY + 1])
+    await db.query("update atelier.quotas set used=$1 where id like 'judge-ms:%'", [A_DAY])
   }
   eq([(await played(d)).simulated!.is, sky.asked.length], ['passed', 1])
+  assert.ok((await used()) < A_DAY, 'what was taken for the second one is given back')
+})
+test('five in the same moment: three are played, and the count is what they took', async () => {
+  const chapters = ['2B', '3B', '4B', '6B', '7B']
+  const who = (i: number) => (i % 2 ? Kai : Lin)
+  const ids = await Promise.all(chapters.map((c, i) => send(faster(official(c), 'r-02', 2), who(i))))
+  // Nobody is answered before three have asked and the other two were turned away.
+  let go = () => {}
+  const all = new Promise<void>((done) => (go = done))
+  let n = 0
+  const one = () => ++n === 5 && go()
+  sky.first = async () => {
+    one()
+    await all
+    return { body: { ok: false, failed: 'time', server: { ms: 30_000, waited_ms: 0 } } }
+  }
+  const said = await Promise.all(ids.map((id, i) => played(id, who(i)).finally(one)))
+  eq([sky.asked.length, await used()], [3, 3 * 30_000])
+  for (const s of said) eq([s.stage, s.simulated], ['waiting', undefined])
+
+  // What is left is less than one can take, so these two still wait. Nor was that one of their two turns.
+  const others = chapters.flatMap((c, i) => (sky.asked.some((q) => q.chapter === c) ? [] : [i]))
+  eq(others.length, 2)
+  sky.first = undefined
+  for (const i of others) eq((await played(ids[i], who(i))).stage, 'waiting')
+  eq([sky.asked.length, await used()], [3, 3 * 30_000])
+  await db.query("update atelier.quotas set used=0 where id like 'judge-ms:%'")
+  for (const i of others) eq((await played(ids[i], who(i))).stage, 'listed')
 })
 
 /* ---------- at the same time ---------- */

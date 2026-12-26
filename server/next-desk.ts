@@ -37,7 +37,17 @@ import {
 import { Problem, check, hash } from './core.js'
 import { isFresh } from './login.js'
 import { already, fromFile, fromLead, type Known, type Made } from './next-check.js'
-import { A_DAY, PATIENCE, bottom, judged, put, type Cloud, type Outcome, type Player } from './next-cloud.js'
+import {
+  A_DAY,
+  LOST,
+  PATIENCE,
+  bottom,
+  judged,
+  put,
+  type Cloud,
+  type Outcome,
+  type Player,
+} from './next-cloud.js'
 import { visitor, type Brief, type Detail } from './next-data.js'
 import { CHAPTERS, moment, type Fetch } from './next-official.js'
 import { tried } from './next-verdict.js'
@@ -734,29 +744,42 @@ export function deskRoutes(
         throw e
       },
     )
-  const today = (cost = 0) => left('cloud', 'judge-ms', A_DAY, DAY, cost)
+  const spend = (ms: number) => left('cloud', 'judge-ms', A_DAY, DAY, ms)
+  /** Takes as much of the day as one question can cost, so that of those that come in the same moment no more get
+   *  through than there is room for. What it did not cost is given back once it is answered. */
+  async function take() {
+    if (await spend(LOST)) return true
+    await spend(-LOST)
+    return false
+  }
   /** Has a file played and writes down what came of it. While it is played no connection to the database is held. */
   async function playNow(r: Row, cloud: Cloud) {
     const say = (what: string, ms?: number) => {
       if (!tryOut) console.log('Atelier judge', { id: r.id, what, ms })
     }
-    if (!(await today())) return say('nothing left today')
-    if (!(await left(`${r.id} ${r.rev}`, 'judge-try', 2, 30 * DAY, 1))) return
+    let taken = await take()
+    if (!taken) return say('nothing left')
     const signal = AbortSignal.timeout(PATIENCE)
-    let asked = 0
     const play: Player = async (q) => {
-      if (asked++ && !(await today())) return void say('nothing left today')
+      taken ||= await take()
+      if (!taken) return void say('nothing left')
       const { took, played, why } = await put(cloud, q, signal)
-      await today(took)
+      taken = false
+      await spend(took - LOST)
       say(why ?? 'played', took)
       return played
     }
     const known = async () => ({ ...(await site.known()), github })
-    const out = await judged(r, await known(), play).catch((e) => {
+    let out: Outcome = { is: 'later' }
+    try {
+      if (await left(`${r.id} ${r.rev}`, 'judge-try', 2, 30 * DAY, 1))
+        out = await judged(r, await known(), play)
+    } catch (e) {
       if (!(e instanceof Problem)) throw e
       say(e.code) // GitHub does not answer
-      return { is: 'later' } as Outcome
-    })
+    } finally {
+      if (taken) await spend(-LOST) // It never came to a question.
+    }
     if (out.is === 'later') return
     // Ours can have become another file in the meantime. Then it has to be counted anew, and not here.
     const now = await known()

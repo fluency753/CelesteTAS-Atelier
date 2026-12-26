@@ -31,8 +31,9 @@ export function cloudOf(env: Record<string, string | undefined>): Cloud | undefi
 }
 
 /* ---------- one question ---------- */
-/** How long somebody waits for all of it, and what one that nobody answered may have taken: it stops by itself then.
- *  All of them together may take so much of the processor in a day. All in milliseconds. */
+/** How long somebody waits for all of it, and the most that one question can take: it stops by itself then, so that is
+ *  what one that nobody answered counts for. All of them together may take so much of the processor in a day. All in
+ *  milliseconds. */
 export const PATIENCE = 60_000
 export const LOST = 40_000
 export const A_DAY = 120_000
