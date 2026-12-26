@@ -294,6 +294,9 @@ export type FilePage = FileHead & {
   reads: string[]
   /** The whole file with the changes of its own. `needs`: official files to be put beside it. */
   file?: { url: string; name: string; needs: string[] }
+  /** What was played for `ours.run`: the .tas files that are not the official ones, to be put over the official
+   *  repository as it was at `commit`. `files`: how many there are. */
+  zip?: { url: string; name: string; bytes: number; files: number; sha256: string; commit: string }
 }
 export type HistoryPage = {
   id: string

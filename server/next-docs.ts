@@ -53,6 +53,8 @@ GET ${o}/api/next/chapters/3b.json    one chapter: timings, every official impro
                                       "versions": every file of ours there ever was
 GET ${o}/api/next/official.json       every official file with its timing: also collectibles, golden, full runs,
                                       and which of the places here are of use in them
+GET ${o}/api/next/official/any.json   one of them. "zip" has the files that were played in the real game with ours in
+                                      it, only those that differ, to be put over that commit of the official repository
 GET ${o}/api/next/updates.json        what was uploaded when, and official updates in that time
 GET ${o}/api/next/people/<name>.json  what somebody brought here: frames, changes, leads. "people" of index.json has
                                       the names behind the credits, and "person" of an entry who sent it in
@@ -100,6 +102,8 @@ GET ${o}/api/next/<编号>.json
     stuck 直接换进去走不通，waiting 按键一样、还没整份放过。
 GET ${o}/api/next/chapters/3b.json    一章：计时，官方每一次变快，versions 是每一版收录版
 GET ${o}/api/next/official.json       官方每一份稿子的计时，也有收集、金草莓、整局这些种类，和这里的哪几处用得上
+GET ${o}/api/next/official/any.json   其中一份。带 zip 的，是换上我们的、整份在真实游戏里放过的那一套，
+                                      只有和官方不一样的几份，盖到官方仓库 commit 那一次提交上就能放
 GET ${o}/api/next/updates.json        什么时候传了什么，这段时间官方更新了什么
 GET ${o}/api/next/people/<名字>.json  一个人省了几帧、做成几项、几条线索。署名对应谁在 index.json 的 people 里，
                                       别人交来的看那一条的 person
@@ -275,6 +279,12 @@ export function openapi(origin: string, cloud = false) {
     'get',
     '/official/{file}.json',
     'One of them: every change of its time, and what a full run is made of.',
+  )
+  add(
+    'get',
+    '/official/{file}.zip',
+    'The .tas files that were played with ours in it, those that differ from the official ones.',
+    { type: 'application/zip' },
   )
   add('get', '/rooms.json', 'The rooms of every chapter, with a fingerprint of their keys.')
   add(

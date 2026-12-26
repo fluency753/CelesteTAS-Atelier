@@ -260,6 +260,12 @@ try {
     const played = (n: number) => p.locator('.note').nth(n).innerText()
     assert.match(await played(1), /^把单章里做成的改动换进去，.*快 3 帧。.*下面每一处都能点进去看。$/)
     await fits(p, 'one that was played')
+    // What was played can be downloaded, only what is not official.
+    const all = p.getByRole('link', { name: /^下载换好的 1 份（\d+ KB）$/ })
+    const [pack] = await Promise.all([p.waitForEvent('download'), all.click()])
+    eq(pack.suggestedFilename(), '2BG 147.zip')
+    const bytes = readFileSync(await pack.path())
+    eq([bytes.subarray(0, 2).toString(), bytes.includes('说明.txt'), bytes.includes('2B.tas')], ['PK', true, true]) // prettier-ignore
     // The page of the change says where else it is of use, and leads back here.
     await p.locator('main .list a').first().click()
     await p.locator('.kinds').waitFor()
@@ -294,7 +300,7 @@ try {
     assert.match(await p.locator('.pieces li').nth(2).innerText(), /从 r-03 起/)
     await fits(p, 'a whole run')
     // Where a frame comes from that no chapter has: another file it plays, or this one.
-    assert.match(await played(1), /^把 Prologue 里做成的改动换进去，.*快 1 帧。换好的稿子还没放上来。$/)
+    assert.match(await played(1), /^把 Prologue 里做成的改动换进去，.*快 1 帧。$/)
     await p.locator('.note a', { hasText: 'Prologue' }).click()
     await p.locator('h1', { hasText: 'Prologue' }).waitFor()
     assert.match(await p.locator('.hero').innerText(), /^[^]*Prologue[^]*-1f/)

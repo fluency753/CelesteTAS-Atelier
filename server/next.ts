@@ -81,7 +81,8 @@ const ABOUT_FILES =
   'ours 是单章里找到、这一份也用得上的，还有这一份自己的，写的是 index.json 里的编号，单章自己没有这一栏：' +
   'run 是换上我们的以后，整份在真实游戏里从头放到尾的计时，faster_by 是它比官方版快几帧，有 official 的是官方文件里写的计时旧了，照官方版实放的计时算；done 是放的时候在里面的；' +
   'waiting 是单章里做成了、这一份里按键一样、还没整份放过的；stuck 是单章里做成了、直接换进这一份走不通的；leads 是线索。' +
-  '各处的帧数加起来不等于整份快几帧，没有 run 的别自己加。这一份自己有改动的，json 里的 file 是改好的整份。'
+  '各处的帧数加起来不等于整份快几帧，没有 run 的别自己加。这一份自己有改动的，json 里的 file 是改好的整份。' +
+  'json 里有 zip 的，是整份放过的那一套里和官方不一样的几份，盖到官方仓库 commit 那一次提交上就能放，里面的 说明.txt 写着怎么用。'
 const ABOUT_DESK =
   '有 sender 的条目是访客交的，在模拟器里从头放到尾、计时对得上，或者管理员看过，才放进来：' +
   'sender 是交的时候的账号名，person 是那个账号现在的名字，how 和 by 是他自己写的，不论写了谁都算 person 的。moved 里是换成了更快的一条的旧编号。' +
@@ -255,6 +256,11 @@ export function nextRoutes(
       }
       return ours(f, files, [...all.entries, ...all.own], went)
     }
+    /** What can be downloaded of one: what was played when it took the time that its page tells. */
+    const zip = async (id: string) => {
+      const { zip, run } = all.others.get(id) ?? {}
+      return zip && (await found(id))?.run?.frames === run?.frames ? zip : undefined
+    }
     /** The other way round: the files that a change is of use in, in the order of `USES`. */
     const uses = () => {
       const turn = async () => {
@@ -290,7 +296,7 @@ export function nextRoutes(
       const official = (await history(id)).history
       return ourSteps(origin, id, versions, official, (v) => peopleIn(all.people, v, byId))
     }
-    return { ...all, rev, checked, head, mode, history, view, official, found, uses, score, steps }
+    return { ...all, rev, checked, head, mode, history, view, official, found, zip, uses, score, steps }
   }
   const tracksOf = async (chapter: string): Promise<Track[]> =>
     (
@@ -394,9 +400,25 @@ export function nextRoutes(
     check(found, 'NOT_FOUND', 404)
     keep(c, s)
     const { ours, versions } = (found.b.kind !== 'side' && s.chapters.get(id)) || {}
-    const page = filePage(origin, found, await s.found(id), ours?.[0])
+    const page = filePage(origin, found, await s.found(id), ours?.[0], await s.zip(id))
     const all = versions && (await s.steps(id))
     return c.json({ ...page, ...(all && { versions: all }) } satisfies FilePage)
+  })
+  /** The files that were played, to be put over the official ones. Only the ones of now are kept, so an address
+   *  with an older checksum leads to those as well. */
+  app.get('/api/next/official/:file{[a-z0-9-]+\\.zip}', async (c) => {
+    const s = await site()
+    const id = baseline(c.req.param('file').slice(0, -4))?.id
+    const zip = id && (await s.official()).has(id) && (await s.zip(id))
+    check(zip, 'NOT_FOUND', 404)
+    const [file] = await rows<{ body: Buffer }>('select body from atelier_next.files where sha=$1', [zip.sha])
+    check(file, 'NOT_FOUND', 404)
+    if (c.req.query('sha') === zip.sha.slice(0, 12)) forever(c)
+    else shortly(c)
+    c.header('Content-Type', 'application/zip')
+    c.header('Content-Disposition', `attachment; filename="${zip.name}"`)
+    c.header('X-SHA256', zip.sha)
+    return c.body(new Uint8Array(file.body))
   })
   /** For comparing a file: every version it could have been made from, and what is already here. */
   app.get('/api/next/history/:chapter', async (c) => {
@@ -471,7 +493,7 @@ export function nextRoutes(
       return c.json(text satisfies TextPage)
     }
     const [ours] = await rows<{ name: string; body: Buffer }>(
-      'select name,body from atelier_next.files where left(sha,12)=$1 and chapter=$2',
+      "select name,body from atelier_next.files where left(sha,12)=$1 and chapter=$2 and name not like '%.zip'",
       [version, id],
     )
     const theirs = ours || mode === 'off' ? undefined : await sentFile(version, id)
@@ -512,7 +534,7 @@ export function nextRoutes(
   app.get('/api/next/files/:sha{[0-9a-f]{12}}/:name', async (c) => {
     const sha = c.req.param('sha')
     const [ours] = await rows<{ sha: string; name: string; body: Buffer }>(
-      'select sha,name,body from atelier_next.files where left(sha,12)=$1',
+      "select sha,name,body from atelier_next.files where left(sha,12)=$1 and name not like '%.zip'",
       [sha],
     )
     const file = ours ?? ((await state()).mode === 'off' ? undefined : await sentFile(sha))

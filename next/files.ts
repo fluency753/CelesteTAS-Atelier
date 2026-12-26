@@ -11,6 +11,7 @@ import {
 } from './api.js'
 import { BASELINES, CATEGORIES, baseline, type Baseline, type Category } from './baselines.js'
 import {
+  REPOSITORY,
   SAY,
   byId,
   change,
@@ -256,15 +257,23 @@ export async function file(b: Baseline, whole: boolean, list: (es: Head[]) => st
     from.includes(b.id) ? '这一份自己' : '',
   ].filter(Boolean)
   const only = whose.length === 1 && from.includes(b.id)
-  const rest = `${f.file && only ? '' : '换好的稿子还没放上来，'}${done.length ? '下面每一处都能点进去看。' : ''}`
+  const { file: own, zip } = f
+  const rest = `${zip || (own && only) ? '' : '换好的稿子还没放上来，'}${done.length ? '下面每一处都能点进去看。' : ''}`
   const passed =
     went &&
     `${only ? '这一份自己有改动' : `把${theirs.length && whose.length === 1 ? ' ' : ''}${whose.join('、')}做成的改动换进去`}，${went}${rest.replace(/，$/, '。')}`
-  const { file: own } = f
   const beside = own?.needs.length ? `要和官方的 ${own.needs.join('、')} 放在一起。` : ''
-  const download =
-    run && own
-      ? `<p class="after"><a class="btn main" href="${esc(here(own.url))}" download>下载 ${esc(own.name)}</a>${beside && ` <span class="sub">${beside}</span>`}</p>`
+  const button = (url: string, text: string, about: string) =>
+    `<p class="after"><a class="btn main" href="${esc(here(url))}" download>${text}</a></p>${about && `<p class="sub">${about}</p>`}`
+  /** All that was played, or the one file with what is new in it. */
+  const download = zip
+    ? button(
+        zip.url,
+        `下载换好的 ${zip.files} 份（${Math.ceil(zip.bytes / 1024)} KB）`,
+        `只有和官方不一样的，盖到官方仓库 ${ext(`${REPOSITORY}/tree/${zip.commit}`, zip.commit.slice(0, 7))} 这次提交上就能放。怎么用写在里面的 说明.txt。`,
+      )
+    : run && own
+      ? button(own.url, `下载 ${esc(own.name)}`, beside)
       : ''
   const note = f.parts
     ? '整局的计时由程序重写，快在哪一份、是谁的，照它用到的稿子推，加起来对得上才写。'

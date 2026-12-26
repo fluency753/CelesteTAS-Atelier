@@ -5,7 +5,7 @@ import type { Pool } from 'pg'
 import type { FileHead, FilePage, FileStep, OfficialBatch } from '../next/api.js'
 import { BASELINES, baseline, type Baseline } from '../next/baselines.js'
 import { clock, roomOf, type Fingerprint } from '../next/core.js'
-import type { Brief, Other, Ours } from './next-data.js'
+import type { Brief, Other, Ours, Pack } from './next-data.js'
 import { REPOSITORY, moment, type Now, type Step } from './next-official.js'
 import { fileUrl, there } from './next-view.js'
 
@@ -242,9 +242,20 @@ export async function since(pool: Pool, all: Files, from: string): Promise<Offic
   }
   return [...out.values()].sort((x, y) => y.at.localeCompare(x.at))
 }
-export const filePage = (origin: string, f: File, found?: FileHead['ours'], own?: Ours): FilePage => ({
+const packed = (origin: string, id: string, { sha, name, bytes, files, commit }: Pack) => ({
+  url: `${origin}/api/next/official/${id.toLowerCase()}.zip?sha=${sha.slice(0, 12)}`,
+  ...{ name, bytes, files, sha256: sha, commit },
+})
+export const filePage = (
+  origin: string,
+  f: File,
+  found?: FileHead['ours'],
+  own?: Ours,
+  zip?: Pack,
+): FilePage => ({
   ...fileHead(origin, f, found),
   ...(own && { file: { url: fileUrl(origin, own), name: own.name, needs: own.reads } }),
+  ...(zip && { zip: packed(origin, f.b.id, zip) }),
   steps: f.steps,
   ...(f.now.parts && { parts: partsOf(f) }),
   reads: f.now.reads.flatMap((path) => BY_PATH.get(path)?.id ?? []),

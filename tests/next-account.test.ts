@@ -410,7 +410,7 @@ test('the description has every address a program can use, and no other', async 
         .slice('/api/next'.length)
         .replace(
           /:(\w+)\{(.*?)\}(?=\/|$)/g,
-          (_, name, rule) => `{${name}}${/json\$?$/.test(rule) && !/zip/.test(rule) ? '.json' : ''}`,
+          (_, name, rule) => `{${name}}${/\.(?:json|zip)(?=\$?$)/.exec(rule)?.[0] ?? ''}`,
         )
         .replace(/:(\w+)/g, '{$1}')
         .replace(/^\/(chapters|history)\/\{chapter\}$/, '/$1/{chapter}.json')

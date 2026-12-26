@@ -149,6 +149,18 @@ export type Chapter = {
   /** Commands its official files use. */
   commands: string[]
 } & Partial<Omit<Other, 'id'>>
+/** The files of ours that are played in a whole run, a collectibles or a golden one, to be put over the official
+ *  repository as it was at `commit`. The .zip itself is among the .tas files. */
+export type Pack = {
+  sha: string
+  name: string
+  bytes: number
+  /** How many .tas files are in it. */
+  files: number
+  commit: string
+  /** What it was made of, all but the day it was played: with the same one it is not made again. */
+  made: string
+}
 /** How a file of another kind went in the real game with ours in it. Kept beside the chapters, and where that
  *  file has changes of its own, both are one row. */
 export type Other = {
@@ -156,6 +168,8 @@ export type Other = {
   /** Played from start to finish and faster than the official one: how long that took, and when, in UTC.
    *  `official`: how long the official one took when it was played the same way. Its file can say another time. */
   run?: { frames: number; at: string; official?: number }
+  /** What was played then. */
+  zip?: Pack
   /** The entries that were in it. */
   with: string[]
   /** Entries that were left out of it, because it did not work with them. */

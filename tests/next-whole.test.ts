@@ -1,14 +1,18 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { BASELINES } from '../next/baselines.js'
 import { flat, rooms, split } from '../next/core.js'
+import { packs, zip } from '../scripts/next-pack.js'
 import { wholeRuns } from '../scripts/next-whole.js'
-import type { Entry } from '../server/next-data.js'
+import type { Entry, Pack } from '../server/next-data.js'
 import { ROOMS, at, change, timed } from './next-world.js'
 
+const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
 const eq: (a: unknown, b: unknown, why?: string) => void = assert.deepEqual
 const [one, two, three] = ROOMS['3A'].map(([, lines]) => lines[0])
 const less = (line: string, by: number) => `${parseInt(line) - by},${line.split(/,(.*)/)[1]}`
@@ -137,4 +141,119 @@ test('which changes were in the files that were played', async (t) => {
     put({ 稿子: [], 我们的稿: 'gone' })
     await assert.rejects(wholeRuns(file, entries), /没有 .*gone 这个文件夹/)
   })
+})
+
+/** Taken apart by a program that did not make it. */
+function unpacked(body: Buffer) {
+  const dir = mkdtempSync(join(tmpdir(), 'atelier-zip-'))
+  writeFileSync(join(dir, 'it.zip'), body)
+  mkdirSync(join(dir, 'out'))
+  if (process.platform === 'win32') execFileSync('tar', ['-xf', join(dir, 'it.zip'), '-C', join(dir, 'out')])
+  else execFileSync('python3', ['-m', 'zipfile', '-e', join(dir, 'it.zip'), join(dir, 'out')])
+  const names = readdirSync(join(dir, 'out'), { recursive: true, encoding: 'utf8', withFileTypes: true })
+    .filter((f) => f.isFile())
+    .map((f) => join(f.parentPath, f.name))
+  const at = (f: string) => f.slice(join(dir, 'out').length + 1).replaceAll('\\', '/')
+  return new Map(names.sort().map((f) => [at(f), readFileSync(f, 'utf8')]))
+}
+test('what was played can be put over the official repository', () => {
+  const golden = (up: string, three = '3A') =>
+    `Read,${up}${three},lvl_r-01,mid\n#Read,${up}3HC,lvl_h-01\n# Read this, please\nRead , ${up}loadA\n  40,R\n`
+  const files = {
+    before: {
+      '3A.tas': 'Read,3HC\n  18,R\n',
+      '3HC.tas': '  40,R\n',
+      // Where it lies side by side with the others, nothing is one folder up.
+      '3AG.tas': golden(''),
+      'LoadA.tas': '   1,O\n',
+      '0 - Any%.tas': 'Read,loada\nRead,3A\n',
+      '0 - 202 Berries.tas': 'Read,202/3AG\nRead,3HC\n',
+    },
+    played: {
+      '3A.tas': 'Read,3HC\n  17,R\n',
+      '3A_3AG.tas': 'Read,3HC\n  16,R\n',
+      // Written down with other line ends. The keys are the official ones.
+      '3HC.tas': '  40,R\r\n',
+      '3AG.tas': golden('', '3A_3AG'),
+      'LoadA.tas': '   1,O\n',
+      '0 - Any%.tas': 'Read,loada\nRead,3A\n',
+      '0 - 202 Berries.tas': 'Read,3AG\nRead,3HC\n',
+    },
+  }
+  const dir = mkdtempSync(join(tmpdir(), 'atelier-pack-'))
+  for (const [name, list] of Object.entries(files)) {
+    mkdirSync(join(dir, name))
+    for (const [file, text] of Object.entries(list)) writeFileSync(join(dir, name, file), text)
+  }
+  const file = join(dir, 'whole.json')
+  const commit = '0123456789abcdef0123456789abcdef01234567'
+  const put = (more = {}) =>
+    writeFileSync(
+      file,
+      JSON.stringify({ 官方稿: 'before', 我们的稿: 'played', 官方提交: commit, 稿子: [], ...more }),
+    )
+  put()
+  const went = (at: string, ids = ['any', '202', '3AG']) =>
+    ids.map((id) => ({ id, run: { frames: 90, official: 100, at }, with: [], not: [] }))
+  const none = () => undefined
+  const { now, made } = packs(file, went('2030-01-04T12:00:00Z'), none)
+  eq(made.map((z) => [z.id, z.name, z.files]), [['3AG', '3AG 90.zip', 2], ['any', 'Any percent 90.zip', 1], ['202', '202 Berries 90.zip', 2]]) // prettier-ignore
+  const inside = made.map((z) => unpacked(z.body))
+  // Only what is not official, where the official repository has it, and with what it reads one folder up again.
+  eq([...inside[0].keys()].sort(), ['202/3AG.tas', '3A_3AG.tas', '说明.txt'])
+  eq(inside[0].get('202/3AG.tas'), golden('../', '3A_3AG'))
+  eq([...inside[1].keys()].sort(), ['3A.tas', '说明.txt'])
+  eq(inside[1].get('3A.tas'), files.played['3A.tas'])
+  eq(
+    inside[2].get('202/3AG.tas'),
+    golden('../', '3A_3AG'),
+    'the run itself is what it was: it names the same files',
+  )
+  const say = inside[0].get('说明.txt')!
+  for (const words of [
+    '3AG，3A 金草莓',
+    '官方：100 帧（0:01.700）',
+    '我们：90 帧（0:01.530），快 10 帧',
+    '2030-01-04（UTC）',
+    `/archive/${commit}.zip`,
+    `/tree/${commit}`,
+    '打开 202/3AG.tas',
+    'Set,Everest.ShowModOptionsInGame,False',
+    '我们另加的：3A_3AG.tas',
+    '按社区约定请不要提交到人类 TAS 仓库',
+    `${sha256(golden('../', '3A_3AG'))}  202/3AG.tas`,
+  ])
+    assert.ok(say.includes(words), words)
+  assert.doesNotMatch(say, /这一份没改过/)
+  assert.doesNotMatch(inside[1].get('说明.txt')!, /ShowModOptions/, 'a whole run has that line itself')
+  assert.match(inside[1].get('说明.txt')!, /打开 0 - Any%\.tas，从头放。\r\n.*这一份没改过/)
+
+  // The same again, byte for byte. On another day the one that is there stays, until something in it is new.
+  eq(packs(file, went('2030-01-04T12:00:00Z'), none).made, made)
+  const site = (id: string): Pack | undefined => now.get(id)
+  const later = packs(file, went('2030-01-05T12:00:00Z'), site)
+  eq([later.now, later.made], [now, []])
+  writeFileSync(join(dir, 'played', '3A.tas'), 'Read,3HC\n  15,R\n')
+  eq(
+    packs(file, went('2030-01-05T12:00:00Z'), site).made.map((z) => z.id),
+    ['any'],
+  )
+  put({ 官方提交: commit.replace('0', 'f') })
+  eq(packs(file, went('2030-01-05T12:00:00Z'), site).made.length, 3, 'over another commit')
+
+  // No commit to put it over, or something that cannot be.
+  put({ 官方提交: undefined })
+  eq(packs(file, went('2030-01-05T12:00:00Z'), site), { now: new Map(), made: [] })
+  put({ 官方提交: 'f171915' })
+  assert.throws(() => packs(file, went('2030-01-05T12:00:00Z'), none), /40 位/)
+  put()
+  assert.throws(() => packs(file, went('2030-01-05T12:00:00Z', ['3HC']), none), /3HC\.tas 快了/)
+  eq(
+    packs(file, went('2030-01-05T12:00:00Z', ['1D', 'prologue']), none).made,
+    [],
+    'these have a file of their own',
+  )
+  put({ 我们的稿: 'gone' })
+  assert.throws(() => packs(file, went('2030-01-05T12:00:00Z'), none), /没有 .*gone 这个文件夹/)
+  eq(unpacked(zip([{ path: 'a.tas', body: Buffer.alloc(0) }])), new Map([['a.tas', '']]))
 })

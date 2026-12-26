@@ -49,6 +49,7 @@ import {
 import { cut, mapOf, type RoomMap, type Track } from './next-routes.js'
 import { baseline } from '../next/baselines.js'
 import { readLeads, type Lead } from './next-leads.js'
+import { packs, type Packed } from './next-pack.js'
 import { wholeRuns } from './next-whole.js'
 
 /** Raise this when the way routes are cut changes, so that a sync replaces the pieces. */
@@ -116,6 +117,8 @@ export type Rows = {
   chapters: Chapter[]
   others: Other[]
   files: { sha: string; chapter: string; name: string; body: Buffer }[]
+  /** Those that the site does not have yet. Which one belongs to which file stands with `others`. */
+  zips: Packed[]
   tracks: { sha: string; chapter: string; d: TrackInfo; pieces: Buffer[] | null }[]
   maps: { chapter: string; room: string; sha: string; body: Buffer }[]
   /** Entries with the keys they had, in which only the label of a room was moved. */
@@ -1138,21 +1141,30 @@ export async function build(
     if (c.ours.length && !drawn(c)) notes.push(`${c.id}：收录版的路线还没导出，页面上先只比按键`)
   const { uploader } = extra
   must(uploader, 'extra.json 里没有写 uploader，也就是谁上传的')
-  const runs = await (
-    extra.whole ? wholeRuns(extra.whole, [...entries, ...sent]) : Promise.resolve([])
-  ).catch((e) => {
+  const { runs, zips } = await wentWhole(extra.whole).catch((e) => {
     // New changes do not have to wait for this. What the site says about it stays as it is.
     notes.push(`整份实机的结果先不动，${extra.whole} 读不了：${(e as Error).message}`)
-    return []
+    return { runs: [], zips: [] }
   })
+  async function wentWhole(file?: string): Promise<{ runs: Other[]; zips: Packed[] }> {
+    if (!file) return { runs: [], zips: [] }
+    const runs = await wholeRuns(file, [...entries, ...sent])
+    const { now, made } = packs(file, runs, (id) => before.chapters?.get(id)?.zip)
+    return { runs: runs.map((o) => ({ ...o, ...(now.has(o.id) && { zip: now.get(o.id) }) })), zips: made }
+  }
   // A file with changes of its own has one row for them and for how it went.
   for (const [i, c] of chapters.entries()) {
     if (CHAPTERS.includes(c.id)) continue
     const was = before.chapters?.get(c.id)
-    const run = runs.find((o) => o.id === c.id) ?? (was && 'with' in was ? was : { with: [], not: [] })
-    chapters[i] = { ...c, ...('run' in run && { run: run.run }), with: run.with, not: run.not }
+    const {
+      run,
+      zip,
+      with: used = [],
+      not = [],
+    }: Partial<Other> = runs.find((o) => o.id === c.id) ?? was ?? {}
+    chapters[i] = { ...c, run, zip, with: used, not }
   }
   const others = runs.filter((o) => !chapters.some((c) => c.id === o.id))
   const all = { files: [...files.values()], tracks, maps }
-  return { uploader, entries, chapters, others, ...all, relabelled, stays, keeps, notes }
+  return { uploader, entries, chapters, others, ...all, zips, relabelled, stays, keeps, notes }
 }

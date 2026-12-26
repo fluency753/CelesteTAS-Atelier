@@ -56,17 +56,20 @@ export async function fill(db: DB) {
   writeFileSync(join(dir, '别的种类.json'), JSON.stringify({ 稿子: [own.row] }))
   writeFileSync(join(dir, 'routes/index_别的种类.json'), JSON.stringify([was1, now1]))
   // The golden run of 2B, played with ours in it.
-  const played = { '2B.tas': mine.text, '2BG.tas': OTHERS['202/2BG.tas'] }
-  const before = { ...played, '2B.tas': official('2B') }
+  const [run, first] = [OTHERS['0 - Any%.tas'], OTHERS['0 - Prologue.tas']]
+  const same = { '2BG.tas': OTHERS['202/2BG.tas'], '0 - Any%.tas': run }
+  const played = { ...same, '2B.tas': mine.text, '0 - Prologue.tas': first + '# ours\n' }
+  const before = { ...same, '2B.tas': official('2B'), '0 - Prologue.tas': first }
   for (const [name, files] of Object.entries({ before, played })) {
     mkdirSync(join(dir, name))
     for (const [file, text] of Object.entries(files)) writeFileSync(join(dir, name, file), text)
   }
-  const prologue = +/\((\d+)\)/.exec(OTHERS['0 - Prologue.tas'])![1]
+  const prologue = +/\((\d+)\)/.exec(first)![1]
   const runs = {
     放完: at(4),
     官方稿: 'before',
     我们的稿: 'played',
+    官方提交: repo.head,
     稿子: [
       { 稿: '2BG.tas', 官方: 150, 我们: 147 },
       // These two have a frame that no chapter has: the first one by itself, the other one because it plays it.

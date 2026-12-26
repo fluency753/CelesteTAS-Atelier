@@ -19,7 +19,10 @@ export const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => EN
 export const ext = (url: string, text: string) =>
   `<a href="${esc(url)}" target="_blank" rel="noopener">${text}</a>`
 /** Files, routes and lists live on this site, whatever address the server thinks it has. */
-export const here = (url: string) => new URL(url).pathname
+export const here = (url: string) => {
+  const { pathname, search } = new URL(url)
+  return pathname + search
+}
 
 export let INDEX: Index
 export const setIndex = (index: Index) => {

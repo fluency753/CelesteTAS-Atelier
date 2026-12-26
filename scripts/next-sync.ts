@@ -97,6 +97,7 @@ export async function started(db: Pool) {
   return (await db.query('select exists(select from atelier_next.official) as ok')).rows[0].ok as boolean
 }
 
+const isZip = (name: string) => name.endsWith('.zip')
 /** What the database has. `folder`: where the long rows are kept for the next time. */
 export async function load(db: Pool, folder?: string) {
   const sql = await db.connect()
@@ -107,7 +108,8 @@ export async function load(db: Pool, folder?: string) {
     const entries = await long<{ brief: Brief; d: Detail }>('entries')
     const chapters = await long<{ id: string; d: Chapter }>('chapters')
     const official = await long<Official & { chapter: string }>('official')
-    const files = await rows('select sha,chapter,name from atelier_next.files')
+    const all = await rows('select sha,chapter,name from atelier_next.files')
+    const [zips, files] = [true, false].map((is) => all.filter((r) => isZip(r.name) === is))
     const tracks = await rows("select sha,chapter,d->>'made' as made from atelier_next.tracks")
     const maps = await rows('select chapter,room,sha from atelier_next.maps')
     const [{ head }] = await rows('select head from atelier_next.state')
@@ -123,6 +125,8 @@ export async function load(db: Pool, folder?: string) {
       chapters: new Map<string, Chapter>(chapters.map((r) => [r.id, r.d])),
       official: new Map<string, Official>(official.map(({ chapter, ...o }) => [chapter, o])),
       files: new Map<string, string>(files.map((r) => [r.sha, r.name])),
+      /** Kept in the same table: what was played of the files of other kinds. */
+      zips: new Map<string, string>(zips.map((r) => [r.sha, r.name])),
       tracks: new Map<string, string>(tracks.map((r) => [r.sha, r.made])),
       /** Which chapter a file or a route belongs to. */
       home: new Map<string, string>([...files, ...tracks].map((r) => [r.sha, r.chapter])),
@@ -243,8 +247,17 @@ export function plan(rows: Rows, have: Stored, seeds: string[]) {
     have.tracks,
     (a, made) => a.d.made === made,
   )
+  // Of each file the site has only the .zip of now. What this sync says nothing about keeps the one it has.
+  const said = new Map([...rows.chapters, ...rows.others].map((c) => [c.id, c.zip?.sha]))
+  const still = [...have.chapters.values()].map((c) => (said.has(c.id) ? said.get(c.id) : c.zip?.sha))
+  const zips = {
+    add: rows.zips.map((z) => z.sha).filter((sha) => !have.zips.has(sha)),
+    change: [],
+    gone: [...have.zips.keys()].filter((sha) => !still.includes(sha)),
+  }
   return {
     entries,
+    zips,
     // What is not in the list any more stays: it is what was played last.
     chapters: {
       ...compare(
@@ -265,7 +278,7 @@ export function plan(rows: Rows, have: Stored, seeds: string[]) {
   }
 }
 type Changes = { add: string[]; change: string[]; gone: string[] }
-export type Plan = Record<'entries' | 'chapters' | 'files' | 'tracks' | 'maps', Changes> & {
+export type Plan = Record<'entries' | 'chapters' | 'files' | 'zips' | 'tracks' | 'maps', Changes> & {
   official: string[]
 }
 
@@ -378,6 +391,8 @@ export function describe(p: Plan, rows: Rows, have: Stored, remove = false) {
   count('.tas 文件', p.files, '份')
   count('路线', p.tracks, '份')
   count('房间图', p.maps, '间')
+  if (p.zips.add.length || p.zips.gone.length)
+    out.push(`整份能下载的压缩包：新增 ${p.zips.add.length} 份，拿掉旧的 ${p.zips.gone.length} 份`)
   const [first, again] = [p.chapters.add, p.chapters.change].map((ids) =>
     ids.filter((id) => !chapter.has(id)),
   )
@@ -396,11 +411,14 @@ export function keepLeads(p: Plan, have: Stored, file: string) {
     `${file} 里少了 ${lost.length} 条线索：${those}。线索不自动删：做成了的填 done_by，走不通的写进 tried，都留着`,
   )
 }
-/** How many rows the plan would change. */
+/** How many rows the plan would change. A .zip that another one took the place of goes without being asked for. */
 export const total = (p: Plan, remove = false) =>
   Object.values(p).reduce(
     (n, q) =>
-      n + (Array.isArray(q) ? q.length : q.add.length + q.change.length + (remove ? q.gone.length : 0)),
+      n +
+      (Array.isArray(q)
+        ? q.length
+        : q.add.length + q.change.length + (remove || q === p.zips ? q.gone.length : 0)),
     0,
   )
 
@@ -439,6 +457,12 @@ export async function write(db: Pool, p: Plan, rows: Rows, have: Stored, seeds: 
          on conflict(sha) do update set name=excluded.name`,
         [f.sha, f.chapter, f.name, f.body],
       )
+    for (const z of rows.zips.filter((z) => p.zips.add.includes(z.sha)))
+      await sql.query(
+        'insert into atelier_next.files(sha,chapter,name,body) values ($1,$2,$3,$4) on conflict(sha) do nothing',
+        [z.sha, z.id, z.name, z.body],
+      )
+    await sql.query('delete from atelier_next.files where sha=any($1)', [p.zips.gone])
     const maps = want(rows.maps, (m) => `${m.chapter} ${m.room}`, p.maps)
     for (const list of batches(maps, 200))
       await sql.query(
@@ -479,6 +503,7 @@ export async function write(db: Pool, p: Plan, rows: Rows, have: Stored, seeds: 
       entries,
       chapters,
       files: files.add,
+      zips: p.zips.add,
       tracks: tracks.add,
       maps: m.add.length,
       remove,

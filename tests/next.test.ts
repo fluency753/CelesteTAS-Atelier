@@ -528,10 +528,66 @@ test('the new site: sync, pages and the official repository', async (t) => {
     eq(await also('2b-r-01'), { ...nowhere, stuck: ['2BG'] })
     eq((await get<Index>('index.json')).chapters['2B'].faster_by, 4, 'nothing else changed')
 
+    // With the commit it was made from, what was played can be downloaded.
+    const whole = { whole: join(played, 'whole.json') }
+    const told = async (more: object) => {
+      writeFileSync(whole.whole, JSON.stringify({ ...list, ...more }))
+      return sync(whole)
+    }
+    const pack = async (id = '2bg') => (await get<FilePage>(`official/${id}.json`)).zip
+    const stored = async () =>
+      (await db.query("select sha,chapter from atelier_next.files where name like '%.zip'")).rows
+    const lines = (n: number, gone: number) => `整份能下载的压缩包：新增 ${n} 份，拿掉旧的 ${gone} 份`
+    eq([await pack(), await stored()], [undefined, []])
+    const first = await told({ 官方提交: repo.head })
+    eq([first.n, first.lines.includes(lines(1, 0))], [2, true])
+    await first.go()
+    eq((await told({ 官方提交: repo.head })).n, 0)
+    const one = (await pack())!
+    eq([one.name, one.files, one.commit, await pack('2bg')], ['2BG 148.zip', 3, repo.head, one])
+    eq(await stored(), [{ sha: one.sha256, chapter: '2BG' }])
+    const fetched = async (url: string) => {
+      const res = await app.request(url.replace(/^https?:\/\/[^/]+/, ''))
+      return { res, body: Buffer.from(await res.arrayBuffer()) }
+    }
+    const got = await fetched(one.url)
+    eq([hash(got.body), got.body.length], [one.sha256, one.bytes])
+    eq(got.res.headers.get('content-type'), 'application/zip')
+    eq(got.res.headers.get('content-disposition'), 'attachment; filename="2BG 148.zip"')
+    assert.match(got.res.headers.get('cache-control')!, /immutable/)
+    // It is not one of the .tas files, for nobody who asks for those.
+    const short = one.sha256.slice(0, 12)
+    for (const no of [
+      `files/${short}/x.zip`,
+      `text/2bg/${short}.json`,
+      'official/3ag.zip',
+      'official/1a.zip',
+    ])
+      eq((await call(no)).status, 404, no)
+    // Played again on another day: the time on the page is the new one, the .zip stays what it was.
+    const day = await told({ 官方提交: repo.head, 放完: at(5) })
+    eq([day.n, day.p.zips], [1, { add: [], change: [], gone: [] }])
+    await day.go()
+    eq([(await get<FilePage>('official/2bg.json')).ours!.run!.date, await pack()], [at(5), one])
+    // Something in it is new: only that one is kept, and who has the old address gets it as well.
+    writeFileSync(join(played, 'played/2B.tas'), change(two, [inA, inB, inC], 4) + '# more\n')
+    const better = await told({ 官方提交: repo.head, 放完: at(5) })
+    eq([better.n, better.lines.includes(lines(1, 1))], [3, true])
+    await better.go()
+    const newer = (await pack())!
+    assert.notEqual(newer.sha256, one.sha256)
+    eq(await stored(), [{ sha: newer.sha256, chapter: '2BG' }])
+    const old = await fetched(one.url)
+    eq(hash(old.body), newer.sha256)
+    assert.doesNotMatch(old.res.headers.get('cache-control')!, /immutable/)
+
     // It stays when the list says nothing about it, or cannot be read. New changes do not wait for that.
-    eq((await sync()).n, 0)
-    writeFileSync(join(played, 'whole.json'), JSON.stringify({ ...list, 官方稿: 'gone' }))
-    eq((await sync({ whole: join(played, 'whole.json') })).n, 0)
+    eq([(await sync()).n, (await sync({}, true)).p.zips.gone], [0, []])
+    const broken = await told({ 官方提交: repo.head, 官方稿: 'gone' })
+    eq([broken.n, broken.rows.notes.some((x) => /整份实机的结果先不动.*gone/.test(x))], [0, true])
+    eq((await told({ 官方提交: 'f171915' })).n, 0, 'nor when the .zip cannot be made')
+    eq((await call('official/2bg.zip')).status, 200)
+    await (await told({ 官方提交: repo.head })).go()
 
     // The official version has caught up. Ours can still be put into that one.
     const official = (frames: number) =>
@@ -542,6 +598,7 @@ test('the new site: sync, pages and the official repository', async (t) => {
       ...{ state: 'changes_waiting', ...nothing },
       ...{ waiting: ['2b-r-02'], stuck: ['2b-r-01'] },
     })
+    eq([await pack(), (await call('official/2bg.zip')).status], [undefined, 404], 'it is not faster any more')
     // The chapter in it got faster, and the time in the file was not written anew: what it took counts.
     await official(156)
     await db.query('update atelier_next.state set rev=rev+1')

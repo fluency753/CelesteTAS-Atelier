@@ -7,13 +7,15 @@ import { flat, rooms, type Room } from '../next/core.js'
 import type { Block, Entry, Other } from '../server/next-data.js'
 import { gather } from '../server/next-official.js'
 
-type Whole = {
+export type Whole = {
   /** When the last one was played, in UTC. */
   放完: string
   /** Two folders: the official files, and those that were played, with our chapters among them. In both of them
    *  everything lies side by side, also what has a folder of its own in the official repository. */
   官方稿: string
   我们的稿: string
+  /** The commit of the official repository that both were made from. Without it there is nothing to download. */
+  官方提交?: string
   /** Frames, as the game says, also for the official one: what its file says can be out of date. A file that was not played, or not to its end, is not here. */
   稿子: { 稿: string; 官方: number; 我们: number }[]
 }
