@@ -796,8 +796,28 @@ test('what visitors sent in: the commands, their account and the backup', async 
     const { answer: old } = await ask<Page>('Kai', id3 + '.json')
     eq(names(old), [['这处的改法', '收录版'], ['这处的改法'], ['这处的改法']])
     eq(names(page), [['收录版'], ['收录版']])
+    // Somebody goes on from it, in one room of theirs and in one that they had left alone. That does not bring ours back.
+    const next = file([[0, 1, 3], [1, 1, 1], [3, 0, 5]]) // prettier-ignore
+    const later = await decide(await send({ kind: 'tas', text: next, how: '前两间再快两帧' }), true)
+    const { entry: went } = (await row(later)).d
+    eq([went.rooms, went.frames, went.on.sha], [['r-01', 'r-02'], 2, hash(text)])
+    await played(mine, [later], true)
+    const more = {
+      room: 'r-01、r-02',
+      frames: 2,
+      single: 'single/6C_r-01_r-02_2f.tas',
+      text: next,
+      sent: later,
+    }
+    const list = [...mines, { ...theirs, sent: id }, more]
+    eq(await sync([...ours('r-01'), { chapter: '6C', text: next, changes: list }], { texts }, [first, text], true), [[], []]) // prettier-ignore
+    const now = total - 9
+    eq(await states(), [{ state: 'now', frames: total - 7, was: total - 3, ours: now }, { state: 'before', ours: now }]) // prettier-ignore
+    const [mineOfThree, theirsOfFour] = (await Promise.all([id3, id].map((id) => ask<Page>('Kai', id + '.json')))).map((p) => names(p.answer)) // prettier-ignore
+    eq(mineOfThree, [['这处的改法', '收录版'], ['这处的改法', '收录版'], ['这处的改法']])
+    eq(theirsOfFour, [['这处的改法', '收录版'], ['收录版']])
     eq(await sync(ours('r-01')), [[], [id3]])
-    await host.query('delete from atelier_desk.submissions where id=$1', [id])
+    await host.query('delete from atelier_desk.submissions where id=any($1)', [[id, later]])
   })
 
   await t.test('one from before the official file went on in another room', async () => {

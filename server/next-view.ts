@@ -272,11 +272,8 @@ export function page(
   }
   const official = tracks.find((t) => t.sha === now.text.split('-')[0])
   const compare = e.before.map(([room]): RoomWays => {
-    // Ours plays the room the way of somebody else by now, who went on from this one or made a whole file without it.
-    const [mine, is] = [e.after, ours?.rooms].map((keys) => new Map(keys).get(room))
-    const has = (keys: Fingerprint[] | undefined, h?: string) =>
-      h !== undefined && !!keys?.some(([r, k]) => r === room && k === h)
-    const left = others.some((x) => (has(x.on?.keys, mine) || without(x, ours)) && has(x.after, is))
+    // Ours plays the room the way of somebody else by now.
+    const left = fate(e, room, ours, others) !== undefined
     const versions = ways(room, e, o, ours, tracks, older, left)
     const [sha, , n] = versions.find((v) => v.route)?.route?.split(/[-/]/) ?? []
     const name = sha && tracks.find((t) => t.sha === sha)!.rooms[+n]
@@ -342,19 +339,34 @@ function caughtUp({ caught, base }: Brief & Detail, o: Official): Page['caught_u
   const u = all.findLast((u) => u.commit === commit)
   return { was_frames: frames, rooms, commit, date: u?.date, by: u?.who, frames: u ? -u.d : null }
 }
-/** Somebody made it from the official file and not from ours, and it is in ours now. */
-const without = (e: Brief, ours: Ours | undefined) => !!e.sender && !e.on && !!ours?.sent?.includes(e.id)
+const keyIn = (keys: Fingerprint[] | undefined, room: string) => keys?.find(([r]) => r === room)?.[1]
+/** What became in our file of the way that an entry plays a room. `on`: somebody went on from it, and ours has what
+ *  came of that. `gone`: ours has a file that somebody made without ours, or what came of that one. Nothing when it is
+ *  there as it is, or put together with something else of ours. */
+function fate(e: Brief, room: string, ours: Ours | undefined, others: Brief[]): 'on' | 'gone' | undefined {
+  const mine = keyIn(e.after, room)
+  let key = keyIn(ours?.rooms, room)
+  if (!mine || !key || key === mine) return undefined
+  const all = others.filter((x) => x.after && x.status !== 'lead')
+  /** Theirs is in ours, and was made from the official file. A room that they left alone, or put back, is the official
+   *  one there. */
+  const whole = all.filter((x) => x.sender && !x.on && ours!.sent?.includes(x.id))
+  const [label, was] = [room.split('#')[0], keyIn(e.before, room)]
+  const plays = (x: Brief) => keyIn(x.after, room) ?? (x.rooms.includes(label) ? was : undefined)
+  // From the way it is today back to the one before, as often as somebody went on from another one.
+  for (let n = 0; n <= all.length; n++) {
+    if (key === mine) return 'on'
+    const from = all.find((x) => keyIn(x.after, room) === key && (keyIn(x.on?.keys, room) ?? key) !== key)
+    if (!from) break
+    key = keyIn(from.on!.keys, room)!
+  }
+  return whole.some((x) => plays(x) === key) ? 'gone' : undefined
+}
 
 /** Whether our file has a change. All of ours are in it but those that gave way to the official version, or to a file
  *  that somebody made without them. */
 function merged(e: Brief & Detail, ours: Ours | undefined, older: Older[], others: Brief[]): Page['merged'] {
-  const is = new Map(ours?.rooms)
-  /** By now each of its rooms is played as in that file, and where that left a room alone, as in the official one. */
-  const gone = others.some((x) => {
-    if (!without(x, ours)) return false
-    const theirs = new Map([...e.before, ...x.after!])
-    return e.after?.every(([room, h]) => is.get(room) !== h && is.get(room) === theirs.get(room))
-  })
+  const gone = !!e.after?.length && e.after.every(([room]) => fate(e, room, ours, others) === 'gone')
   if (!e.sender) return { state: ours && !e.taken && !gone ? 'now' : 'before', ours: ours?.frames }
   // Those from before it was written down have no `into`.
   const was = e.into?.frames ?? e.on?.frames
