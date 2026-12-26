@@ -8,7 +8,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { inspect } from 'node:util'
 import { fileURLToPath } from 'node:url'
-import type { Index, Page } from '../next/api.js'
+import type { FilePage, Index, Page } from '../next/api.js'
+import { baseline } from '../next/baselines.js'
 import { clock, fingerprints, flat, rooms, split, times } from '../next/core.js'
 import type { Sent, SentPage } from '../next/desk.js'
 import { people, users } from '../scripts/fixtures.js'
@@ -21,7 +22,7 @@ import type { Older, Ours } from '../server/next-data.js'
 import { CHAPTERS, saveOfficial } from '../server/next-official.js'
 import { DB, pool } from '../server/store.js'
 import { cloud } from './next-cloud.js'
-import { ROOMS, at, change, tas, world } from './next-world.js'
+import { ROOMS, at, change, tas, timed, world } from './next-world.js'
 import { put as putRow } from './rows.js'
 
 const eq: (a: unknown, b: unknown, why?: string) => void = assert.deepEqual
@@ -45,7 +46,7 @@ const sky = await cloud(config(folder), KEY, { caps })
 
 /* ---------- the official files, and ours ---------- */
 const repo = world()
-const official = (chapter: string) => repo.at(repo.head, chapter + '.tas')!
+const official = (id: string) => repo.at(repo.head, baseline(id)!.path)!
 const order = (chapter: string, what: string) => official(chapter).replace(/\n\n/, `\n#paper ${what}\n\n`)
 repo.commit('Uncut', { '7C.tas': order('7C', 'uncut') }, at(3))
 repo.commit('Scene', { '9.tas': order('9', 'cutscene r-03') }, at(3))
@@ -55,6 +56,24 @@ repo.commit('Scene', { '9.tas': order('9', 'cutscene r-03') }, at(3))
   const put = tas(more, 0).replace(/\nChapterTime.*\n/, '') + '\nRead,5S,Start,End'
   const long = more.flatMap(([, lines]) => lines).reduce((n, l) => n + parseInt(l), 0)
   repo.commit('More rooms', { '5A.tas': change(official('5A').replace('Read,5S,Start,End', put), [], -long) }, at(3)) // prettier-ignore
+}
+/** A file that is about a berry, the heart and the cassette, one about the golden berry, one that goes back to the map
+ *  once it has the cassette, and one that nobody can play to its end. */
+{
+  const two = (id: string) => timed(ROOMS['1A'].slice(0, 2).map(([, l], i) => [`${id}-0${i}`, l]))
+  repo.commit('Two rooms', { '1SHC.tas': two('t'), '9NMG.tas': two('n') }, at(3))
+  const say = (id: string, ...what: string[]) => ({
+    [baseline(id)!.path]: official(id).replace(
+      /\n(?=.*Time: )/,
+      `\n${what.map((w) => `#paper ${w}\n`).join('')}`,
+    ),
+  })
+  repo.commit('Other kinds', {
+    ...say('3HC', 'berry strawberry r-02 4', 'heart', 'cassette'),
+    ...say('3AG', 'berry golden r-02 9'),
+    ...say('1SHC', 'cassette', 'return_to_map t-01'),
+    ...say('9NMG', 'unsupported n-00'),
+  }, at(3)) // prettier-ignore
 }
 const frames = (text: string) => Object.values(times(split(text)))[0]!.frames
 /** A file with one line of a room some frames shorter, and what the simulator is to do with it. */
@@ -74,7 +93,7 @@ after(async () => {
 })
 await people(env.db)
 const seeds = await repo.record()
-for (const id of CHAPTERS) await saveOfficial(db, id, seeds.chapters[id])
+for (const id in seeds.chapters) await saveOfficial(db, id, seeds.chapters[id])
 await db.query('update atelier_next.state set checked=now(),head=$1', [repo.head])
 await db.query("update atelier_desk.state set mode='open'")
 /** What is ours of a chapter, the newest first. `claims`: frames it says it saves and does not. */
@@ -244,7 +263,7 @@ test('a chapter that reads a part of another file', async () => {
 test('a part that reads the chapter itself: that one is not sent a third time', async () => {
   const lines = split(official('2B'))
   const reads = { '2S.tas': ['#Start', 'Read,2B,lvl_r-02'], '2B.tas': lines }
-  const q = { chapter: '2B', lines, official: { lines, reads } }
+  const q = { chapter: '2B', lines, official: { path: '2B.tas', lines, reads } }
   assert.ok((await put({ url: sky.url, key: KEY }, q, AbortSignal.timeout(60_000))).played)
   eq(Object.keys(sky.asked[0].reads!), ['2S.tas'])
 })
@@ -255,6 +274,114 @@ test('a better one of the same person takes the place of the first', async () =>
   eq((await played(better)).stage, 'listed')
   eq([(await row(first)).stage, (await row(first)).log.at(-1).to], ['withdrawn', better])
   eq((await ask<Index>({}, 'index.json?quick=1')).answer.moved, { [first]: better })
+})
+
+/* ---------- files of other kinds ---------- */
+/** One of them with its first line of keys that much shorter, and without what is in these lines. */
+function less(id: string, by: number, ...without: string[]) {
+  const line = split(official(id)).find((l) => /^\s*\d+(,|$)/.test(l))!
+  const text = change(
+    official(id),
+    [[line.trim(), [line.trim().replace(/^\d+/, (n) => String(+n - by))]]],
+    by,
+  )
+  return without.reduce((t, l) => t.replace(`#paper ${l}\n`, ''), text)
+}
+test('a file about collecting: everything it reads is written out, and it goes to the page of that file', async () => {
+  const text = less('3HC', 2)
+  const id = await send(text)
+  const said = await played(id)
+  eq([said.stage, said.chapter, said.rooms, said.frames], ['listed', '3HC', ['h-01'], 2])
+  const [{ tas, base, chapter, ...rest }] = sky.asked
+  eq([sky.asked.length, chapter, rest], [1, '3HC', {}])
+  for (const [sent, own] of [[tas, text], [base!, official('3HC')]]) {
+    assert.doesNotMatch(sent, /Read,/)
+    const reads = { '3A.tas': split(official('3A')) }
+    eq(keysOf(sent), fingerprints(rooms(flat(split(own), reads, '3HC.tas'))))
+    // The time that is written in the other file is not one of this one.
+    eq(sent.match(/Time: .*/g), own.match(/Time: .*/g))
+  } // prettier-ignore
+  const { entry } = (await row(id)).d
+  eq([entry.into, entry.download.needs], [{ frames: 300 }, ['3A.tas']])
+  const { answer: index } = await ask<Index>({}, 'index.json?quick=1')
+  eq([index.entries.some((e) => e.id === id), index.other_kinds!.map((e) => e.id)], [false, [id]])
+  const { answer: page } = await ask<FilePage>({}, 'official/3hc.json')
+  eq([page.ours!.state, page.ours!.waiting, page.ours!.done], ['changes_waiting', [id], []])
+  eq((await ask<Page>({}, id + '.json')).answer.status, 'unverified')
+})
+test('whoever takes less along is faster, and is not let in', async () => {
+  const why = async (text: string) => {
+    const id = await send(text)
+    const { stage, simulated } = await played(id)
+    eq([stage, simulated!.is, await isPublic(id)], ['waiting', 'failed', false])
+    return simulated!.reason
+  }
+  const [berry, heart, cassette] = ['berry strawberry r-02 4', 'heart', 'cassette']
+  eq(await why(less('3HC', 2, berry)), '少拿了 r-02 的草莓')
+  eq(await why(less('3HC', 3, berry, cassette, heart)), '少拿了 r-02 的草莓、磁带、水晶之心')
+  // Another berry is not that one. More than that is no reason.
+  const other = less('3HC', 4).replace(berry, 'berry strawberry r-02 5')
+  eq(await why(other), '少拿了 r-02 的草莓')
+  const more = await send(less('3HC', 5).replace(`#paper ${heart}\n`, `#paper ${heart}\n#paper gem 2\n`))
+  eq((await played(more)).stage, 'listed')
+  // The golden one, which is lost with a death as well.
+  eq(await why(less('3AG', 2, 'berry golden r-02 9')), '少拿了 r-02 的金草莓')
+  const dies = less('3AG', 3).replace('#paper berry', '#paper die r-02 5\n#paper berry')
+  eq(await why(dies), '死在 r-02，进房后第 5 帧')
+  eq((await played(await send(less('3AG', 1)))).stage, 'listed')
+  // Back to the map with all of it, from the room where the official one goes. A chapter does not end like that.
+  eq(await why(less('1SHC', 1).replace('map t-01', 'map t-00')), '按键放完了，没到结尾，停在 t-00')
+  eq((await played(await send(less('1SHC', 2)))).stage, 'listed')
+})
+test('a file that has what was found in the chapters: what it takes with that is on the site', async () => {
+  /** How it went in the real game, with these in it. */
+  const went = async (run: object, ...has: string[]) => {
+    const d = { id: '3HC', run: { at: at(4), ...run }, with: has, not: [] }
+    await db.query('insert into atelier_next.chapters(id,d) values ($1,$2) on conflict(id) do update set d=$2', ['3HC', JSON.stringify(d)]) // prettier-ignore
+    await db.query('update atelier_next.state set rev=rev+1')
+  }
+  // 3A got faster, and in 3HC there is still the time from before that.
+  const mine = await send(faster(official('3A'), 'r-02', 1), Kai)
+  eq((await played(mine, Kai)).stage, 'listed')
+  await went({ frames: 297, official: 298 }, mine)
+  const text = less('3HC', 2).replace(clock(298) + '(298)', clock(296) + '(296)')
+  const id = await send(text)
+  const said = await played(id)
+  eq([said.stage, said.frames], ['listed', 2])
+  const { entry } = (await row(id)).d
+  eq([entry.base.frames, entry.into], [298, { frames: 297 }])
+  // The same room as one that is in there: how much is left of that, somebody else has to count.
+  const [first, second] = ['r-01', 'r-02'].map((r) => official('3A').split(`#lvl_${r}\n`)[1].split('#lvl_')[0]) // prettier-ignore
+  const shorter = second.replace(/^ *(\d+)/, (_, n) => String(+n - 2))
+  const open = official('3HC')
+    .replace('Read,3A,lvl_r-01,lvl_r-03', `#lvl_r-01\n${first}#lvl_r-02\n${shorter}`)
+    .replace(clock(300) + '(300)', clock(296) + '(296)')
+  const both = await send(open)
+  eq([(await played(both)).simulated!.is, await steps(both)], ['passed', ['sent', 'passed']])
+  eq((await row(both)).stage, 'waiting')
+  await db.query("delete from atelier_next.chapters where id='3HC'")
+})
+test('nobody says what she got, or the official one is not played to its end: the other simulator has a look', async () => {
+  const part = {
+    ...{ start: 'a', stop: 'complete', detail: '', room: 'z', over: true, deaths: [], leaves: 0, rest: '' },
+    ...{ file: 300, chapter: 300 },
+  }
+  const run = (by: number) => ({ of: 1, parts: [{ ...part, file: 300 - by }] })
+  const body = {
+    ...{ ok: true, runs: { official: run(0), sent: run(2) } },
+    ...{ server: { ms: 9, waited_ms: 1 }, version: { commit: 'x' } },
+  }
+  sky.first = () => ({ body })
+  const id = await send(less('3HC', 2))
+  eq([(await played(id)).simulated, await steps(id)], [undefined, ['sent']])
+  sky.first = undefined
+  const far = await send(less('9NMG', 1))
+  eq([(await played(far)).simulated, await steps(far)], [undefined, ['sent']])
+  // That one says so, and an administrator decides.
+  await judge(db, { folder, write: true, say: () => {}, fetcher: repo.fetch, caps })
+  eq((await row(id)).stage, 'listed')
+  const { is, reason } = (await ask<SentPage>(Lin, `submissions/${far}.json`)).answer.simulated!
+  eq([is, reason], ['unsure', '官方版的这一份，模拟器自己也放不到底，没法比'])
 })
 
 /* ---------- it holds, and somebody else has to count ---------- */

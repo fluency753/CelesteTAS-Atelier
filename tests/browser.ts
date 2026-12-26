@@ -11,6 +11,7 @@ import { flat, frames, split } from '../next/core.js'
 import { hash, uid } from '../server/core.js'
 import { makeApp } from '../server/http.js'
 import { cloud } from './next-cloud.js'
+import { change as edit } from './next-world.js'
 import { fill } from './next-site.js'
 import { ZIP } from './old-archive.js'
 import { put, rowOf } from './rows.js'
@@ -541,7 +542,7 @@ try {
       const run = (text: string, deaths: [string, number][] = []) => {
         const n = frames(flat(split(text))).length
         const part = { start: 'a', stop: 'complete', detail: 'Completed', room: 'end', over: true, file: n, chapter: n, deaths, leaves: 0, rest: '' } // prettier-ignore
-        return { of: 1, parts: [part] }
+        return { of: 1, parts: [part], got: [] }
       }
       const runs = { official: run(base!), sent: run(tas, deaths) }
       return { body: { ok: true, runs, server: { ms: 900, waited_ms: 0 }, version: { commit: 'made-up' } } }
@@ -586,6 +587,42 @@ try {
     await fits(p, 'a file that got through')
     await desk.getByRole('link', { name: '看公开的那一页' }).click()
     await p.getByText('模拟器里从头放到尾过，还没过实机。').waitFor()
+
+    // Another kind of file. The page says which one it takes it for, and that can be put right.
+    const [by, red] = [width > 999 ? 2 : 3, repo.at(repo.head, '3HC.tas')!]
+    const heading = (name: string) => p.locator('.res h2').filter({ hasText: name }).first().waitFor()
+    await to('/#submit')
+    await p.getByText('单章、无冲、收集、金草莓都收。').waitFor()
+    await choose(edit(red, [['40,R', [`${40 - by},R`]]], by))
+    await heading(`3HC，快 ${by} 帧`)
+    const which = p.getByLabel('这是')
+    eq(await which.inputValue(), '3HC')
+    await fits(p, 'a file of another kind')
+    await which.selectOption('1A')
+    await heading('1A，认不出改自哪一版')
+    await fits(p, 'one that is held against the wrong file')
+    await which.selectOption('3HC')
+    await p.getByLabel('一句话说清怎么省的').fill('早几帧就能出房')
+    await p.getByRole('button', { name: '交上去' }).click()
+    await desk.getByText(`过了，快 ${by} 帧，已经进列表。`).waitFor()
+    await to('/#c-3hc')
+    await p.getByRole('heading', { name: '待实机 1 处' }).waitFor()
+    await p.getByText('这一份自己的改动，还没在真实游戏里从头放过。').waitFor()
+    await fits(p, 'the page of that file')
+    // Nobody can tell this one, so there is nothing to see before somebody says it.
+    await to('/#submit')
+    await choose('#lvl_r-01\n  80,D\n#lvl_r-02\n  81,D\n#lvl_r-03\n  82,D\nChapterTime: 0:04.131(243)\n')
+    await heading('看不出是哪一份')
+    eq([await which.inputValue(), await p.locator('#fill').count()], ['', 0])
+    assert.ok((await which.locator('optgroup').first().getAttribute('label')) === '多半是这几份')
+    await fits(p, 'a file that can be several')
+    await which.selectOption('5B')
+    await heading('5B，')
+    await choose(repo.at(repo.head, '0 - Any%.tas')!)
+    await heading('这是整局的稿子')
+    await to('/#submit-lead')
+    await p.getByLabel('哪一份').selectOption('3HC')
+    eq(await p.getByLabel('哪间房').locator('option').allTextContents(), ['选一间', 'r-01', 'r-02', 'h-01'])
 
     // It dies. Put right, it is played once more.
     deaths = [['r-02', 7]]

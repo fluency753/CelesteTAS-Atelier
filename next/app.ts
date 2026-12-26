@@ -64,6 +64,7 @@ import {
   place as opened,
   rev,
   roomList,
+  roomName,
   short,
   saves,
   setIndex,
@@ -330,7 +331,7 @@ function batch(b: Batch) {
   const lead = (e: Spot) => e.status === 'lead'
   const at = (e: Spot) => {
     const spot = e.flag ? ', ' + e.flag.replace('～', '~') : e.part ? ' ' + e.part : ''
-    const text = `[${esc(e.rooms.join(', ') + spot)}]`
+    const text = `[${esc(e.rooms.map(roomName).join(', ') + spot)}]`
     return byId(e.id) ? `<a href="#${e.id}">${text}</a>` : text
   }
   const saves = (n: number) => change(-n)

@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'nod
 import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import type { Pool, PoolClient } from 'pg'
+import { baseline } from '../next/baselines.js'
 import { HIDDEN, LIMITS, simulatedOf, type Event, type Kind, type Mode, type Stage } from '../next/desk.js'
 import { here } from '../next/time.js'
 import { Problem, hash, now } from '../server/core.js'
@@ -150,7 +151,8 @@ export async function failed(db: Pool, id: string, why: string, write: boolean) 
 
 /** What the simulator made of a file in ours. `rooms`: the ones that are another way in our file with it, and
  *  `frames`: by how much that is faster. `into`: our file before that, and `on`: the one it was made on, each by its
- *  checksum or the first letters of it, or `OFFICIAL`. */
+ *  checksum or the first letters of it, or `OFFICIAL`. A file of another kind can have what was found in the chapters
+ *  and nothing of its own. Then there is no such file here, and `into` is how many frames it took with that. */
 export type Count = { id: string; rooms: string[]; frames: number; into: string; on: string }
 export const OFFICIAL = /^(官方版|official)$/
 /** Writes down what a file is worth in ours. The site only shows it. One that waited for this comes on the list. */
@@ -167,8 +169,9 @@ export async function count(db: Pool, c: Count, write: boolean, github: Fetch) {
     const odd = rooms.filter((r) => !there.includes(r))
     if (odd.length || !rooms.length) throw new Refused(`${chapter} 没有这间房：${odd.join('、')}`)
     const mine = known.chapters.get(chapter)
+    const took = /^\d{1,6}$/.test(c.into) && baseline(chapter)!.kind !== 'side' ? +c.into : undefined
     const fileOf = (sha: string) => {
-      if (OFFICIAL.test(sha)) return undefined
+      if (OFFICIAL.test(sha) || (took && sha === c.into)) return undefined
       const f = [...(mine?.ours ?? []), ...(mine?.older ?? [])].find((f) => f.sha.startsWith(sha))
       if (sha.length < 12 || !f) throw new Refused(`${chapter} 的收录版里没有 ${sha}，现在的和以前的都没有`)
       return f
@@ -181,9 +184,11 @@ export async function count(db: Pool, c: Count, write: boolean, github: Fetch) {
       const text = unpack(row.body, row.sha)?.toString()
       if (!text) throw new Refused(`${id}：库里的文件和它的 SHA-256 对不上`)
       const entries = known.entries.filter((e) => e.id !== id)
-      const made = await fromFile(text, chapter, { ...known, entries, on: on?.sha ?? null }).catch((e) => {
-        throw e instanceof Problem ? new Refused(`${id}：${e.details.say ?? e.code}`) : e
-      })
+      const made = await fromFile(text, { chapter }, { ...known, entries, on: on?.sha ?? null }).catch(
+        (e) => {
+          throw e instanceof Problem ? new Refused(`${id}：${e.details.say ?? e.code}`) : e
+        },
+      )
       entry = again(made, entry)
     }
     if (!rooms.some((r) => has(entry, r))) throw new Refused(`${id}：${rooms.join('、')} 他都没改`)
@@ -193,7 +198,8 @@ export async function count(db: Pool, c: Count, write: boolean, github: Fetch) {
       throw new Refused(
         `${chapter} 的那份收录版（${into?.frames} 帧）里已经有他这一处，并进去以前的是更早的一份`,
       )
-    const now = counted(entry, rooms, frames, { sha: into?.sha, frames: into?.frames ?? entry.base.frames })
+    const before = took ?? into?.frames ?? entry.base.frames
+    const now = counted(entry, rooms, frames, { sha: into?.sha, frames: before })
     const was = `  ${id}：${said(d.entry)}${held ? '，待算' : ''}`
     const is = `    写成 ${said(now)}，并进去以前是 ${now.into!.frames} 帧${held ? '，写完就公开' : ''}`
     if (!write) return [was, is, NOT_YET]

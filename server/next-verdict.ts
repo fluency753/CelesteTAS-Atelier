@@ -2,7 +2,8 @@
 // cloud, or on the computer of whoever looks after the site (scripts/next-judge.ts). Both answer the same way.
 import { gunzipSync } from 'node:zlib'
 import { z } from 'zod'
-import { split, type Fingerprint, type Kind } from '../next/core.js'
+import { baseline } from '../next/baselines.js'
+import { TIME, flat, split, type Fingerprint, type Kind } from '../next/core.js'
 import { LIMITS, type Event } from '../next/desk.js'
 import { Problem, hash } from './core.js'
 import { collected, fromFile, type FromFile, type Known } from './next-check.js'
@@ -26,10 +27,17 @@ const Part = z.object({
   /** A fingerprint of the keys that were left when it stopped. */
   rest: z.string(),
 })
+/** Something she got hold of for good: what, in which room, and its number there. */
+const Got = z.tuple([z.string()], z.union([z.string(), z.int(), z.null()]))
+export type Got = z.infer<typeof Got>
 /** What the program that plays them says. */
 export const Answer = z.union([
   z.object({ failed: z.enum(['cut', 'play', 'memory']) }),
-  z.object({ of: z.int(), parts: z.array(Part) }),
+  z.object({
+    of: z.int(),
+    parts: z.array(Part),
+    got: z.array(Got).optional(),
+  }),
 ])
 export type Ran = z.infer<typeof Answer> | { failed: 'time' | 'silent' }
 
@@ -41,21 +49,40 @@ export type Verdict =
   | { is: 'unfinished'; room: string }
   /** The file says it saves so many frames, and it saves so many. */
   | { is: 'off'; says: number; saves: number }
+  /** It gets there without something that the official one takes along. */
+  | { is: 'missing'; what: Got[] }
   /** The site does not take it. `say`: what it tells whoever sends it in. */
   | { is: 'refused'; say: string }
   /** Nobody can tell. That says nothing against the file. */
   | { is: 'unsure'; why: Unsure; room?: string }
 export type Unsure =
-  'cut' | 'play' | 'memory' | 'time' | 'official' | 'parts' | 'leaves' | 'scene' | 'beyond' | 'kept'
+  | 'cut'
+  | 'play'
+  | 'memory'
+  | 'time'
+  | 'official'
+  | 'parts'
+  | 'leaves'
+  | 'scene'
+  | 'beyond'
+  | 'kept'
+  | 'unsaid'
 
 const unsure = (why: Unsure, room?: string): Verdict => ({ is: 'unsure', why, room })
 /** How many frames the file is faster than the official one, when it gets to the end the way that one does, and
  *  whether it leaves the level more often on the way. Otherwise what became of it. Both are played, so that whatever
- *  the simulator counts differently is in both. */
-export function gain(official: Ran, sent: Ran, kind: Kind): { saves: number; leaves: boolean } | Verdict {
+ *  the simulator counts differently is in both. `id`: which file it is, in the list of all of them. */
+export function gain(
+  id: string,
+  official: Ran,
+  sent: Ran,
+  kind: Kind,
+): { saves: number; leaves: boolean } | Verdict {
   const [o, s] = [official, sent].map((r) => ('failed' in r ? undefined : r.parts.at(-1)))
+  // A chapter is played to its end. Many of the others go back to the map as soon as they have what they came for.
+  const early = o?.stop === 'return_to_map' && baseline(id)!.kind !== 'side'
   // Where the official one does not get to the end, nobody knows about the rest of the other.
-  const ends = o && (o.over ? !GAVE_UP.includes(o.stop) : o.detail === LAST_SCENE)
+  const ends = o && (o.over ? early || !GAVE_UP.includes(o.stop) : o.detail === LAST_SCENE)
   if ('failed' in official || !ends || official.parts.length < official.of) return unsure('official')
   if ('failed' in sent) return unsure(sent.failed === 'silent' ? 'play' : sent.failed)
   if (!s) return unsure('cut')
@@ -70,11 +97,16 @@ export function gain(official: Ran, sent: Ran, kind: Kind): { saves: number; lea
     s.stop !== o.stop ||
     s.detail !== o.detail ||
     sent.parts.length < sent.of ||
-    (!o.over && s.room !== o.room)
+    ((!o.over || early) && s.room !== o.room)
   )
     return GAVE_UP.includes(s.stop) ? { is: 'unfinished', room: s.room } : unsure('beyond', s.room)
   if (!o.over && s.rest !== o.rest) return unsure('scene')
-  const starts = (r: typeof sent) => r.parts.map((p) => p.start).join()
+  // Where the way in begins with a scene, the simulator starts behind that, with one of several states that are kept,
+  // the one that has the keys of the file. Outside the chapters another one of them is as good, as long as the time
+  // that is told has what lies before it.
+  const loose = baseline(id)!.kind !== 'side' && kind === '文件计时'
+  const start = ({ start }: (typeof sent.parts)[number]) => (loose && !start.includes('/') ? '' : start)
+  const starts = (r: typeof sent) => r.parts.map(start).join()
   if (starts(sent) !== starts(official)) return unsure('parts')
   const gained = (what: 'file' | 'chapter' | 'leaves') => {
     const total = (r: typeof sent) => r.parts.reduce((n, p) => n + p[what], 0)
@@ -82,11 +114,25 @@ export function gain(official: Ran, sent: Ran, kind: Kind): { saves: number; lea
   }
   return { saves: gained(kind === '文件计时' ? 'file' : 'chapter'), leaves: gained('leaves') < 0 }
 }
-/** The file against the official one it was made from. `says`: how many frames faster it is by what is written in
- *  the two. `had`: how many of these our file has already, for one that was made on that. Only the rest is told. */
-export function verdict(official: Ran, sent: Ran, says: number, kind: Kind, had = 0): Verdict {
-  const g = gain(official, sent, kind)
+/** Whether it does everything that the official one is there for. The chapters are only about the time. */
+export function lacks(id: string, official: Ran, sent: Ran): Verdict | undefined {
+  const { kind } = baseline(id)!
+  if ('failed' in official || 'failed' in sent) return undefined
+  if (kind !== 'collect' && kind !== 'golden') return undefined
+  if (!official.got || !sent.got) return unsure('unsaid')
+  const keys = new Set(sent.got.map(String))
+  const what = official.got.filter((x) => !keys.has(String(x)))
+  return what.length ? { is: 'missing', what } : undefined
+}
+/** The file against the official one it was made from, `id` in the list of all of them. `says`: how many frames
+ *  faster it is by what is written in the two. `had`: how many of these our file has already, for one that was made
+ *  on that. Only the rest is told. */
+export function verdict(id: string, official: Ran, sent: Ran, says: number, kind: Kind, had = 0): Verdict {
+  const g = gain(id, official, sent, kind)
   if ('is' in g) return g
+  // Before the time: whoever leaves something out is faster than that.
+  const less = lacks(id, official, sent)
+  if (less) return less
   // It can skip a scene or carry her to a door. The game allows that and the community does not.
   if (g.saves === says && g.leaves) return unsure('leaves')
   return g.saves === says && says > 0
@@ -104,12 +150,22 @@ const WHY: Record<Unsure, string> = {
   play: '模拟器放到一半自己出错了',
   memory: '模拟器放的时候占的内存太多，停掉了',
   time: '模拟器放得太久，停掉了',
-  official: '官方版的这一章，模拟器自己也放不到底，没法比',
+  official: '官方版的这一份，模拟器自己也放不到底，没法比',
   parts: '出图再进的地方和官方版不一样，模拟器比不了',
   leaves: '保存并退出的次数比官方版多，社区不收这样省的帧，要管理员看',
   scene: '结尾那一段的按键和官方版不一样，模拟器放不了那一段，要管理员看',
   beyond: '后面的内容模拟器还放不了',
   kept: '网站记下来的和文件对不上',
+  unsaid: '模拟器没说拿到了什么',
+}
+const WHAT: Record<string, string> = {
+  strawberry: '草莓',
+  golden: '金草莓',
+  winged_golden: '带翅膀的金草莓',
+  moon: '月莓',
+  cassette: '磁带',
+  heart: '水晶之心',
+  gem: '宝石',
 }
 /** The only sentences that come of what a program said. A room is let through when it looks like the name of one. */
 export function told(v: Verdict): string {
@@ -123,6 +179,16 @@ export function told(v: Verdict): string {
       return `按键放完了，没到结尾${at(v.room) && `，停在 ${at(v.room)}`}`
     case 'off':
       return `文件里写的是快 ${v.says} 帧，放出来${v.saves > 0 ? `快 ${v.saves} 帧` : v.saves ? `慢 ${-v.saves} 帧` : '一样快'}`
+    case 'missing': {
+      const all = new Map<string, number>()
+      for (const [what, room] of v.what) {
+        const from = typeof room === 'string' && at(room)
+        const name = (from ? from + ' 的' : '') + (WHAT[what] ?? '东西')
+        all.set(name, (all.get(name) ?? 0) + 1)
+      }
+      const list = [...all].map(([name, n]) => name + (n > 1 ? ` ${n} 颗` : ''))
+      return `少拿了 ${list.slice(0, 6).join('、')}${list.length > 6 ? ` 等，一共 ${v.what.length} 样` : ''}`
+    }
     case 'refused':
       return v.say.replace(/。$/, '').slice(0, 300)
     case 'unsure':
@@ -162,7 +228,7 @@ export async function ready(row: Waiting, known: Known): Promise<Ready | Verdict
   if (on && !collected(known.chapters.get(row.chapter)).some((f) => f.sha === on)) return kept
   let made: FromFile
   try {
-    made = await fromFile(text, row.chapter, { ...known, on })
+    made = await fromFile(text, { chapter: row.chapter }, { ...known, on })
   } catch (e) {
     if (!(e instanceof Problem) || e.status >= 500) throw e
     return { is: 'refused', say: String(e.details.say ?? '网站不收这样的文件') }
@@ -177,6 +243,18 @@ export async function ready(row: Waiting, known: Known): Promise<Ready | Verdict
     says: base.frames - entry.download!.frames,
     had: entry.on ? base.frames - entry.on.frames : 0,
   }
+}
+/** The way a file goes to a simulator, and the official one as well. A chapter comes with what it reads. The others
+ *  read from many places, some of them one folder up, so there everything is written out, without the times that
+ *  belong to the other files. */
+export function asPlayed(
+  id: string,
+  lines: string[],
+  { path, reads }: Pick<Ready['official'], 'path' | 'reads'>,
+) {
+  if (baseline(id)!.kind === 'side') return { lines, reads }
+  const all = flat(lines, reads, path).filter(([l, file]) => file === path || !TIME.test(l))
+  return { lines: all.map(([l]) => l), reads: {} }
 }
 /** The text, if it is what its checksum says and no longer than the site takes. */
 function unpack(body: Buffer | null, sha: string) {

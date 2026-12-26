@@ -122,6 +122,23 @@ def rest(inputs, played):
     return hashlib.sha256(json.dumps(out).encode()).hexdigest()[:16]
 
 
+def got(parts):
+    """What she has at the end, each thing once: berries, the cassette, the heart, the gems of the last chapter."""
+    out = []
+    for part in parts:
+        r = part.report
+        for what in (
+            *([kind, room, n] for _, kind, room, n in r['berries']),
+            # Where it stops ahead of the end, those that still follow her count: they do at the end.
+            *([] if part.ok else map(list, r['following'])),
+            *(['gem', '', n] for _, n in r['summitGems']),
+            *([name] for name in ('cassette', 'heart') if r[name]),
+        ):
+            if what not in out:
+                out.append(what)
+    return out
+
+
 def play(want, cut_):
     sys.path.insert(0, want['package'])
     import sim
@@ -164,7 +181,7 @@ def play(want, cut_):
                 'rest': rest(planned['inputs'], r.count),
             }
         )
-    return {'parts': parts, 'of': len(cut_['parts'])}
+    return {'parts': parts, 'of': len(cut_['parts']), 'got': got(done.parts)}
 
 
 def main():

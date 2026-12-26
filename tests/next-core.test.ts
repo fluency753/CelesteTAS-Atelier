@@ -3,15 +3,17 @@ import assert from 'node:assert/strict'
 import {
   chapterState,
   check,
+  clock,
   fastest,
   fingerprints,
   flat,
   gameCheck,
+  isWhole,
   mark,
   rooms,
   split,
   strange,
-  whichChapter,
+  whichFile,
   type Fingerprint,
   type Update,
   type Version,
@@ -21,9 +23,9 @@ import { here, zone } from '../next/time.js'
 import { sameAs } from '../scripts/next-build.js'
 import { apply, diff, whole } from '../server/next-diff.js'
 import { cut, type Track } from '../scripts/next-routes.js'
-import { BASELINES, baseline } from '../next/baselines.js'
-import { CHAPTERS, credit, gather, moment } from '../server/next-official.js'
-import { change, world } from './next-world.js'
+import { BASELINES, SENDABLE, baseline } from '../next/baselines.js'
+import { CHAPTERS, credit, fileRooms, gather, moment } from '../server/next-official.js'
+import { at, change, timed, world } from './next-world.js'
 
 const eq: (a: unknown, b: unknown, why?: string) => void = assert.deepEqual
 const version = (src: Version['src'], frames: number, more: Partial<Version> = {}): Version => ({
@@ -210,14 +212,11 @@ test('who did it: the name in the title, unless that is where it was taken from'
 test('a file handed in is compared with the version it was made from', async () => {
   const repo = world()
   const { chapters } = await repo.record()
-  const known = CHAPTERS.map((id) => ({
-    id,
-    rooms: chapters[id].now.rooms.map(([r, h]): Fingerprint => [r, h]),
-  }))
+  const known = CHAPTERS.map((id) => fileRooms(id, chapters[id].now))
   for (const id of CHAPTERS) {
     const { lines: l, reads } = await repo.textAt(repo.head, id + '.tas')
     const now = rooms(flat(l, reads, id + '.tas'))
-    eq(whichChapter(now, known), id)
+    eq(whichFile(l, known).id, id)
     const k = check(l.join('\n'), { ...chapters[id].now, rooms: now }, chapters[id].history, reads)
     eq([k.current, k.yours.length, k.saved], [true, 0, 0], id)
   }
@@ -231,8 +230,55 @@ test('a file handed in is compared with the version it was made from', async () 
   eq([late.current, late.base!.date, late.yours.map((r) => r.id)], [false, '2030-01-01T12:00:00Z', ['r-01']])
   eq(late.moved, ['r-02'], 'the room the official version changed later')
   for (const bad of ['', 'hello', '1,R\n2,L\n', '#lvl_zz\n 10,R\n'])
-    eq(whichChapter(rooms(lines(bad)), known), null)
+    eq(whichFile(split(bad), known), { id: null, near: [] })
   eq(strange(['  10,R', 'EvalLua, x = 1', '#note', 'Read,5S'], ['read']), [[2, 'EvalLua, x = 1']])
+})
+
+test('one label twice in a row', () => {
+  const ids = (text: string) => rooms(flat(split(text))).map((r) => [r.id, r.n])
+  eq(ids('#lvl_a\n#lvl_a\n  5,R\n'), [['a', 5]])
+  eq(ids('#lvl_a\n# wait\n\n#lvl_a\n  5,R\n'), [['a', 5]])
+  eq(ids('#lvl_a\n  2\n#lvl_a\n  5,R\n'), [['a', 2], ['a#2', 5]]) // prettier-ignore
+  eq(ids('#lvl_a\n  0\n#lvl_a\n  5,R\n'), [['a', 0], ['a#2', 5]], 'two, though nobody waits') // prettier-ignore
+})
+test('which file it is, without its name', async () => {
+  const repo = world()
+  const parts = (keys: string, n: number) =>
+    ['a', 'b', 'c', 'd', 'e'].map((r, i): [string, string[]] => [
+      r + '-00',
+      [`${n + i},${keys}`, `${n + 9 - i},R,J`, '3,U'],
+    ])
+  const main = timed(parts('R', 20))
+  // The same labels with other keys, and a golden run that reads all but one room of the first.
+  const golden =
+    'console load 4\n#Start\n  36\n\nRead,../4A,lvl_a-00,lvl_c-00\n#lvl_c-00\n  33,R,K\n\n' +
+    `Read,../4A,lvl_d-00\nFileTime: ${clock(300)}(300)\n`
+  const files = { '4A.tas': main, '4SH0.tas': timed(parts('L', 50)), '202/4AG.tas': golden }
+  repo.commit('More', files, at(3))
+  const { chapters } = await repo.record()
+  const known = SENDABLE.filter((id) => chapters[id]).map((id) => fileRooms(id, chapters[id].now))
+  const which = (text: string, name?: string) => whichFile(split(text), known, name)
+  for (const id of ['4A', '4SH0', '4AG', '3A', '3HC', '3AG', '2BG', '1D', '9NMG', '5S', '5A'])
+    eq(which(repo.at(repo.head, baseline(id)!.path)!, 'x.tas').id, id)
+  // One room played another way is still the same file, whatever it is called.
+  eq(which(main.replace(' 21,R', ' 19,R'), '4SH0.tas').id, '4A')
+  // With everything written out that it reads.
+  const { lines: own, reads } = await repo.textAt(repo.head, '202/4AG.tas')
+  const open = flat(own, reads, '202/4AG.tas').map((l) => l[0])
+  eq(whichFile(open, known).id, '4AG')
+  // Ours plays rooms of that other file in a way of its own, and so does whoever has them from there.
+  const better = (text: string) =>
+    ['21', '22', '23'].reduce((t, n) => t.replace(`${n},R`, `${+n - 9},R`), text)
+  const rooms4A = rooms(flat(split(better(main))))
+  const with4A = known.map((f) => (f.id === '4A' ? { ...f, ours: fingerprints(rooms4A.slice(1, 4)) } : f))
+  eq(whichFile(split(better(open.join('\n'))), with4A).id, '4AG')
+  // Every room another way: only the labels are left, and several files have those.
+  const other = timed(parts('D', 70))
+  eq([which(other).id, [...which(other).near].sort()], [null, ['4A', '4SH0']])
+  eq(which(other, '4sh0.TAS').near[0], '4SH0', 'then what it is called comes first')
+  // A whole run is none of them.
+  eq(isWhole(split(repo.at(repo.head, '0 - Any%.tas')!)), true)
+  for (const { path } of known) eq(isWhole(split(repo.at(repo.head, path)!)), false, path)
 })
 
 test('times are kept in UTC and shown by the clock of the reader', () => {

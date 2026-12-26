@@ -13,6 +13,7 @@ import { BASELINES, CATEGORIES, baseline, type Baseline, type Category } from '.
 import {
   REPOSITORY,
   SAY,
+  besides,
   byId,
   change,
   colourOf,
@@ -270,7 +271,7 @@ export async function file(b: Baseline, whole: boolean, list: (es: Head[]) => st
   const passed =
     went &&
     `${only ? '这一份自己有改动' : `把${theirs.length && whose.length === 1 ? ' ' : ''}${whose.join('、')}做成的改动换进去`}，${went}${rest.replace(/，$/, '。')}`
-  const beside = own?.needs.length ? `要和官方的 ${own.needs.join('、')} 放在一起。` : ''
+  const beside = own ? besides(b.path, own.needs) : ''
   const button = (url: string, text: string, about: string) =>
     `<p class="after"><a class="btn main" href="${esc(here(url))}" download>${text}</a></p>${about && `<p class="sub">${about}</p>`}`
   /** All that was played, or the one file with what is new in it. */
@@ -283,6 +284,16 @@ export async function file(b: Baseline, whole: boolean, list: (es: Head[]) => st
     : run && own
       ? button(own.url, `下载 ${esc(own.name)}`, beside)
       : ''
+  const ownWaiting = waiting.filter((id) => byId(id)?.chapter === b.id)
+  const more = waiting.length > ownWaiting.length
+  const untried = [
+    ownWaiting.length
+      ? `${more ? `前 ${ownWaiting.length} 处是` : ''}这一份自己的改动，还没在真实游戏里从头放过。`
+      : '',
+    more
+      ? `${ownWaiting.length ? '其余的' : ''}按键和这一份里的一样，还没换进来整份跑过。状态写的是在它自己那份里的。`
+      : '',
+  ].join('')
   const note = f.parts
     ? '整局的计时由程序重写，快在哪一份、是谁的，照它用到的稿子推，加起来对得上才写。'
     : '提交里没写是谁省的，就写提交的人。'
@@ -295,7 +306,7 @@ export async function file(b: Baseline, whole: boolean, list: (es: Head[]) => st
 ${passed ? `<p class="note">${passed}</p>` : ''}${download}
 ${others(b.id)}
 ${found('做成', '处', done)}
-${found('待实机', '处', waiting, '按键和这一份里的一样，还没换进来整份跑过。状态写的是在它自己那份里的。')}
+${found('待实机', '处', [...ownWaiting, ...waiting.filter((id) => !ownWaiting.includes(id))], untried)}
 ${found('线索', '条', [...stuck, ...leads], stuck.length ? `前 ${stuck.length} 条在单章里做成了，直接换进这一份走不通，要重新接。` : '')}
 ${f.parts?.length ? `<h2>由这些拼成</h2><ol class="pieces">${f.parts.map(part).join('')}</ol>` : ''}
 ${f.steps.length ? updates(f.steps, whole, scale, f.history, note) : `<p class="after">${ext(f.history, '在官方仓库看每次改动')}</p>`}

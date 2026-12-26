@@ -30,8 +30,16 @@ export const setIndex = (index: Index) => {
 }
 /** Of the chapters. What is only in a file of another kind is on the page of that. */
 export const all = () => INDEX.entries
-export const of = (chapter: string) => all().filter((e) => e.chapter === chapter)
-export const byId = (id: string) => [...all(), ...(INDEX.other_kinds ?? [])].find((e) => e.id === id)
+const every = () => [...all(), ...(INDEX.other_kinds ?? [])]
+export const of = (chapter: string) => every().filter((e) => e.chapter === chapter)
+export const byId = (id: string) => every().find((e) => e.id === id)
+/** What else a file needs. Those of the golden runs are in a folder, and read from the one above it. */
+export const besides = (path: string, needs: string[]) =>
+  !needs.length
+    ? ''
+    : path.includes('/')
+      ? `要放进官方仓库的 ${esc(path.split('/')[0])} 文件夹，它用到上一层的 ${needs.map(esc).join('、')}。`
+      : `要和官方的 ${needs.map(esc).join('、')} 放在一起。`
 /** What a file is called there: 1A, 3HC, Any%. */
 export const short = (id: string) => baseline(id)?.short ?? id
 /** Added to addresses, so that an answer can be kept until something on the site changes. */
@@ -95,12 +103,15 @@ export function tile(o: {
 }
 export const key = (say: Record<State, string>) =>
   `<p class="key">${(['fast', 'wait', 'lead', 'none'] as const).map((k) => `<span data-s="${k}">${say[k]}</span>`).join('')}</p>`
-export const room = (r: string) => `<span class="r">${esc(r)}</span>`
+/** What stands ahead of the first label has no name of its own. */
+export const roomName = (r: string) => r || '开头'
+export const room = (r: string) => `<span class="r">${esc(roomName(r))}</span>`
 export const roomList = (r: string[]) => r.map(room).join('、')
 export const few = (r: string[], n = 6) =>
   roomList(r.slice(0, n)) + (r.length > n ? ` 等 ${r.length} 间` : '')
 export const partOf = (e: Head) => (e.part ? `<em>${esc(e.part)}</em>` : '')
-export const name = (e: Head) => `${short(e.chapter)} ${e.rooms.join('、')}${e.part ? ' ' + e.part : ''}`
+export const name = (e: Head) =>
+  `${short(e.chapter)} ${e.rooms.map(roomName).join('、')}${e.part ? ' ' + e.part : ''}`
 /** A lead that nobody made come true yet. */
 export const isOpen = (e: Head) => e.status === 'lead' && !e.done_by
 export const titled = (id: string) => esc(byId(id) ? name(byId(id)!) : id)

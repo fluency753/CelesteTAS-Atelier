@@ -198,11 +198,12 @@ export function diff(official: Files, ours: string[]): Block[] {
       }
     }
   }
-  const home = rooms(flat(official.lines, official.reads, official.name))
+  // A room can begin in one file and go on in another, so this goes by the order in which the lines are played.
+  const all = flat(official.lines, official.reads, official.name)
+  const home = rooms(all).filter((r) => r.at.length)
   for (const block of out) {
-    const room = home.find(
-      (r) => r.file === block.file && r.line <= block.from && block.from <= r.line + r.raw.length,
-    )
+    const at = all.findIndex(([, file, line]) => file === block.file && line === block.from)
+    const room = home.findLast((r) => r.at[0] <= at)
     check(room, 'BLOCK_OUTSIDE_ANY_ROOM')
     block.room = room.id
   }

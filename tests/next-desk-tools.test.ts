@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
-import type { Index, Page, RoomWays, TextPage, Updates } from '../next/api.js'
+import type { FilePage, Index, Page, RoomWays, TextPage, Updates } from '../next/api.js'
 import { split, times } from '../next/core.js'
 import type { Form, SentPage } from '../next/desk.js'
 import { people as accounts, users } from '../scripts/fixtures.js'
@@ -16,7 +16,6 @@ import { accountSql, keep, putBack } from '../scripts/next-online.js'
 import { load, missing, plan, total, write } from '../scripts/next-sync.js'
 import { hash } from '../server/core.js'
 import { makeApp } from '../server/http.js'
-import { CHAPTERS } from '../server/next-official.js'
 import { DB, pool } from '../server/store.js'
 import { EXTRA, at as day, change, drawn, folder, timed, world, type Mine } from './next-world.js'
 
@@ -120,7 +119,14 @@ test('what visitors sent in: the commands, their account and the backup', async 
   const seeds = await repo.record()
   /** How much the last sync had to write. */
   let changes = 0
-  const sync = async (mines: Mine[], extra: Partial<Extra> = {}, before: string[] = [], routes = false) => {
+  const sync = async (
+    mines: Mine[],
+    extra: Partial<Extra> = {},
+    before: string[] = [],
+    routes = false,
+    /** One of another kind: its text, and what the list says about it. */
+    kind?: { text: string; row: { 我们: { 文件: string } } },
+  ) => {
     const dir = empty()
     await folder(dir, repo, mines, ['-1f [r-01]: 早 1 帧起跳'])
     // What was ours is put aside there, the way the maintainers of the list do.
@@ -136,9 +142,14 @@ test('what visitors sent in: the commands, their account and the backup', async 
         JSON.stringify([drawn(dir, chapter, text, {}, about)]),
       )
     }
+    if (kind) {
+      mkdirSync(join(dir, '别的种类'))
+      writeFileSync(join(dir, kind.row.我们.文件), kind.text)
+      writeFileSync(join(dir, '别的种类.json'), JSON.stringify({ 稿子: [kind.row] }))
+    }
     const have = await load(mine)
     const official = Object.fromEntries(
-      CHAPTERS.map((id) => [id, have.official.get(id) ?? seeds.chapters[id]]),
+      Object.keys(seeds.chapters).map((id) => [id, have.official.get(id) ?? seeds.chapters[id]]),
     )
     const known = { entries: [...have.entries.values()], tracks: have.tracks, sent: have.sent }
     const own = ['4c-r-01', '4c-r-02', '2b-r-01-2', '3c-r-01', '3c-r-02']
@@ -597,6 +608,50 @@ test('what visitors sent in: the commands, their account and the backup', async 
     await host.query('delete from atelier_desk.submissions where id=$1', [id])
   })
 
+  await t.test('one of another kind, on its way into our file of that kind', async () => {
+    const [official, line] = [repo.at(repo.head, '3HC.tas')!, '40,R']
+    const text = change(official, [[line, ['38,R']]], 2)
+    const id = await decide(await send({ kind: 'tas', text, how: '早 2 帧出房' }), true)
+    // Of the frames that are ours in it already nobody has a file here, so their number says what it was.
+    const c = { id, rooms: ['h-01'], frames: 2, into: '297', on: 'official' }
+    await quiet(() => refused(count(host, { ...c, into: '29x' }, true, repo.fetch), /收录版里没有 29x/))
+    const said = await count(host, c, true, repo.fetch)
+    assert.match(said[1], /写成 3HC h-01，-2f，并进去以前是 297 帧/)
+    eq((await row(id)).d.entry.into, { frames: 297 })
+    const chapter = await decide(await file('7B', 'r-01', 1), true)
+    const other = { ...c, id: chapter, rooms: ['r-01'], frames: 1 }
+    await quiet(() => refused(count(host, other, true, repo.fetch), /收录版里没有 297/))
+    const dir = empty()
+    await waiting(host, dir)
+    const list = JSON.parse(readFileSync(join(dir, '清单.json'), 'utf8')) as Record<string, unknown>[]
+    const { 章, 附属文件 } = list.find((x) => x.编号 === id)!
+    eq([章, 附属文件], ['3HC', ['3A.tas']])
+
+    const clockOf = (s: string) => {
+      const [, time, frames] = /FileTime: ([\d:.]+)\((\d+)\)/.exec(s)!
+      return { 种类: '文件计时', 时间: time, 帧: +frames }
+    }
+    const row3 = (sent?: string) => ({
+      稿: '3HC',
+      用谁的房间图: '3A',
+      官方: { 计时: clockOf(official), 'SHA-256': hash(official) },
+      我们: { 计时: clockOf(text), 文件名: '3HC.tas', 文件: '别的种类/3HC.tas', 'SHA-256': hash(text), 比官方快几帧: 2 }, // prettier-ignore
+      改动: [{ 房间: 'h-01', 帧: 2, 谁找到的: 'Player C', 说明: '早出房', 状态: '在用', 也用在: [], 编号: sent }], // prettier-ignore
+      核对: { 实机: '通过 2030-01-04' },
+    })
+    await played(host, [id], true)
+    eq(await sync(ours('r-01'), {}, [], false, { text, row: row3(id) }), [[], []])
+    const { answer: index } = await ask<Index>('Kai', 'index.json')
+    eq(
+      index.other_kinds!.map((e) => [e.id, e.status, e.sender]),
+      [[id, 'verified', 'Lin']],
+    )
+    const { answer: page } = await ask<FilePage>('Kai', 'official/3hc.json')
+    eq([page.ours!.faster_by, page.ours!.done, page.file!.name], [2, [id], '3HC.tas'])
+    eq((await ask<Page>('Kai', id + '.json')).answer.merged!.state, 'now')
+    eq(await sync(ours('r-01')), [[], []])
+    await host.query('delete from atelier_desk.submissions where id=any($1)', [[id, chapter]])
+  })
   await t.test('nobody else sees it before it is counted', async () => {
     const id = await file('8B', 'r-02', 2)
     const event = JSON.stringify({ at: day(4), what: 'passed', sim: 'paper-1' })

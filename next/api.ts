@@ -1,6 +1,6 @@
 // What /api/next answers, and how the pages ask for it. The server uses the same types.
 import type { Category } from './baselines.js'
-import type { Collected, Fingerprint, History, Kind, Reads, Timing } from './core.js'
+import type { Collected, FileRooms, Fingerprint, History, Kind, Reads, Timing } from './core.js'
 
 export type Status = 'verified' | 'unverified' | 'lead'
 /** In UTC, "2030-01-05T12:00:00Z". */
@@ -298,9 +298,12 @@ export type FilePage = FileHead & {
    *  repository as it was at `commit`. `files`: how many there are. */
   zip?: { url: string; name: string; bytes: number; files: number; sha256: string; commit: string }
 }
+/** Every file that something can be sent in for, to tell which one somebody has: the 25 chapters first. */
+export type RoomList = { chapters: FileRooms[] }
 export type HistoryPage = {
   id: string
-  now: { commit: string; date: Time; kind: Kind; frames: number; time: string }
+  /** `played`: how many frames it takes, where what is written in it is out of date. */
+  now: { commit: string; date: Time; kind: Kind; frames: number; time: string; played?: number }
   history: History
   /** Commands the official files use. */
   commands: string[]

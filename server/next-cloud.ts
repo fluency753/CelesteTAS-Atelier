@@ -7,14 +7,16 @@ import { z } from 'zod'
 import { fingerprints, flat, rooms, split, times } from '../next/core.js'
 import { CLOUD } from '../next/desk.js'
 import { Problem } from './core.js'
-import { again, type Known } from './next-check.js'
+import { again, framesNow, type Known } from './next-check.js'
 import type { Brief, Detail } from './next-data.js'
 import { apply, diff, type Files } from './next-diff.js'
 import { officialText, roomsNow, type Text } from './next-official.js'
 import {
   Answer,
+  asPlayed,
   counted,
   gain,
+  lacks,
   ready,
   verdict,
   type Ran,
@@ -38,7 +40,7 @@ export const PATIENCE = 60_000
 export const LOST = 40_000
 export const A_DAY = 120_000
 
-export type Question = { chapter: string; lines: string[]; official: Text }
+export type Question = { chapter: string; lines: string[]; official: Text & { path: string } }
 /** Both files as they were played, and by which version. */
 export type Played = { official: Ran; sent: Ran; sim: string }
 /** `took`: of the processor, in milliseconds. `why`: for the log, when there is nothing to go by. */
@@ -57,12 +59,13 @@ const Said = z.discriminatedUnion('ok', [
 /** Never throws, and what it says has neither the secret nor anything of the file in it. */
 export async function put(cloud: Cloud, q: Question, signal: AbortSignal): Promise<Reply> {
   const text = (lines: string[]) => lines.join('\n')
+  const [sent, official] = [q.lines, q.official.lines].map((l) => asPlayed(q.chapter, l, q.official))
   // A part it reads can name the chapter itself. There the two stand, each in its turn.
-  const reads = Object.entries(q.official.reads)
+  const reads = Object.entries(official.reads)
     .map(([path, lines]) => [basename(path), text(lines)])
     .filter(([name]) => name !== q.chapter + '.tas')
   const body = JSON.stringify({
-    ...{ chapter: q.chapter, tas: text(q.lines), base: text(q.official.lines) },
+    ...{ chapter: q.chapter, tas: text(sent.lines), base: text(official.lines) },
     ...(reads.length > 0 && { reads: Object.fromEntries(reads) }),
   })
   try {
@@ -102,7 +105,7 @@ export async function judged(row: Waiting, known: Known, play: Player): Promise<
   const { chapter, base } = made.entry
   const played = await play({ chapter, lines, official })
   if (!played) return { is: 'later' }
-  const v = verdict(played.official, played.sent, r.says, base.timing, r.had)
+  const v = verdict(chapter, played.official, played.sent, r.says, base.timing, r.had)
   if (v.is === 'unsure' && !FOR_PEOPLE.includes(v.why)) return { is: 'later' }
   if (v.is !== 'passed') return { is: 'tried', v, sim: played.sim }
   const entry = await worth(again(made, row.d.entry), lines, known, play).catch((e) => {
@@ -112,18 +115,31 @@ export async function judged(row: Waiting, known: Known, play: Player): Promise<
   return { is: 'passed', sim: played.sim, entry }
 }
 
-/** What it is put into: our file of today, or the official one of a chapter that has none. */
-export async function bottom(chapter: string, known: Pick<Known, 'chapters' | 'history'>) {
+/** What it is put into: our file of today, or the official one where there is none. A file of another kind can also
+ *  have what was found in the chapters and nothing of its own. Of that only the time is here, and what is in it. */
+export async function bottom(chapter: string, known: Pick<Known, 'chapters' | 'others' | 'history'>) {
   const { now } = await known.history(chapter)
   const [ours] = known.chapters.get(chapter)?.ours ?? []
-  return { ours, now, into: ours ? { sha: ours.sha, frames: ours.frames } : { frames: now.frames } }
+  const { run, with: has = [] } = known.others.get(chapter) ?? {}
+  const real = framesNow(chapter, now, known)
+  const frames = ours?.frames ?? Math.min(run?.frames ?? real, real)
+  return {
+    ours,
+    now,
+    real,
+    has: ours || !run ? [] : has,
+    into: ours ? { sha: ours.sha, frames } : { frames },
+  }
 }
 /** The entry with what the file saves in ours. Nothing where that is not plain to see: ours plays these rooms in some
  *  other way by now, or it is no faster there. Then several ways to put the two together have to be played, and that
  *  is not done here. */
 async function worth(entry: Entry, lines: string[], known: Known, play: Player): Promise<Entry | undefined> {
   const { chapter } = entry
-  const { ours, now, into } = await bottom(chapter, known)
+  const { ours, now, real, has, into } = await bottom(chapter, known)
+  // One of those that are in there already plays the same room.
+  const taken = known.entries.filter((e) => has.includes(e.id)).flatMap((e) => e.after ?? [])
+  if (taken.some(([room]) => entry.after!.some(([r]) => r === room))) return undefined
   // Made on that very file, so what was played is what ours becomes.
   if (ours ? entry.on?.sha === ours.sha : !entry.on && entry.base.text === now.text)
     return counted(entry, entry.rooms, entry.frames, into)
@@ -131,11 +147,8 @@ async function worth(entry: Entry, lines: string[], known: Known, play: Player):
   const there = new Map(ours?.rooms ?? roomsNow(now))
   const before = entry.on?.keys ?? entry.before
   if (!before.every(([room, keys]) => there.get(room) === keys)) return undefined
-  const under = await officialText(
-    known.github,
-    await known.history(chapter),
-    ours?.base.commit ?? now.commit,
-  )
+  const commit = ours?.base.commit ?? now.commit
+  const under = await officialText(known.github, await known.history(chapter), commit)
   const text = ours && (await known.file(ours.sha))
   const kind = ours?.timing ?? now.kind
   const official = times(under.lines)[kind]
@@ -144,9 +157,9 @@ async function worth(entry: Entry, lines: string[], known: Known, play: Player):
   const both = swapped(file, lines, new Map(entry.after))
   const played = both && (await play({ chapter, lines: both, official: under }))
   if (!played) return undefined
-  const g = gain(played.official, played.sent, kind)
-  if ('is' in g || g.leaves) return undefined
-  const frames = g.saves - (official.frames - into.frames)
+  const g = gain(chapter, played.official, played.sent, kind)
+  if ('is' in g || g.leaves || lacks(chapter, played.official, played.sent)) return undefined
+  const frames = g.saves - (ours ? (commit === now.commit ? real : official.frames) - ours.frames : 0)
   return frames > 0 ? counted(entry, entry.rooms, frames, into) : undefined
 }
 /** A file with these rooms the way another one plays them, and everything else as it was. Nothing when the two can

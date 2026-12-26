@@ -72,11 +72,11 @@ const part = (more: Partial<Parts[number]> = {}): Parts[number] => ({
   rest: '',
   ...more, // prettier-ignore
 })
-const ran = (...parts: Parts): Ran => ({ of: parts.length, parts })
+const ran = (...parts: Parts): Ran => ({ of: parts.length, parts, got: [] })
 test('a file against the official one', () => {
   const o = ran(part())
   const is = (sent: Ran, says = 3, official = o, kind: '章节计时' | '文件计时' = '章节计时') =>
-    verdict(official, sent, says, kind)
+    verdict('2B', official, sent, says, kind)
   const passed: Verdict = { is: 'passed' }
   const unsure = (why: string, room?: string) => ({ is: 'unsure', why, room })
   eq(is(ran(part({ chapter: 897 }))), passed)
@@ -126,6 +126,65 @@ test('a file against the official one', () => {
   eq(is({ failed: 'silent' }), unsure('play'))
   eq(is(ran(part({ chapter: 897 })), 3, { failed: 'cut' }), unsure('official'))
   eq(is(ran(part({ chapter: 897 })), 3, ran(part({ stop: 'done', over: false }))), unsure('official'))
+})
+test('a file of another kind has to do what that one is there for', () => {
+  type Is = Extract<Ran, { of: number }>
+  const o: Is = {
+    ...{ of: 1, parts: [part()] },
+    got: [['strawberry', 's-1', 4], ['strawberry', 's-1', 5], ['cassette']],
+  } // prettier-ignore
+  const faster: Is = { ...o, parts: [part({ chapter: 897 })] }
+  const is = (id: string, more: Partial<Is>, official: Ran = o) =>
+    verdict(id, official, { ...faster, ...more }, 3, '章节计时')
+  const passed: Verdict = { is: 'passed' }
+  eq(is('3SH', {}), passed)
+  const [first, second, tape] = o.got!
+  eq(is('3SH', { got: [tape, second] }), { is: 'missing', what: [first] })
+  eq(is('3AG', { got: [] }), { is: 'missing', what: [first, second, tape] })
+  eq(told(is('3AG', { got: [] })), '少拿了 s-1 的草莓 2 颗、磁带')
+  const many = Array.from({ length: 9 }, (_, i): [string, string, number] => ['strawberry', 's-' + i, i])
+  eq(told({ is: 'missing', what: many }), '少拿了 s-0 的草莓、s-1 的草莓、s-2 的草莓、s-3 的草莓、s-4 的草莓、s-5 的草莓 等，一共 9 样') // prettier-ignore
+  eq(
+    told({
+      is: 'missing',
+      what: [
+        ['<b>x</b>', '<i>'],
+        ['moon', 'a b c'],
+      ],
+    }),
+    '少拿了 东西、月莓',
+  )
+  // It is told before the time, which can be wrong as well.
+  eq(is('3SH', { got: [], parts: [part({ chapter: 700 })] }).is, 'missing')
+  // In the chapters only the time counts. Without the big glitch or without a dash it is not about berries either.
+  for (const id of ['3A', '9NMG', '1D']) eq(is(id, { got: [] }), passed, id)
+  // Nobody said it.
+  const unsaid = { is: 'unsure', why: 'unsaid', room: undefined }
+  for (const none of [is('3SH', { got: undefined }), is('3SH', {}, { ...o, got: undefined })])
+    eq(none, unsaid)
+  eq(is('3A', { got: undefined }), passed)
+  // Many of them go back to the map as soon as they have it, and have to do so from the same room.
+  const map = (more: object = {}) => ({ parts: [part({ stop: 'return_to_map', detail: 'GiveUp', ...more })] })
+  const back: Is = { ...o, ...map() }
+  eq(is('3SH', map({ chapter: 897 }), back), passed)
+  eq(is('3SH', { ...map({ chapter: 897 }), got: [tape] }, back).is, 'missing')
+  eq(is('3SH', map({ chapter: 500, room: 's-1' }), back), { is: 'unfinished', room: 's-1' })
+  eq(is('3SH', { parts: [part({ chapter: 897, stop: 'done', over: false })] }, back).is, 'unfinished')
+  eq(is('3SH', { parts: [part({ chapter: 897 })] }, back).is, 'unsure', 'to the end instead')
+  eq(is('3A', map({ chapter: 897 }), back), { is: 'unsure', why: 'official', room: undefined })
+  // Kept states behind the first scene, and at a checkpoint. The time of the file has what was before.
+  const from = (id: string, kind: '章节计时' | '文件计时', a: string, b: string) => {
+    const at = (start: string, n: number): Is => ({
+      of: 1,
+      parts: [part({ start, file: n, chapter: n })],
+      got: [],
+    })
+    return verdict(id, at(a, 900), at(b, 897), 3, kind).is
+  }
+  eq(from('6HC', '文件计时', '6HC.json', '6A.json'), 'passed')
+  eq(from('6HC', '章节计时', '6HC.json', '6A.json'), 'unsure')
+  eq(from('6A', '文件计时', '6HC.json', '6A.json'), 'unsure')
+  eq(from('6HC', '文件计时', 'checkpoints/6A_04.json', 'checkpoints/6A_00.json'), 'unsure')
 })
 test('what is said about it has nothing in it that a program printed', () => {
   eq(told({ is: 'dead', room: 'b-03', frame: 12 }), '死在 b-03，进房后第 12 帧')
@@ -350,7 +409,7 @@ test('files that wait', async (t) => {
     [more]: ['failed', '文件里写的是快 1 帧，放出来快 2 帧'],
     [hungry]: ['unsure', told({ is: 'unsure', why: catches ? 'memory' : 'play' })],
     [trick]: ['unsure', '保存并退出的次数比官方版多，社区不收这样省的帧，要管理员看'],
-    [uncut]: ['unsure', '官方版的这一章，模拟器自己也放不到底，没法比'],
+    [uncut]: ['unsure', '官方版的这一份，模拟器自己也放不到底，没法比'],
   }
   await t.test('without --write it only says what would happen', async () => {
     const before = (await host.query('select * from atelier_desk.submissions order by id')).rows
@@ -460,7 +519,7 @@ test('files that wait', async (t) => {
       /^第 \d+ 行“Read,\.\.\/\.\.\/\.\.\/secret,1”/,
       await set(text.replace(label, 'Read,../../../secret,1\n' + label)),
     )
-    refused(/^认不出是哪一章/, await set(''))
+    refused(/^和 5B 的哪一版官方文件都差太多/, await set(''))
     refused(/有看不见的字符/, await set('\u0000\u0007\ufffd\u0001'.repeat(500)))
     refused(
       /^Repeat 展开以后太长了/,

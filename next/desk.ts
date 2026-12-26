@@ -1,6 +1,6 @@
 // Sending things in: what the server and the pages tell each other, and what a file may hold.
 import type { Page, RoomWays, Way } from './api.js'
-import { INP, TIME, command, readOf, split, type Reads, type Timing } from './core.js'
+import { INP, TIME, command, pathOf, readOf, split, type Reads, type Timing } from './core.js'
 
 /** The main switch. `off`: the site is what it was without all this. `paused`: nothing new is taken. */
 export type Mode = 'off' | 'paused' | 'open'
@@ -248,6 +248,8 @@ export type Form = {
       text: string
       /** What the file was called. Only a hint. */
       name?: string
+      /** Which file of the official repository it is, by its id: 3A, 3SH, 7AG. Without it the site finds out. */
+      chapter?: string
       video?: string
     }
   | {
@@ -284,7 +286,7 @@ export const LIMITS = {
   lines: 8000,
   /** The same with every Repeat written out. */
   unrolled: 40_000,
-  /** Lines that read a part of another file. Official files have at most 6. */
+  /** Lines that read a part of another file. Official files have at most 23. */
   reads: 40,
   /** Characters. */
   line: 200,
@@ -300,6 +302,10 @@ export const LIMITS = {
   token: [1, 40],
   days: [1, 365],
 } as const
+
+/** What is not taken, and where to go with it. */
+export const WHOLE_RUN =
+  '整局、序章、尾声不收。整局的路线都读自别的稿子，把改动交到它读的那一份上，整局自己会跟着快。'
 
 /* ---------- what a file may hold ---------- */
 /** Characters nobody can see. Some programs take a few of them for the end of a line, and then what looks
@@ -339,10 +345,14 @@ const HARMLESS = [
   /^unsafe$/,
 ]
 const plain = (line: string) => line.trim().toLowerCase().replace(/\s+/g, ' ')
-/** Lines a file must not have. Without the official file, commands only it can settle are let through. */
-export function forbidden(lines: string[], official?: { lines: string[]; reads: Reads }) {
+/** Lines a file must not have. Without the official file, commands only it can settle are let through. `path`: where
+ *  that one is in the repository. */
+export function forbidden(lines: string[], official?: { lines: string[]; reads: Reads }, path = '') {
   const known = official && new Set([official.lines, ...Object.values(official.reads)].flat().map(plain))
-  const part = (line: string) => readOf(line)?.[0] + '.tas' in official!.reads
+  const part = (line: string) => {
+    const [name] = readOf(line) ?? []
+    return !!name && pathOf(name, path) in official!.reads
+  }
   const out: [line: number, text: string][] = []
   lines.forEach((line, i) => {
     const t = line.trim()
@@ -358,7 +368,7 @@ export function forbidden(lines: string[], official?: { lines: string[]; reads: 
               HARMLESS.some((r) => r.test(plain(t))) ||
               (known
                 ? known.has(plain(t)) || part(t)
-                : /^(?:console|set|read|saveandquitreenter)$/.test(command(t))))))
+                : /^\\?(?:console|set|read|saveandquitreenter)$/.test(command(t))))))
     if (!ok) out.push([i + 1, t])
   })
   return out

@@ -16,6 +16,7 @@ import {
   moment,
   named,
   roomList,
+  roomName,
   setIndex,
   stamp,
   type Html,
@@ -23,7 +24,7 @@ import {
 import { placeOf } from './place.js'
 import { complain, sheet, told, visit } from './send.js'
 
-const titled = (e: Sent) => `${e.chapter} ${e.rooms.join('、')}`
+const titled = (e: Sent) => `${e.chapter} ${e.rooms.map(roomName).join('、')}`
 /** What visitors see has changed: fetches the list again. Only answers that go with their number are kept on
  *  the way, so this one comes from the server itself. */
 export const relist = () =>

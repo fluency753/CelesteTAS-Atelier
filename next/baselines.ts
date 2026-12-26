@@ -139,6 +139,11 @@ export const BASELINES: Baseline[] = [
     return { id, path: `0 - ${file}.tas`, kind, short: file, name }
   }),
 ]
+/** What somebody can send something in for: files that play one chapter by themselves. The others are put together
+ *  from these. */
+export const SENDABLE = BASELINES.filter((b) => b.kind !== 'full' && b.kind !== 'other').map((b) => b.id)
+/** Those that are about not dashing: 1D, and the golden run of it. */
+export const isDashless = (id: string) => /^1D/.test(id)
 const BY = new Map(BASELINES.map((b) => [b.id.toLowerCase(), b]))
 /** However it is written: 3hc, 3HC. */
 export const baseline = (id: string) => BY.get(id.toLowerCase())

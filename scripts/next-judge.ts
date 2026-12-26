@@ -24,14 +24,23 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Pool, PoolClient } from 'pg'
 import { z } from 'zod'
-import type { Fingerprint } from '../next/core.js'
+import { SENDABLE } from '../next/baselines.js'
 import { CLOUD, type Event, type Mode } from '../next/desk.js'
 import { Problem, now } from '../server/core.js'
 import { allRooms, already, type FromFile, type Known } from '../server/next-check.js'
 import { visitor, type Brief, type Chapter, type Detail, type Other } from '../server/next-data.js'
 import { ASIDE, putAside } from '../server/next-desk.js'
-import { CHAPTERS, moment, type Fetch, type Official } from '../server/next-official.js'
-import { Answer, ready, told, tried, verdict, type Ran, type Verdict } from '../server/next-verdict.js'
+import { fileRooms, moment, type Fetch, type Now, type Official } from '../server/next-official.js'
+import {
+  Answer,
+  asPlayed,
+  ready,
+  told,
+  tried,
+  verdict,
+  type Ran,
+  type Verdict,
+} from '../server/next-verdict.js'
 import { Refused } from './next-build.js'
 
 /* ---------- where it all is ---------- */
@@ -194,9 +203,9 @@ type Row = {
  *  one before. */
 export async function knownOf(sql: Sql, github: Fetch): Promise<Known> {
   const rows = async <T>(q: string, v: unknown[] = []) => (await sql.query(q, v)).rows as T[]
-  const today = await rows<{ id: string; rooms: string[][] }>(
-    `select chapter as id,now->'rooms' as rooms from atelier_next.official where chapter=any($1)`,
-    [CHAPTERS],
+  const today = await rows<{ id: string; now: Now }>(
+    'select chapter as id,now from atelier_next.official where chapter=any($1)',
+    [SENDABLE],
   )
   const chapters = await rows<{ d: Chapter | Other }>('select d from atelier_next.chapters')
   const ours = await rows<{ brief: Brief }>('select brief from atelier_next.entries')
@@ -204,9 +213,14 @@ export async function knownOf(sql: Sql, github: Fetch): Promise<Known> {
     `select id,entry,sender,played from atelier_desk.listed where kind='tas' order by id collate "C"`,
   )
   const by = new Map(chapters.flatMap(({ d }): [string, Chapter][] => ('ours' in d ? [[d.id, d]] : [])))
-  const rooms = today.map((t) => ({ ...t, rooms: t.rooms.map(([room, h]): Fingerprint => [room, h]) }))
+  const others = new Map(
+    chapters.flatMap(({ d }): [string, Other][] => ('with' in d ? [[d.id, d as Other]] : [])),
+  )
   return {
-    rooms: allRooms(rooms, by),
+    rooms: allRooms(
+      today.map(({ id, now }) => fileRooms(id, now)),
+      by,
+    ),
     history: async (chapter) =>
       (
         await rows<Official>('select now,steps,history from atelier_next.official where chapter=$1', [
@@ -214,6 +228,7 @@ export async function knownOf(sql: Sql, github: Fetch): Promise<Known> {
         ])
       )[0],
     chapters: by,
+    others,
     entries: [...ours.map((r) => r.brief), ...sent.map((r) => visitor(r))],
     file: async (sha) =>
       (
@@ -312,8 +327,12 @@ export async function judge(db: Pool, { folder, write, hold = false, say, fetche
       const { base, chapter } = made.entry
       const name = join(dirname(o.path), chapter + '.tas')
       const key = `${chapter} ${base.commit}`
+      const files = (lines: string[]) => {
+        const f = asPlayed(chapter, lines, o)
+        return { ...f.reads, [name]: f.lines }
+      }
       if (!officials.has(key)) {
-        const ran = await play(c, name, { ...o.reads, [name]: o.lines }, heard(`官方 ${key}`), caps)
+        const ran = await play(c, name, files(o.lines), heard(`官方 ${key}`), caps)
         // Then it is not about the file. Nothing is written down, and the next time it is tried again.
         if ('failed' in ran && ran.failed !== 'cut')
           throw new Refused(
@@ -321,8 +340,8 @@ export async function judge(db: Pool, { folder, write, hold = false, say, fetche
           )
         officials.set(key, ran)
       }
-      const ran = await play(c, name, { ...o.reads, [name]: r.lines }, heard(row.id), caps)
-      return { v: verdict(officials.get(key)!, ran, r.says, base.timing, r.had), made }
+      const ran = await play(c, name, files(r.lines), heard(row.id), caps)
+      return { v: verdict(chapter, officials.get(key)!, ran, r.says, base.timing, r.had), made }
     }
     /** All of it or nothing. Reviewers decide one after the other, and this counts as one of them. */
     async function change<T>(work: (event: (e: Omit<Event, 'at'>) => string, at: string) => Promise<T>) {

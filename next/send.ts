@@ -1,26 +1,50 @@
 // Sending something in. A file is first compared in this browser, and nothing leaves it until the button
 // under the comparison is pressed.
 import { header, signIn } from './account.js'
-import { get, type HistoryPage, type TextPage } from './api.js'
+import { get, type HistoryPage, type RoomList, type TextPage } from './api.js'
 import { ME, Refused, ask, whoami } from './ask.js'
+import { BASELINES, CATEGORIES, SENDABLE, baseline, isDashless, type Category } from './baselines.js'
 import {
   check,
   clock,
+  command,
+  dashes,
   flat,
+  isWhole,
   rooms,
   split,
   strange,
-  whichChapter,
+  whichFile,
   type Collected,
-  type ChapterRooms,
   type Room,
   type Timing,
 } from './core.js'
-import { HIDDEN, LIMITS, forbidden, type Form, type SentPage } from './desk.js'
-import { $, CHAPTERS, INDEX, byId, date, esc, few, link, of, rev, room, type Html } from './parts.js'
+import { HIDDEN, LIMITS, WHOLE_RUN, forbidden, type Form, type SentPage } from './desk.js'
+import { $, INDEX, byId, date, esc, few, link, of, rev, room, roomName, type Html } from './parts.js'
 import { clear, compare } from './place.js'
 
-const known = () => get<{ chapters: ChapterRooms[] }>('rooms.json' + rev())
+/** Browsers may still have the answer from before there were others than the chapters in it, under the shorter name. */
+const known = () => get<RoomList>(`rooms.json${rev()}&all`)
+/** 3SH, with what that is in Chinese where the name does not say it. */
+const called = (id: string) => {
+  const { short, name } = baseline(id)!
+  return name === short ? short : `${short}（${name}）`
+}
+const option = (value: string, text = value, is = false) =>
+  `<option value="${esc(value)}"${is ? ' selected' : ''}>${esc(text)}</option>`
+/** Every file that something can be sent in for, by kind. `first`: those it can be, ahead of the others. */
+function choices(now = '', first: string[] = []) {
+  const group = (title: string, ids: string[]) =>
+    ids.length
+      ? `<optgroup label="${title}">${ids.map((id) => option(id, called(id), id === now)).join('')}</optgroup>`
+      : ''
+  const kinds = Object.keys(CATEGORIES) as Category[]
+  const all = kinds.map((k) => {
+    const ids = BASELINES.filter((b) => b.kind === k && SENDABLE.includes(b.id)).map((b) => b.id)
+    return group(CATEGORIES[k].title, ids)
+  })
+  return option('', '选一份') + group('多半是这几份', first) + all.join('')
+}
 const tabs = (lead: boolean) =>
   `<ul class="tabs"><li><a href="#submit"${lead ? '' : ' aria-current="true"'}>交改好的 .tas</a></li>
 <li><a href="#submit-lead"${lead ? ' aria-current="true"' : ''}>只交一条线索</a></li></ul>`
@@ -29,6 +53,7 @@ const zone = (say: string) => `${say && `<p class="after">${say}</p>`}
 <details><summary>没有文件，直接贴全文</summary><label class="vh" for="paste">.tas 全文</label><textarea id="paste" spellcheck="false"></textarea><p class="after"><button id="read">看看这份</button></p></details></div>
 <div id="res" role="status"></div>`
 const WHOLE = '传整份文件就行，不用挑出改了哪几行。'
+const TAKEN = '<br><span class="sub">单章、无冲、收集、金草莓都收。' + WHOLE_RUN + '</span>'
 /** A file was chosen, dropped, or pasted as text. */
 function dropped(look: (text: string, name: string) => void) {
   const drop = $('#drop')
@@ -61,7 +86,7 @@ function shut(lead: boolean): Html {
       nav: 'submit',
       head,
       html: `${tabs(lead)}<form class="form"><fieldset disabled><legend class="vh">一条线索要写什么</legend>
-<div class="g2"><div><label for="lc">哪一章</label><input id="lc"></div><div><label for="lr">哪间房</label><input id="lr"></div></div>
+<div class="g2"><div><label for="lc">哪一份</label><input id="lc"></div><div><label for="lr">哪间房</label><input id="lr"></div></div>
 <label for="lh">一句话说清怎么省的 <small>比如：早 1 帧出房时人还低 0.1 像素</small></label><textarea id="lh"></textarea>
 <div class="g2"><div><label for="lg">还差多少 <small>可以不填</small></label><input id="lg"></div><div><label for="ln">可能省几 f <small>可以不填</small></label><input id="ln"></div></div>
 <label for="lt">试过什么 <small>可以不填，一行一条</small></label><textarea id="lt"></textarea>
@@ -71,7 +96,7 @@ function shut(lead: boolean): Html {
   return {
     title: '提交',
     head,
-    html: tabs(lead) + zone(WHOLE),
+    html: tabs(lead) + zone(WHOLE + TAKEN),
     after: () => dropped((text, name) => void examine(text, name)),
   }
 }
@@ -225,7 +250,7 @@ export async function sheet(lead: boolean, old?: SentPage): Promise<Html> {
             : '交上来会自动用模拟器放一遍，一般几分钟出结果，有时要等几个小时。放通过就公开，没通过再由管理员看。'
         }`
   const head = old
-    ? `<p class="crumb"><a href="#mine-${old.id}">‹ 回到这一条</a></p><h1 tabindex="-1">改 ${old.chapter} ${esc(old.rooms.join('、'))}</h1>
+    ? `<p class="crumb"><a href="#mine-${old.id}">‹ 回到这一条</a></p><h1 tabindex="-1">改 ${old.chapter} ${esc(old.rooms.map(roomName).join('、'))}</h1>
 <p>改好再交，${lead ? '管理员会再看一遍' : '会重新放一遍'}。</p>`
     : `<h1 tabindex="-1">提交</h1><p>${intro}${me?.signed_in ? ' <a href="#mine">看我交的</a>' : ''}</p>`
   const why = old?.reason ? `<p class="alert"><b>退回的原因：</b>${esc(old.reason)}</p>` : ''
@@ -236,7 +261,7 @@ export async function sheet(lead: boolean, old?: SentPage): Promise<Html> {
     return {
       title,
       head,
-      html: top + zone(old ? '' : WHOLE + '一份只放一处改动。'),
+      html: top + zone(old ? '' : WHOLE + '一份只放一处改动。' + TAKEN),
       after() {
         /** `still`: it was there before, so the page stays at its top. */
         const look = (still = false) => {
@@ -253,12 +278,27 @@ export async function sheet(lead: boolean, old?: SentPage): Promise<Html> {
             const form = $('#fill').querySelector('form')
             const { text, name } = now
             if (form)
-              wire(form, () => ({ kind: 'tas', ...words(), text, name, video: now.video || undefined }))
+              wire(form, () => ({
+                ...{ kind: 'tas', ...words(), text, name, chapter },
+                video: now.video || undefined,
+              }))
           }
-          void examine(now.text, now.name, fill, still)
+          /** Which file it is: what somebody said, or else what the site makes of it. */
+          let chapter = old?.chapter ?? now.chapter
+          const of = {
+            chapter,
+            is: (id: string) => (chapter = id),
+            pick: old
+              ? undefined
+              : (id: string) => {
+                  draft.put({ chapter: id })
+                  look(true)
+                },
+          }
+          void examine(now.text, now.name, { of, fill, still })
         }
         dropped((text, name) => {
-          draft.put({ text, name })
+          draft.put({ text, name, chapter: '' })
           look()
         })
         if (now.text) look(true)
@@ -266,22 +306,20 @@ export async function sheet(lead: boolean, old?: SentPage): Promise<Html> {
     }
 
   const { chapters } = await known()
-  const option = (value: string, text = value, is = false) =>
-    `<option value="${esc(value)}"${is ? ' selected' : ''}>${esc(text)}</option>`
   if (old) now.chapter = old.chapter
   /** One room. A program can name several: they stay together as long as nothing else is chosen. */
   const places = () => {
     const all = chapters.find((c) => c.id === now.chapter)?.rooms.map(([id]) => id.split('#')[0]) ?? []
     const several = now.rooms?.includes('、') ? [now.rooms] : []
     const names = [...new Set([...several, ...all])].filter(Boolean)
-    const first = option('', names.length ? '选一间' : '先选章')
+    const first = option('', names.length ? '选一间' : '先选哪一份')
     return first + names.map((r) => option(r, r, r === now.rooms)).join('')
   }
   return {
     title,
     head,
     html: `${top}<form class="form" novalidate><fieldset${closed && ' disabled'}><legend class="vh">一条线索</legend>
-<div class="g2"><div><label for="f-chapter">哪一章</label><select id="f-chapter" name="chapter" required${old ? ' disabled' : ''}>${option('', '选一章')}${CHAPTERS.map((c) => option(c, c, c === now.chapter)).join('')}</select></div>
+<div class="g2"><div><label for="f-chapter">哪一份</label><select id="f-chapter" name="chapter" required${old ? ' disabled' : ''}>${choices(now.chapter)}</select></div>
 <div><label for="f-rooms">哪间房</label><select id="f-rooms" name="rooms" required>${places()}</select></div></div>
 ${how('比如：早 1 帧出房时人还低 0.1 像素')}
 <div class="g2"><div>${input('gap', '还差多少', '比如：高度差 0.3 像素')}</div><div>${input('frames', '可能省几 f', '可以不填', ' inputmode="numeric"')}</div></div>
@@ -308,8 +346,15 @@ ${area('tried', '试过什么', '可以不填，一行一条')}${by}${end()}</fi
 
 /* ---------- a file against the official version ---------- */
 let looked = 0
+/** `chapter`: which file it is, when somebody said so. `is` hears what it is taken for, and `pick` what somebody
+ *  chooses instead. */
+type Of = { chapter?: string; is?: (id: string) => void; pick?: (id: string) => void }
 /** `fill` puts the form below a file that can be sent. Without it nothing is taken yet. */
-async function examine(text: string, file: string, fill?: () => void, still = false) {
+async function examine(
+  text: string,
+  file: string,
+  { of = {}, fill, still = false }: { of?: Of; fill?: () => void; still?: boolean } = {},
+) {
   const box = $('#res')
   const mine = ++looked
   /** Another file was chosen meanwhile, or another page. */
@@ -327,22 +372,43 @@ async function examine(text: string, file: string, fill?: () => void, still = fa
     )
   try {
     const { chapters } = await known()
-    const found = rooms(flat(split(text)))
-    const id = whichChapter(found, chapters, file)
+    const lines = split(text)
+    if (isWhole(lines)) return show(`<h2>这是整局的稿子</h2><p>${WHOLE_RUN}</p>`)
+    const which = whichFile(lines, chapters, file)
+    const id = of.chapter || which.id
+    /** What it is taken for, and the way to say that it is another one. */
+    const named = (say: string) => {
+      if (!of.pick) return ''
+      return `<p class="which"><label for="which">这是</label> <select id="which">${choices(id ?? '', of.chapter ? [] : which.near.slice(id ? 1 : 0))}</select> <span class="sub">${say}</span></p>`
+    }
+    const listen = () => {
+      const pick = box.querySelector<HTMLSelectElement>('#which')
+      if (pick) pick.onchange = () => of.pick!(pick.value)
+    }
+    if (!id && which.near.length) {
+      show(
+        `<h2>看不出是哪一份</h2>${named('选了才能比。')}<p>这几份的房间差不多，光看文件分不清：${which.near.map(called).join('、')}。</p>`,
+      )
+      return listen()
+    }
+    const found = rooms(flat(lines))
     const labels = found.filter((r) => r.id).map((r) => r.id)
     if (!id) {
       const reason = !found.some((r) => r.n)
         ? '里面没有一行按键，多半不是 .tas 文件。'
         : !labels.length
-          ? '里面没有房间标记。官方版每间房开头都有一行，比如 <code>#lvl_a-00</code>，网站靠它认是哪一章。'
-          : `房间标记（${few(labels)}）和 25 章都对不上。`
+          ? '里面没有房间标记。官方版每间房开头都有一行，比如 <code>#lvl_a-00</code>，网站靠它认是哪一份。'
+          : `房间标记（${few(labels)}）和官方的哪一份都对不上。`
       show(
-        `<h2>认不出这是哪一章</h2><p>${file ? `<b>${esc(file)}</b>：` : ''}${reason}</p><p>换一份文件再试。</p>`,
+        `<h2>认不出这是哪一份</h2><p>${file ? `<b>${esc(file)}</b>：` : ''}${reason}</p>${named('知道是哪一份，就在这里选。') || ''}<p>不然换一份文件再试。</p>`,
       )
-      return
+      return listen()
     }
+    of.is?.(id)
     const h = await get<HistoryPage>(`history/${id.toLowerCase()}.json${rev()}`)
-    const odd = fill ? [] : strange(split(text), h.commands)
+    const official = await get<TextPage>(`text/${id.toLowerCase()}/${h.now.commit}.json`)
+    const uses = [official.lines, ...Object.values(official.reads)].flat().map(command)
+    const odd = fill ? [] : strange(lines, [...h.commands, ...uses])
     if (odd.length) {
       const some = odd.slice(0, 3).map(([n, t]) => `第 ${n} 行 <code>${esc(t.slice(0, 60))}</code>`)
       show(`<h2>${id}，里面有官方版没用过的指令</h2>
@@ -350,14 +416,14 @@ async function examine(text: string, file: string, fill?: () => void, still = fa
 <p>有的指令能让游戏执行代码，所以只认官方文件里出现过的。去掉这几行再试。</p>`)
       return
     }
-    const official = await get<TextPage>(`text/${id.toLowerCase()}/${h.now.commit}.json`)
     const now = rooms(flat(official.lines, official.reads, official.path))
     const [html, fine] = fill ? await judge(id, text, h, now, official) : verdict(id, text, h, now, official)
     if (late()) return
-    show(html)
+    show(named(of.chapter ? '你选的。' : '照房间和按键认出来的，不对就改。') + html)
+    listen()
     if (fine) fill!()
     const { yours, from } = check(text, { rooms: now, ...h.now }, h.history, official.reads, h.collected)
-    if (yours.length) {
+    if (yours.length && box.querySelector('#cmp')) {
       const was = new Map(now.map((r) => [r.id, r]))
       const way = { source: 'official' as const, text: '', hash: '' }
       // What it was made on stands beside it.
@@ -438,14 +504,20 @@ async function judge(
   const k = check(text, { rooms: now, ...h.now }, h.history, official.reads, h.collected)
   const { base, time: t, from } = k
   const answer = (fine: boolean, title: string, ...say: string[]): [string, boolean] => [
-    `<h2>${id}，${title}</h2>${say.map((s) => s && `<p>${s}</p>`).join('')}${fine ? '<div id="fill"></div>' : ''}${k.yours.length ? DIFF : ''}`,
+    `<h2>${id}，${title}</h2>${say.map((s) => s && `<p>${s}</p>`).join('')}${fine ? '<div id="fill"></div>' : ''}${base && k.yours.length ? DIFF : ''}`,
     fine,
   ]
   const no = (title: string, ...say: string[]) => answer(false, title, ...say)
   if (!base) return no('认不出改自哪一版', '和官方的哪一版都差太多。在官方版或者收录版上改，再来交。')
+  if (!h.now.time)
+    return no(
+      '官方没写计时',
+      `官方的 ${id} 没写计时，比不出省了几帧。`,
+      '先交一条<a href="#submit-lead">线索</a>，说清楚怎么省的。',
+    )
   const current = base.commit === h.now.commit
   const made = current ? official : await get<TextPage>(`text/${id.toLowerCase()}/${base.commit}.json`)
-  const odd = forbidden(split(text), made)
+  const odd = forbidden(split(text), made, made.path)
   if (odd.length) {
     const show = ([n, line]: [number, string]) => {
       if (HIDDEN.test(line)) return `第 ${n} 行有看不见的字符`
@@ -479,6 +551,12 @@ async function judge(
       : no('没有改动', '按键和官方版一样，一间都没改。换一份改过的再来。')
   const what = `改了 ${changed.length} 间：${names(changed)}。`
   if (changed.length > 12) return no('改得太多了', `${what}一份只收一处，改了几处就分几份交。`)
+  if (isDashless(id)) {
+    const fine = new Set(now.filter(dashes).map((r) => r.id))
+    const pressed = k.rooms.filter((r) => changed.includes(r.id) && dashes(r) && !fine.has(r.id))
+    if (pressed.length)
+      return no('这一份是无冲的', `${names(pressed.map((r) => r.id))} 里按了冲刺键，官方版这里没有。`)
+  }
 
   const timing = timingOf(h)
   if (!t)
@@ -488,7 +566,7 @@ async function judge(
     )
   if (base.frames === null)
     return no('看不出省了几帧', '你改的那一版官方文件没写计时。搬到现在的官方版上，再来交。')
-  const before = from?.frames ?? base.frames
+  const before = from?.frames ?? (current ? h.now.played : undefined) ?? base.frames
   const which = from ? nameOf(from, h) : current ? '官方版' : '你改的那一版'
   const say = `你这份 ${t.time}（${t.frames} 帧），${which} ${clock(before)}（${before} 帧）。`
   const saved = before - t.frames
@@ -539,6 +617,7 @@ function verdict(
   const mine = k.yours.map((r) => r.id)
   const { fresh, same, know } = already(id, h, k.yours)
   const t = k.time
+  if (!h.now.time) return [`<h2>${id}，官方没写计时</h2><p>比不出省了几帧。</p>${mine.length ? DIFF : ''}`]
   const on = k.from
   const what = on ? nameOf(on, h) : '官方版'
   const against = on ?? h.now

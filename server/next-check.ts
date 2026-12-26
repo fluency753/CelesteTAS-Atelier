@@ -4,31 +4,45 @@
 import {
   check,
   clock,
+  dashes,
   fingerprints,
   flat,
   inFile,
+  isWhole,
   readOf,
   rooms,
   split,
   times,
-  whichChapter,
-  type ChapterRooms,
+  whichFile,
   type Collected,
+  type FileRooms,
   type Fingerprint,
   type Kind,
   type Room,
 } from '../next/core.js'
-import { HIDDEN, LIMITS, comments, forbidden, unrolled } from '../next/desk.js'
+import { baseline, isDashless } from '../next/baselines.js'
+import { HIDDEN, LIMITS, WHOLE_RUN, comments, forbidden, unrolled } from '../next/desk.js'
 import { Problem, hash } from './core.js'
-import type { Base, Brief, Chapter, Detail } from './next-data.js'
+import type { Base, Brief, Chapter, Detail, Other } from './next-data.js'
 import { diff, played, shape, startsOf, type Block, type Files } from './next-diff.js'
-import { moment, officialText, readsOf, roomsNow, type Fetch, type Official } from './next-official.js'
+import {
+  moment,
+  officialText,
+  readsOf,
+  roomsNow,
+  type Fetch,
+  type Now,
+  type Official,
+} from './next-official.js'
 
 /** What the site knows that a file is held against. */
 export type Known = {
-  rooms: ChapterRooms[]
+  /** Every file that something can be sent in for. */
+  rooms: FileRooms[]
   history: (chapter: string) => Promise<Official>
   chapters: Map<string, Chapter>
+  /** How the files of other kinds went in the real game with ours in them. */
+  others: Map<string, Pick<Other, 'run' | 'with'>>
   /** What is on the site. */
   entries: Brief[]
   /** The text of a file of ours. */
@@ -45,15 +59,16 @@ export const collected = (c?: Pick<Chapter, 'ours' | 'older'>): Collected[] =>
       ...{ sha, name, time, frames, timing, rooms },
       commit: base.commit,
     }))
-/** The rooms of every chapter, to tell which one a file is from. */
-export const allRooms = (
-  today: { id: string; rooms: Fingerprint[] }[],
-  chapters: Map<string, Pick<Chapter, 'ours'>>,
-): ChapterRooms[] =>
-  today.map(({ id, rooms }) => {
-    const now = new Map(rooms)
-    return { id, rooms, ours: chapters.get(id)?.ours[0]?.rooms.filter(([r, h]) => now.get(r) !== h) }
+/** The rooms of every file, with those that ours plays another way, to tell which one somebody has. */
+export const allRooms = (today: FileRooms[], chapters: Map<string, Pick<Chapter, 'ours'>>): FileRooms[] =>
+  today.map((f) => {
+    const now = new Map(f.rooms)
+    return { ...f, ours: chapters.get(f.id)?.ours[0]?.rooms.filter(([r, h]) => now.get(r) !== h) }
   })
+/** How many frames the official file of today takes. A chapter it plays can have got faster, and nobody wrote that
+ *  into this one: then what it took when it was played is right. */
+export const framesNow = (chapter: string, now: Pick<Now, 'frames'>, known: Pick<Known, 'others'>) =>
+  Math.min(now.frames, known.others.get(chapter)?.run?.official ?? now.frames)
 /** An entry without its address, its sentence and its name. */
 export type Made = Omit<Brief, 'id' | 'how' | 'by'> & Detail
 export type FromFile = {
@@ -92,7 +107,12 @@ export function already(
   return ids.includes(undefined) ? null : [...new Set(ids as string[])]
 }
 
-export async function fromFile(text: string, hint: string, known: Known): Promise<FromFile> {
+/** `of`: which file it is, when somebody said so, and what it was called, which is only a hint. */
+export async function fromFile(
+  text: string,
+  of: { chapter?: string; name?: string },
+  known: Known,
+): Promise<FromFile> {
   const bytes = Buffer.byteLength(text)
   if (bytes > LIMITS.file)
     no('TOO_BIG', `文件太大了，最多 ${LIMITS.file / 1000} KB。官方最长的一份也就 36 KB。`)
@@ -103,8 +123,17 @@ export async function fromFile(text: string, hint: string, known: Known): Promis
   if (unrolled(lines) > LIMITS.unrolled) no('TOO_BIG', 'Repeat 展开以后太长了，不像一章的 TAS。')
   if (lines.filter((l) => readOf(l)).length > LIMITS.reads) no('TOO_BIG', 'Read 太多了，不像一章的 TAS。')
 
-  const chapter = whichChapter(rooms(flat(lines)), known.rooms, hint)
-  if (!chapter) return no('UNKNOWN_CHAPTER', '认不出是哪一章。要交整份 .tas，里面得有 #lvl_ 开头的房间标记。')
+  if (isWhole(lines)) no('WHOLE_RUN', WHOLE_RUN)
+  const found = of.chapter ? { id: of.chapter, near: [] } : whichFile(lines, known.rooms, of.name)
+  const chapter = found.id
+  if (!chapter)
+    return found.near.length
+      ? no(
+          'WHICH_FILE',
+          `看不出是哪一份，可能是 ${found.near.map((id) => baseline(id)!.short).join('、')}。在 chapter 里写明再交。`,
+          { near: found.near },
+        )
+      : no('UNKNOWN_CHAPTER', '认不出是哪一份。要交整份 .tas，里面得有 #lvl_ 开头的房间标记。')
   const o = await known.history(chapter)
   const open = (commit: string) =>
     officialText(known.github, o, commit).catch(() => {
@@ -122,7 +151,7 @@ export async function fromFile(text: string, hint: string, known: Known): Promis
   const current = key === o.now.text
   const { lines: old, reads } = current ? now : await open(commit)
   const f: Files = { name: path, lines: old, reads }
-  const more = forbidden(lines, f)
+  const more = forbidden(lines, f, path)
   if (more.length) refuseLines(more)
 
   // What it is held against: our file, when it was made on that one, or else the official version itself.
@@ -158,15 +187,28 @@ export async function fromFile(text: string, hint: string, known: Known): Promis
     })
   }
   if (changed.length > 12) no('TOO_MUCH', `改了 ${changed.length} 间。一份只收一处，改了几处就分几份交。`)
+  if (isDashless(chapter)) {
+    // The official one dashes as well, but only where it is over.
+    const fine = new Map(rooms(flat(old, reads, path)).map((r) => [r.id, dashes(r)]))
+    const odd = changed.filter((r) => dashes(mine.get(r.id)!) && !fine.get(r.id)).map((r) => r.id || '开头')
+    if (odd.length) no('DASHES', `${chapter} 是无冲的，${few(odd)} 里按了冲刺键，官方版这里没有。`)
+  }
 
   // Its own timing, held against that of the version it was made from.
   const [mineTimes, oldTimes] = [times(lines), times(old)]
   const kind: Kind = oldTimes['文件计时'] ? '文件计时' : '章节计时'
   const label = kind === '文件计时' ? 'FileTime' : 'ChapterTime'
-  const [time, under] = [mineTimes[kind], oldTimes[kind]]
+  const [time, written] = [mineTimes[kind], oldTimes[kind]]
+  const real = framesNow(chapter, o.now, known)
+  const under = written && current && real < o.now.frames ? { time: clock(real), frames: real } : written
   const before = on ? { time: on.time, frames: on.frames } : under
   if (!before || !under)
-    return no('NO_TIMING', '你改的那一版官方文件没写计时，比不出省了几帧。搬到现在的官方版上再交。')
+    return no(
+      'NO_TIMING',
+      o.now.time
+        ? '你改的那一版官方文件没写计时，比不出省了几帧。搬到现在的官方版上再交。'
+        : `官方的 ${chapter} 没写计时，比不出省了几帧。先交一条线索，说清楚怎么省的。`,
+    )
   if (!time)
     return no(
       'NO_TIMING',
@@ -220,7 +262,7 @@ export async function fromFile(text: string, hint: string, known: Known): Promis
         ...time,
         sha,
         name: `${chapter}_${s.rooms.map(inFile).join('_')}`.slice(0, 60) + `_${frames}f.tas`,
-        needs: readsOf(lines),
+        needs: readsOf(lines, path),
         replayed: null,
       },
     },

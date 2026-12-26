@@ -3,9 +3,9 @@
 // paper. See server/next-cloud.ts.
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { SENDABLE } from '../next/baselines.js'
 import { split } from '../next/core.js'
 import { CAPS, play, type Config } from '../scripts/next-judge.js'
-import { CHAPTERS } from '../server/next-official.js'
 
 export type Body = { chapter: string; tas: string; base?: string; reads?: Record<string, string> }
 type Answer = { status?: number; body?: unknown }
@@ -13,7 +13,7 @@ const NAME = /^[\w% +-]{1,40}\.tas$/
 const text = (x: unknown): x is string =>
   typeof x === 'string' && !!x && x.length <= 400_000 && x.split('\n').length <= 30_000
 const fine = (x: any): x is Body =>
-  CHAPTERS.includes(x?.chapter) &&
+  SENDABLE.includes(x?.chapter) &&
   text(x.tas) &&
   text(x.base) &&
   Object.entries(x.reads ?? {}).every(([name, t], i) => i < 5 && NAME.test(name) && text(t))

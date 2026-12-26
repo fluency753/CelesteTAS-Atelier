@@ -12,16 +12,17 @@ import type {
   Index,
   Page,
   PersonPage,
+  RoomList,
   TextPage,
   Updates,
 } from '../next/api.js'
-import { BASELINES, baseline } from '../next/baselines.js'
-import { split, type Reads } from '../next/core.js'
+import { BASELINES, SENDABLE, baseline } from '../next/baselines.js'
+import { split, type FileRooms, type Reads } from '../next/core.js'
 import type { Mode } from '../next/desk.js'
 import { check } from './core.js'
 import { accountRoutes } from './next-account.js'
 import { archiveRoutes } from './next-archive.js'
-import { allRooms, collected } from './next-check.js'
+import { allRooms, collected, framesNow } from './next-check.js'
 import type { Cloud } from './next-cloud.js'
 import { MOVED, SIMULATED, deskRoutes } from './next-desk.js'
 import { NOBODY, people, peopleIn, scores, type People, type Score } from './next-people.js'
@@ -30,12 +31,13 @@ import {
   CHAPTERS,
   checkOfficial,
   moment,
+  fileRooms,
   officialText,
   readsOf,
-  roomsNow,
   updatesSince,
   versionOf,
   type Fetch,
+  type Now,
   type Official,
 } from './next-official.js'
 import { visitor, type Brief, type Chapter, type Detail, type Log, type Other } from './next-data.js'
@@ -145,7 +147,7 @@ export function nextRoutes(
   }
 
   /* ---------- what every answer needs, kept in memory until something changes ---------- */
-  type Kept = { key: string; rows: Promise<Rows>; history: Map<string, Promise<Official>>; files?: Promise<Files>; uses?: Promise<Map<string, AlsoIn>>; scores?: Promise<Map<string, Score>> } // prettier-ignore
+  type Kept = { key: string; rows: Promise<Rows>; history: Map<string, Promise<Official>>; files?: Promise<Files>; rooms?: Promise<FileRooms[]>; uses?: Promise<Map<string, AlsoIn>>; scores?: Promise<Map<string, Score>> } // prettier-ignore
   let kept: Kept | undefined
   async function load(mode: Mode): Promise<Rows> {
     const [entries, chapters, official, commit, uploads, sent, went, who] = await Promise.all([
@@ -153,7 +155,8 @@ export function nextRoutes(
       rows<{ d: Chapter | Other }>('select d from atelier_next.chapters'),
       rows<{ chapter: string; now: Omit<Today, 'last'>; last: Today['last'] }>(
         `select chapter,now,steps->-1 as last from atelier_next.official
-         where chapter=any($1) or chapter in (select brief->>'chapter' from atelier_next.entries)`,
+         where chapter=any($1) or chapter in (select brief->>'chapter' from atelier_next.entries)
+           ${mode === 'off' ? '' : 'or chapter in (select chapter from atelier_desk.listed)'}`,
         [CHAPTERS],
       ),
       dates(pool, CHAPTERS),
@@ -241,6 +244,19 @@ export function nextRoutes(
       mine.files.catch(() => (mine.files = undefined))
       return mine.files
     }
+    /** The rooms of every file that something can be sent in for. */
+    const rooms = () => {
+      const sql = `select chapter as id,now from atelier_next.official
+        where chapter=any($1) order by array_position($1,chapter)`
+      mine.rooms ??= rows<{ id: string; now: Now }>(sql, [SENDABLE]).then((list) =>
+        allRooms(
+          list.map(({ id, now }) => fileRooms(id, now)),
+          all.chapters,
+        ),
+      )
+      mine.rooms.catch(() => (mine.rooms = undefined))
+      return mine.rooms
+    }
     /** What is said about one of them, and what was found here that is in it too. */
     const found = async (id: string) => {
       const files = await official()
@@ -296,7 +312,8 @@ export function nextRoutes(
       const official = (await history(id)).history
       return ourSteps(origin, id, versions, official, (v) => peopleIn(all.people, v, byId))
     }
-    return { ...all, rev, checked, head, mode, history, view, official, found, zip, uses, score, steps }
+    const known = { ...all, rev, checked, head, mode, history }
+    return { ...known, view, official, rooms, found, zip, uses, score, steps }
   }
   const tracksOf = async (chapter: string): Promise<Track[]> =>
     (
@@ -318,9 +335,9 @@ export function nextRoutes(
   const forever = (c: Context) =>
     c.header('Cache-Control', 'public, max-age=31536000, s-maxage=31536000, immutable')
   const shortly = (c: Context) => c.header('Cache-Control', 'public, max-age=0, s-maxage=60')
-  const chapterId = (s: string) => {
+  const chapterId = (s: string, all = CHAPTERS) => {
     const id = s.replace(/\.json$/, '').toUpperCase()
-    check(CHAPTERS.includes(id), 'NOT_FOUND', 404)
+    check(all.includes(id), 'NOT_FOUND', 404)
     return id
   }
 
@@ -422,24 +439,26 @@ export function nextRoutes(
   })
   /** For comparing a file: every version it could have been made from, and what is already here. */
   app.get('/api/next/history/:chapter', async (c) => {
-    const id = chapterId(c.req.param('chapter'))
+    const id = chapterId(c.req.param('chapter'), SENDABLE)
     const s = await site()
     const { now, history } = await s.history(id)
+    const real = framesNow(id, now, s)
     keep(c, s)
     return c.json({
       id,
       now: {
         commit: now.commit,
-        date: s.at.commit(now.commit),
+        date: moment(history.v.findLast((v) => v[3] === now.commit)![0]),
         kind: now.kind,
         frames: now.frames,
         time: now.time,
+        ...(real < now.frames && { played: real }),
       },
       history: { h: history.h, v: history.v.map(([date, ...rest]) => [moment(date), ...rest]) },
       commands: [...new Set([...s.chapters.values()].flatMap((x) => x.commands))].sort(),
-      ours: s.chapters.get(id)!.ours[0]?.rooms ?? [],
+      ours: s.chapters.get(id)?.ours[0]?.rooms ?? [],
       collected: collected(s.chapters.get(id)),
-      entries: s.entries
+      entries: [...s.entries, ...s.own]
         .filter((e) => e.chapter === id && e.after)
         .map((e) => ({ id: e.id, before: e.before, after: e.after! })),
     } satisfies HistoryPage)
@@ -460,26 +479,23 @@ export function nextRoutes(
       "select time,d->'log' as log from atelier_next.syncs where d ? 'log' order by id desc",
     )
     // One a visitor sent in is a batch of its own, for as long as it is on the site.
-    const sent = s.entries.flatMap(({ id, chapter, rooms, frames, status, by, sender }): Batch[] => {
-      if (!sender) return []
-      const add = [{ id, chapter, rooms, frames, status, by }]
-      return [{ at: s.at.upload(id), by: sender, sent: true, add, change: [], gone: [], files: [] }]
-    })
+    const sent = [...s.entries, ...s.own].flatMap(
+      ({ id, chapter, rooms, frames, status, by, sender }): Batch[] => {
+        if (!sender) return []
+        const add = [{ id, chapter, rooms, frames, status, by }]
+        return [{ at: s.at.upload(id), by: sender, sent: true, add, change: [], gone: [], files: [] }]
+      },
+    )
     const ours = told.map(({ time, log }) => ({ at: moment(time.toISOString()), ...log }))
     const first = ours.at(-1)
     const official = first ? await since(pool, await s.official(), first.at) : []
     keep(c, s)
     return c.json({ rev: s.rev, batches: credited(ours, sent), official } satisfies Updates)
   })
-  const roomsOf = ({ today, chapters }: Awaited<ReturnType<typeof site>>) =>
-    allRooms(
-      CHAPTERS.map((id) => ({ id, rooms: roomsNow(today.get(id)!) })),
-      chapters,
-    )
   app.get('/api/next/rooms.json', async (c) => {
     const s = await site()
     keep(c, s)
-    return c.json({ chapters: roomsOf(s) })
+    return c.json({ chapters: await s.rooms() } satisfies RoomList)
   })
   /** A chapter file as lines: the official one by commit, from GitHub, or ours by its SHA-256. */
   app.get('/api/next/text/:chapter/:version{[0-9a-f]+\\.json}', async (c) => {
@@ -575,7 +591,7 @@ export function nextRoutes(
     const at = uploaded ? { ...s.at, upload: () => uploaded } : s.at
     const top = await head(origin, e, o.now, async () => o, tracks.length > 0, at)
     // Our file has all of ours, and of what visitors sent in only what was put into it.
-    const { ours: files, older } = s.chapters.get(e.chapter)!
+    const { ours: files = [], older } = s.chapters.get(e.chapter) ?? {}
     const [ours] = files
     const inside = (x: Brief) => !x.sender || !!ours?.sent?.includes(x.id)
     const near = (x: Brief) => x.id !== e.id && x.chapter === e.chapter && x.status !== 'lead'
@@ -624,8 +640,15 @@ export function nextRoutes(
       mode: async () => (await state()).mode,
       known: async () => {
         const s = await site()
-        const { chapters, entries, history } = s
-        return { chapters, entries, history, rooms: roomsOf(s), file: textOf }
+        const { chapters, others, history } = s
+        return {
+          chapters,
+          others,
+          entries: [...s.entries, ...s.own],
+          history,
+          rooms: await s.rooms(),
+          file: textOf,
+        }
       },
       page: pageOf,
       done: async () => new Map([...(await (await site()).score())].map(([name, s]) => [name, s.done])),

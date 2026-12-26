@@ -16,7 +16,7 @@ import { entity } from './entities.js'
 import { copy, fromText, list, match, pad, type Book, type Match } from './keys.js'
 import { ahead, moments } from './lead.js'
 import { LAG, PANEL, last, unpack, type Route } from './route.js'
-import { recent } from './parts.js'
+import { recent, roomName } from './parts.js'
 import { here } from './time.js'
 
 /** A room to compare. A file that was just dropped in brings its own lines and has no route. */
@@ -1066,7 +1066,8 @@ export function mount(el: HTMLElement, compared: Compared[], o: Options) {
     $('rms').replaceChildren(
       ...places.map((p) => {
         const b = document.createElement('button')
-        b.dataset.v = b.textContent = p.room
+        b.dataset.v = p.room
+        b.textContent = roomName(p.room)
         return b
       }),
     )

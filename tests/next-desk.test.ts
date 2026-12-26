@@ -6,7 +6,16 @@ import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { inspect } from 'node:util'
-import type { ChapterPage, HistoryPage, Index, Page, PersonPage, TextPage, Updates } from '../next/api.js'
+import type {
+  ChapterPage,
+  FilePage,
+  HistoryPage,
+  Index,
+  Page,
+  PersonPage,
+  TextPage,
+  Updates,
+} from '../next/api.js'
 import { clock, fingerprints, flat, frames, rooms, split } from '../next/core.js'
 import {
   LIMITS,
@@ -73,6 +82,17 @@ const LOOP = ['Repeat 3', '4,R,X', 'EndRepeat']
 const looped = (loop = LOOP) =>
   timed(ROOMS['4C'].map(([id, l], r) => [id, r === 1 ? [...loop, ...l.slice(1)] : l]))
 repo.commit('Loop', { '4C.tas': looped() }, at(3))
+/** 3SHC goes on by itself in a room that begins in 3A. */
+const RED =
+  'Read,3A,lvl_r-01,lvl_r-03\n   7,R,K\n   9,L\n\n#lvl_s-01\n  40,R\n   1,R,J\nFileTime: 0:05.100(300)\n'
+/** The second trip into a chapter, where nobody wrote down how long it takes. */
+const TRIP = timed(['t-01', 't-02', 't-03'].map((r, i) => [r, [`${20 + i},R`, `${5 + i},L`]])).replace(
+  /ChapterTime.*/,
+  'MidwayChapterTime: 0:00.170(10)',
+)
+/** The one without a dash, but for the end of it. */
+const NONE = timed([['d-01', ['20,R', '5,L,J']], ['d-02', ['21,R', '7,L']], ['d-03', ['22,R', '6,U,X']]]) // prettier-ignore
+repo.commit('All of it', { '3SHC.tas': RED, '4SH1.tas': TRIP, '1D.tas': NONE }, at(3))
 /** The frames of every other chapter that was made up: 75, 135 and 195 in its three rooms. */
 const FRAMES = 405
 
@@ -1204,6 +1224,95 @@ test('a lead: sent, let in, shown as what it is', async () => {
   eq([batch.sent, batch.by, batch.add.map((e) => [e.id, e.status])], [true, 'Kai', [[one.id, 'lead']]])
 })
 
+/* ---------- the other kinds of files ---------- */
+test('a file of another kind stands on the page of that file, and in no chapter', async () => {
+  await clean()
+  const was = await index()
+  const text = change(RED, [['7,R,K', ['5,R,K']]], 2)
+  // Which one it is comes from the file. What it was called says nothing.
+  const one = await give(Kai, file(text, { name: '3A.tas' }))
+  const mine = await sent(Kai, one.id)
+  eq([mine.chapter, mine.rooms, mine.frames], ['3SHC', ['r-02'], 2])
+  const [part] = mine.entry!.changes!
+  // Counted in the file that was sent, though the room begins in the other one.
+  eq([part.room, part.file, part.from, part.to], ['r-02', '3SHC.tas', 2, 2])
+  eq([part.old, part.new, part.fits_official_now], [['7,R,K'], ['5,R,K'], true])
+  eq(mine.entry!.download!.needs, ['3A.tas'])
+  await ok(decide(Admin, one, true))
+
+  const list = await index()
+  eq([list.count, list.chapters], [was.count, was.chapters], 'the chapters are what they were')
+  eq(list.other_kinds!.map((e) => [e.id, e.chapter, e.status, e.sender]), [[one.id, '3SHC', 'unverified', 'Kai']]) // prettier-ignore
+  const { ours } = await get<FilePage>('official/3shc.json')
+  eq([ours!.state, ours!.waiting, ours!.done], ['changes_waiting', [one.id], []])
+  eq((await get<Page>(one.id + '.json')).merged, { state: 'not_yet' })
+  const [batch] = (await get<Updates>('updates.json')).batches
+  eq([batch.sent, batch.add.map((e) => e.id)], [true, [one.id]])
+  const person = await get<PersonPage>('people/Kai.json')
+  eq([person.waiting, person.saved, person.entries], [1, 0, [one.id]])
+  // Whoever compares a file finds it there as well.
+  const { entries, now: today } = await get<HistoryPage>('history/3shc.json')
+  eq([entries.map((e) => e.id), today.kind], [[one.id], '文件计时'])
+  eq((await no(send(Mira, 'submissions', file(text)))).ids, [one.id])
+  // It can be taken back like any other.
+  await ok(withdraw(Kai, await now(one.id)))
+  eq((await index()).other_kinds, was.other_kinds)
+})
+test('a golden run reads from the folder above it', async () => {
+  await clean()
+  const text = change(repo.at(repo.head, '202/3AG.tas')!, [['60', ['57']]], 3)
+  const one = await give(Kai, file(text))
+  const { chapter, entry, file: own } = await sent(Kai, one.id)
+  eq([chapter, entry!.download!.needs, entry!.base.file], ['3AG', ['3A.tas'], '202/3AG.tas'])
+  assert.match(own!.name, /^3AG_.*3f\.tas$/)
+  // Another part of the same file, and nothing that this one does not read.
+  await ok(again(Kai, one, file(text.replace('lvl_r-02', 'lvl_r-02,lvl_r-03\nRead,../3A,lvl_r-03'))))
+  const other = text.replace('Read,', 'Read,../3B,lvl_r-02,lvl_r-03\nRead,')
+  eq((await no(again(Kai, await now(one.id), file(other, { chapter: '3AG' })), 422)).code, 'LINE_NOT_ALLOWED')
+})
+test('the one without dashes stays without them', async () => {
+  await clean()
+  const quicker = (by: number, from: string, to: string) => file(change(NONE, [[from, [to]]], by))
+  for (const key of ['X', 'C', 'Z']) {
+    const { code, say } = await no(send(Kai, 'submissions', quicker(2, '7,L', `5,L,${key}`)), 422)
+    eq([code, say], ['DASHES', '1D 是无冲的，d-02 里按了冲刺键，官方版这里没有。'])
+  }
+  const one = await give(Kai, quicker(2, '7,L', '5,L'))
+  eq((await sent(Kai, one.id)).chapter, '1D')
+  // Where the official one dashes it does not matter.
+  await give(Kai, quicker(1, '6,U,X', '5,R,X'))
+})
+test('nobody can tell which file it is: the sender has to say so', async () => {
+  await clean()
+  // The labels of nearly every chapter here, and not one room that is played like in any of them.
+  const text = timed(['r-01', 'r-02', 'r-03'].map((r, i) => [r, [`${80 + i},D`, `${3 + i},U`]]))
+  const { code, say } = await no(send(Kai, 'submissions', file(text)), 422)
+  eq(code, 'WHICH_FILE')
+  assert.match(say!, /^看不出是哪一份，可能是 .+、.+。在 chapter 里写明再交。$/)
+  // Whatever they say is held against that very file.
+  eq((await no(send(Kai, 'submissions', file(text, { chapter: '3B' })), 422)).code, 'UNKNOWN_BASE')
+  const right = await give(Kai, file(faster('3B'), { chapter: '3B', name: '4B.tas' }))
+  eq((await sent(Kai, right.id)).chapter, '3B')
+  eq((await no(send(Kai, 'submissions', file(faster('3B', 1), { chapter: '4B' })), 422)).code, 'UNKNOWN_BASE')
+  // Sent once more it stays the file it was.
+  eq((await no(again(Kai, right, file(faster('4B'))), 422)).field, 'text')
+})
+test('what is not taken: whole runs, and files without a time', async () => {
+  await clean()
+  const whole = await no(send(Kai, 'submissions', file(repo.at(repo.head, '0 - Any%.tas')!)), 422)
+  eq(whole.code, 'WHOLE_RUN')
+  assert.match(whole.say!, /^整局、序章、尾声不收。/)
+  for (const chapter of ['any', 'prologue'])
+    eq((await no(send(Kai, 'submissions', lead({ chapter })), 422)).say, whole.say)
+  const none = await no(send(Kai, 'submissions', file(TRIP.replace('  20,R', '  19,R'))), 422)
+  eq(none.code, 'NO_TIMING')
+  assert.match(none.say!, /^官方的 4SH1 没写计时，比不出省了几帧。先交一条线索/)
+  // A lead can be about any of the others.
+  const one = await listed(Kai, lead({ chapter: '1SH1', rooms: ['1'] }))
+  eq([(await index()).other_kinds!.map((e) => e.id), (await get<Page>(one.id + '.json')).status], [[one.id], 'lead']) // prettier-ignore
+  eq((await no(send(Kai, 'submissions', lead({ chapter: '3SHC', rooms: ['r-03'] })), 422)).field, 'rooms')
+})
+
 test('sent back with a reason, put right, let in', async () => {
   await clean()
   const who = await person()
@@ -1679,7 +1788,9 @@ test('the words around it', async () => {
 
   // There is no place in it to say what the server works out.
   for (const more of [
-    { chapter: '3C' },
+    { chapter: 'any' },
+    { chapter: '3c' },
+    { chapter: 3 },
     { rooms: ['r-01'] },
     { frames: 99 },
     { status: 'verified' },

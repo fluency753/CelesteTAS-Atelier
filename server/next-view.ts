@@ -35,6 +35,7 @@ import {
   type Step,
 } from './next-official.js'
 import { hash } from './core.js'
+import type { Block } from './next-diff.js'
 import type { Brief, Chapter, Detail, Older, OurVersion, Ours, TrackInfo } from './next-data.js'
 
 export const GITHUB = 'https://github.com/' + REPOSITORY
@@ -257,9 +258,11 @@ export function page(
   const { now } = o
   const place = new Map(now.rooms.map(([room, hash, ...at]) => [room, { hash, at }]))
   const before = new Map(e.before)
-  /** How far a line of the base has moved in today's file. null when the room is not the same there. */
-  const moved = (room: string) => {
+  /** How far a line of the base has moved in today's file. null when the room is not the same there. Of a room that
+   *  begins in another file nobody knows, unless nothing has changed at all. */
+  const moved = ({ room, file }: Block) => {
     const was = e.places[room]
+    if (file !== was[0]) return now.text === e.base.text ? 0 : null
     const is = place.get(room)
     const same = is?.hash === before.get(room) && is?.at[0] === was[0] && is.at[2] === was[2]
     return same ? is.at[1] - was[1] : null
@@ -307,7 +310,7 @@ export function page(
     checked_with: e.checked_with ?? [],
     changes: e.blocks!.map((b) => {
       // Those of a change that was made on our file are lines of that one.
-      const by = e.on ? null : moved(b.room)
+      const by = e.on ? null : moved(b)
       return { ...b, from: b.from + (by ?? 0), to: b.to + (by ?? 0), fits_official_now: by !== null }
     }),
     apply: e.on ? APPLY_ON : APPLY,

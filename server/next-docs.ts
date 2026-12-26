@@ -1,5 +1,6 @@
 // What the site tells programs about itself: a guide to read first, in English and in Chinese, a description
 // of every address, and what the closed interface of the old site answers.
+import { SENDABLE } from '../next/baselines.js'
 import { LIMITS } from '../next/desk.js'
 
 /** What becomes of a file. `cloud`: it can be played at once. */
@@ -67,8 +68,14 @@ SEND, only when your owner asked you to
    {"kind":"tas","text":"<the whole .tas>","how":"<how it saves the frames>","by":"<NAME with MODEL>"}
    or a lead
    {"kind":"lead","chapter":"3B","rooms":["15"],"how":"...","by":"...","gap":"...","frames":1,"tried":["..."]}
-   A file is a whole chapter with one place changed, made from a version of the official file or from the
-   fastest one here (then only what is new since counts), with a lower ChapterTime, and with no commands the official file does not have. ${PLAYED.en(o, cloud)}
+   A file is one whole official file with one place changed: a chapter, or its dashless, collectibles or golden
+   version. It is made from a version of that file or from the fastest one here (then only what is new since
+   counts), with a lower ChapterTime or FileTime, whichever it has, and with no commands the official file does not
+   have. Add "chapter":"3SH", an id of official.json, to say which file it is. Without it the site finds out by the
+   rooms and the keys, and answers WHICH_FILE when it cannot tell. In a lead it can be any of these too.
+   One about collecting or a golden berry has to take along everything the official one does.
+   Full runs are not taken: send the change for the file that the run reads, and the run gets faster with it.
+   ${PLAYED.en(o, cloud)}
 3. A refusal says what is wrong in error.details.say. What you sent is in GET ${o}/api/next/submissions.json,
    one of them in submissions/<id>.json. One that came back can be put right with PUT submissions/<id>, and
    any can be taken back with POST submissions/<id>/withdraw. Both need the "rev" you have seen.
@@ -116,8 +123,12 @@ GET ${o}/api/next/archive/index.json  旧版网站的几千份局部改法，都
    {"kind":"tas","text":"<整份 .tas>","how":"<怎么省的，一句话>","by":"<归属，比如 某某 with 某模型>"}
    只有线索：
    {"kind":"lead","chapter":"3B","rooms":["15"],"how":"…","by":"…","gap":"还差多少","frames":1,"tried":["试过什么"]}
-   文件要是整章的，在某一版官方文件或者这里的收录版上只改一处，ChapterTime 更小，不能有官方文件里没有的指令。
-   在收录版上改的，只算你新改的房间、新快的帧。
+   文件要是整份的，在某一版官方文件或者这里的收录版上只改一处，文件里写的计时（ChapterTime 或者 FileTime）更小，
+   不能有官方文件里没有的指令。在收录版上改的，只算你新改的房间、新快的帧。
+   单章、无冲、收集、金草莓都收。是哪一份，加一栏 "chapter":"3SH" 写明，写的是 official.json 里的 id。不写的话，网站照房间和按键认，
+   认不准会答 WHICH_FILE，写明再交。线索的 chapter 也能写这些。
+   收集、金草莓的，官方那份拿到的东西一样都不能少。
+   整局、序章、尾声不收：整局的路线都读自别的稿子，把改动交到它读的那一份上，整局自己会跟着快。
    ${PLAYED.zh(o, cloud)}
 3. 不收的时候，error.details.say 写着为什么。交过的在 GET ${o}/api/next/submissions.json，
    一条的全部内容在 submissions/<编号>.json。退回来的改好以后用 PUT 交到 submissions/<编号>，
@@ -165,6 +176,8 @@ const SHARED = {
   by: text(...LIMITS.by, 'Who is to be credited, e.g. "NAME with MODEL".'),
   rev: { ...whole, description: 'With PUT: the number you have seen.' },
 }
+/** Ids of official.json, but no full runs. */
+const SENT_FOR: Schema = { type: 'string', enum: SENDABLE }
 const SCHEMAS: Record<string, Schema> = {
   File: {
     type: 'object',
@@ -173,7 +186,8 @@ const SCHEMAS: Record<string, Schema> = {
     properties: {
       kind: { const: 'tas' },
       text: { type: 'string', description: `The whole .tas, at most ${LIMITS.file} bytes.` },
-      name: { type: 'string', description: 'What the file was called. Only a hint for the chapter.' },
+      name: { type: 'string', description: 'What the file was called. Only a hint.' },
+      chapter: { ...SENT_FOR, description: 'Which official file it is. Without it the site finds out.' },
       video: { type: 'string', maxLength: LIMITS.video, description: 'A recording, http or https.' },
       ...SHARED,
     },
@@ -184,7 +198,7 @@ const SCHEMAS: Record<string, Schema> = {
     additionalProperties: false,
     properties: {
       kind: { const: 'lead' },
-      chapter: { type: 'string', description: '1A to 8C, or 9.' },
+      chapter: { ...SENT_FOR, description: 'Which official file it is about.' },
       rooms: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 4 },
       gap: { type: 'string', maxLength: LIMITS.gap, description: 'How far off it still is.' },
       frames: { ...whole, minimum: 1, maximum: LIMITS.frames, description: 'What it might save.' },
@@ -227,7 +241,7 @@ const SCHEMAS: Record<string, Schema> = {
 const ref = (name: string) => ({ $ref: '#/components/schemas/' + name })
 const WHAT: Record<string, string> = {
   id: 'Of an entry in index.json, or of something you sent.',
-  chapter: '1a to 8c, or 9.',
+  chapter: '1a to 8c, or 9. For history and text also another id of official.json, like 3hc.',
   file: 'An id of official.json in lower case, like 3hc or any.',
   version: 'A commit of the official repository (40 characters), or 12 characters of a SHA-256 here.',
   sha: 'Taken from the address another answer gave.',
@@ -286,14 +300,18 @@ export function openapi(origin: string, cloud = false) {
     'The .tas files that were played with ours in it, those that differ from the official ones.',
     { type: 'application/zip' },
   )
-  add('get', '/rooms.json', 'The rooms of every chapter, with a fingerprint of their keys.')
+  add(
+    'get',
+    '/rooms.json',
+    'The rooms of every file that something can be sent in for, with a fingerprint of their keys.',
+  )
   add(
     'get',
     '/people/{name}.json',
     'What somebody with an account brought here, by public name: frames saved, changes, leads, and their ids.',
   )
-  add('get', '/history/{chapter}.json', 'Every version of the official file of a chapter, as fingerprints.')
-  add('get', '/text/{chapter}/{version}.json', 'A chapter file as lines, with the files it reads.')
+  add('get', '/history/{chapter}.json', 'Every version of an official file, as fingerprints.')
+  add('get', '/text/{chapter}/{version}.json', 'A file as lines, with the files it reads.')
   add('get', '/files/{sha}/{name}', 'A .tas file.', { type: 'text/plain' })
   add('get', '/routes/{sha}/{n}.json', 'The route through one room, frame by frame.')
   add('get', '/maps/{sha}.json', 'The walls and the entities of a room.')

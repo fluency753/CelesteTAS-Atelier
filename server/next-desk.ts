@@ -6,10 +6,12 @@ import { randomInt } from 'node:crypto'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import type { Context, Hono } from 'hono'
 import type { PoolClient } from 'pg'
+import { SENDABLE, baseline } from '../next/baselines.js'
 import { flat, rooms, split } from '../next/core.js'
 import {
   HIDDEN,
   LIMITS,
+  WHOLE_RUN,
   replacedBy,
   simulatedOf,
   type Ask,
@@ -49,7 +51,7 @@ import {
   type Player,
 } from './next-cloud.js'
 import { visitor, type Brief, type Detail } from './next-data.js'
-import { CHAPTERS, moment, type Fetch } from './next-official.js'
+import { moment, type Fetch } from './next-official.js'
 import { tried } from './next-verdict.js'
 import { requestBody, source, whoIs } from './session.js'
 import type { DB } from './store.js'
@@ -182,7 +184,7 @@ function address(value: unknown) {
     : bad('video', '录像链接要是 http 或 https 开头的网址。')
 }
 const FIELDS = {
-  tas: ['kind', 'text', 'name', 'how', 'by', 'video', 'rev'],
+  tas: ['kind', 'text', 'name', 'chapter', 'how', 'by', 'video', 'rev'],
   lead: ['kind', 'chapter', 'rooms', 'how', 'by', 'gap', 'frames', 'tried', 'rev'],
 }
 function readForm(body: any) {
@@ -191,9 +193,12 @@ function readForm(body: any) {
   const odd = Object.keys(body).find((k) => !FIELDS[kind].includes(k))
   if (odd) bad(odd.slice(0, 40), '这份表单里有认不得的一栏。')
   // From the top of the form to its end: the first thing that is wrong is the one that is told.
+  const { chapter } = body
+  if (!empty(chapter) && !SENDABLE.includes(chapter))
+    bad('chapter', baseline(String(chapter)) ? WHOLE_RUN : '官方仓库里没有这一份。')
   if (kind === 'lead') {
-    const { chapter, rooms: r } = body
-    if (!CHAPTERS.includes(chapter)) bad('chapter', '没选是哪一章。')
+    const { rooms: r } = body
+    if (empty(chapter)) bad('chapter', '没选是哪一份。')
     if (!Array.isArray(r) || !r.length || r.length > 4 || !r.every((x) => x && typeof x === 'string'))
       bad('rooms', '没选是哪间房，最多写四间。')
   }
@@ -202,7 +207,8 @@ function readForm(body: any) {
   if (kind === 'tas') {
     if (typeof body.text !== 'string' || !body.text.trim()) bad('text', '没有文件。')
     const name = typeof body.name === 'string' ? body.name.slice(0, 100) : ''
-    return { kind, ...shared, text: body.text as string, name, video: address(body.video) }
+    const of = { name, chapter: empty(chapter) ? undefined : (chapter as string) }
+    return { kind, ...shared, text: body.text as string, of, video: address(body.video) }
   }
   const { rooms, frames, tried = [] } = body
   if (!empty(frames) && !(Number.isInteger(frames) && frames > 0 && frames <= LIMITS.frames))
@@ -213,7 +219,7 @@ function readForm(body: any) {
   return {
     kind,
     ...shared,
-    chapter: body.chapter as string,
+    chapter: chapter as string,
     rooms: [...new Set(rooms as string[])],
     frames: empty(frames) ? 0 : (frames as number),
     gap: empty(body.gap)
@@ -486,7 +492,7 @@ export function deskRoutes(
     const url = `${origin}/api/next/submissions/${r.id}/file.tas`
     if (text !== undefined) {
       // Nobody else can fetch these keys yet, so they come along.
-      const played = new Map(rooms(flat(split(text), {}, r.chapter + '.tas')).map((x) => [x.id, x]))
+      const played = new Map(rooms(flat(split(text), {}, baseline(r.chapter)!.path)).map((x) => [x.id, x]))
       for (const place of page.compare)
         for (const v of place.versions)
           if (v.id === 'new' && played.has(place.room))
@@ -576,7 +582,7 @@ export function deskRoutes(
     const known = { ...(await site.known()), github }
     const made =
       sent.kind === 'tas'
-        ? await fromFile(sent.text.replace(/^\uFEFF/, ''), sent.name, known)
+        ? await fromFile(sent.text.replace(/^\uFEFF/, ''), sent.of, known)
         : { entry: { ...(await fromLead(sent, known)), gap: sent.gap, tried: sent.tried } as Made }
     const { chapter } = made.entry
     check(maySend(a, chapter), 'SCOPE_DENIED', 403, { say: `这个令牌不能交 ${chapter}。` })

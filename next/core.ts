@@ -151,8 +151,10 @@ export function rooms(lines: Line[]): Room[] {
     const last = out[out.length - 1]
     if (label) {
       seen[label] = (seen[label] || 0) + 1
-      if (seen[label] > 1 && last.id.split('#')[0] === label && !last.n) {
-        // The same label twice in a row, with nothing pressed in between, is one room.
+      const empty = !last.n && !last.raw.some((l) => INP.test(l))
+      if (seen[label] > 1 && last.id.split('#')[0] === label && empty) {
+        // The same label twice in a row with nothing in between is one room. Some wait there for a frame or two, and
+        // whoever does not need that writes a 0: then it is still the two that it was.
         seen[label]--
         Object.assign(last, { file, line: line + 1, raw: [], at: [] })
       } else out.push(room(seen[label] === 1 ? label : `${label}#${seen[label]}`, file, line + 1))
@@ -210,6 +212,9 @@ export function frames(lines: Line[]) {
   }
   return out
 }
+/** Whether she is told to dash in a room, standing or crouched. */
+export const dashes = (r: Pick<Room, 'runs'>) =>
+  r.runs.some(([keys]) => keys.split(',').some((k) => /^[XCZV]$/.test(k)))
 export function times(lines: string[]) {
   const out: Partial<Record<Kind, Timing>> = {}
   for (const l of lines) {
@@ -320,23 +325,72 @@ export const roomOf = (key: string): Fingerprint => {
   return [key.slice(0, at), key.slice(at + 1)]
 }
 
-/** A chapter as it is today: the official file, and the rooms that ours plays another way. */
-export type ChapterRooms = { id: string; rooms: Fingerprint[]; ours?: Fingerprint[] }
-/** Which chapter a file belongs to, by its room labels and by rooms it shares with the official file or ours. */
-export function whichChapter(rs: Room[], chapters: ChapterRooms[], name = '') {
-  const ids = rs.filter((r) => r.id).map((r) => r.id.toLowerCase())
-  const have = new Set(rs.map((r) => r.id + '|' + r.h))
+/** A file of the official repository as it is today, with what tells it apart from the others. */
+export type FileRooms = {
+  id: string
+  /** Where it is in the repository. */
+  path: string
+  rooms: Fingerprint[]
+  /** Which of these begin in a file that it reads, by their place in the list. */
+  elsewhere: number[]
+  /** The files it reads. */
+  reads: string[]
+  /** The rooms that ours plays another way. */
+  ours?: Fingerprint[]
+}
+const readNames = (lines: string[]) => [...new Set(lines.flatMap((l) => readOf(l)?.[0] ?? []))]
+/** Whether a file is a whole run. That is put together from files of several chapters, and has little of its own. */
+export const isWhole = (lines: string[]) =>
+  new Set(readNames(lines).map((name) => name.replace(/^\.\.\//, '')[0])).size > 1
+/** Which of them a file is: `id` when that is plain to see. Otherwise it can be any of `near`, the most likely one
+ *  first, and with none there it is something else.
+ *
+ *  Several files of one chapter have the same labels, and what they read is not in the file itself. So this goes by
+ *  the keys of the rooms that are written out in it, by their labels, and by the names it reads. A file can also have
+ *  every Read written out. Then it is held against all rooms, as long as those that only this one has are in there. */
+export function whichFile(
+  lines: string[],
+  files: FileRooms[],
+  name = '',
+): { id: string | null; near: string[] } {
+  const rs = rooms(flat(lines))
+  const labels = new Set(rs.map((r) => r.id.toLowerCase()))
+  const names = readNames(lines)
+  const up = names.some((n) => n.startsWith('../'))
   const hint = name.replace(/\.tas$/i, '').toUpperCase()
-  const scores = chapters.map((c) => {
-    const all = new Set(c.rooms.map(([id]) => id.toLowerCase()).filter(Boolean))
-    return {
-      id: c.id,
-      same: [...c.rooms, ...(c.ours ?? [])].filter(([id, h]) => id && have.has(id + '|' + h)).length,
-      near: ids.filter((i) => all.has(i)).length / Math.max(ids.length, all.size, 1),
+  const scores = files.map((f) => {
+    const away = new Set(f.elsewhere)
+    const own = f.rooms.filter((_, i) => !away.has(i))
+    /** How many rooms have the same keys, and the same label, among those that either of the two has. */
+    const alike = (all: Fingerprint[]) => {
+      const keys = new Set([...all, ...(f.ours ?? [])].map(([id, h]) => id + '|' + h))
+      const ids = new Set(all.map(([id]) => id.toLowerCase()))
+      const either = Math.max(1, new Set([...labels, ...own.map(([id]) => id.toLowerCase())]).size)
+      const same = rs.filter((r) => keys.has(r.id + '|' + r.h)).length
+      return { same, keys: same / either, near: [...labels].filter((l) => ids.has(l)).length / either }
     }
+    // Files that read from one folder up are in a folder, and the others are not.
+    const found = names.filter((n) => f.reads.includes(pathOf(n, f.path))).length
+    const read = !names.length ? 1 : up === f.path.includes('/') ? found / names.length : 0
+    const closed = alike(own)
+    const total = 2 * closed.keys + closed.near + (names.length || !f.reads.length ? read : 0)
+    const fits = closed.same > 1 || closed.near >= 0.6 || (names.length > 0 && read >= 0.5)
+    if (!f.reads.length || !own.length) return { id: f.id, total, fits }
+    const mine = new Set(rs.map((r) => r.id + '|' + r.h))
+    const there = Math.min(1, (2 * own.filter(([id, h]) => mine.has(id + '|' + h)).length) / own.length)
+    const theirs = files.flatMap((x) => (f.reads.includes(x.path) ? (x.ours ?? []) : []))
+    const opened = alike([...f.rooms, ...theirs])
+    const other = there * (2 * opened.keys + opened.near + read)
+    return other > total ? { id: f.id, total: other, fits: true } : { id: f.id, total, fits }
   })
-  scores.sort((a, b) => b.same - a.same || b.near - a.near || +(b.id === hint) - +(a.id === hint))
-  return scores[0] && (scores[0].same >= 2 || scores[0].near >= 0.6) ? scores[0].id : null
+  scores.sort((a, b) => b.total - a.total || +(b.id === hint) - +(a.id === hint))
+  const [best, second] = scores
+  if (!best?.fits) return { id: null, near: [] }
+  // Tried on 1701 versions of these files without their names. One that was this far ahead was the wrong one only for
+  // a few golden runs of old, written out in full.
+  const sure = !second || best.total - second.total >= 0.2
+  const near = scores.filter((s) => s.fits && best.total - s.total < 0.5).map((s) => s.id)
+  return { id: sure ? best.id : null, near: near.slice(0, 6) }
 }
 /** The official version a file was most likely made from: the latest one it shares most rooms with. */
 export function whichBase(rs: Room[], history: History) {

@@ -13,6 +13,7 @@ import {
   signature,
   split,
   times,
+  type FileRooms,
   type Fingerprint,
   type History,
   type Kind,
@@ -168,7 +169,12 @@ function namesSince(history: History, commit?: string) {
   const played = history.v.filter((v, i) => i >= from && v[5].join() !== history.v[i - 1]?.[5].join())
   return [...new Set(played.map((v) => v[1]))].filter(Boolean).join('、')
 }
-export const roomsNow = (now: Now): Fingerprint[] => now.rooms.map(([id, h]) => [id, h])
+export const roomsNow = (now: Pick<Now, 'rooms'>): Fingerprint[] => now.rooms.map(([id, h]) => [id, h])
+/** What tells it apart from the other files. */
+export const fileRooms = (id: string, now: Pick<Now, 'path' | 'reads' | 'rooms'>): FileRooms => ({
+  ...{ id, path: now.path, reads: now.reads, rooms: roomsNow(now) },
+  elsewhere: now.rooms.flatMap(([, , file], i) => (file === now.path ? [] : [i])),
+})
 export const roomsAt = (o: Pick<Official, 'history'>, version: number): Fingerprint[] =>
   o.history.v[version][5].map((k) => roomOf(o.history.h[k]))
 /** Everything the official file did after one of its versions. */

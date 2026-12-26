@@ -913,6 +913,11 @@ footer p {
 .seg {
   display: flex;
 }
+/* A golden run can have many, and a phone has little room. */
+.seg.rooms {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
 .seg button {
   border-radius: 0;
   margin-inline-start: -1px;
@@ -1789,6 +1794,17 @@ pre.code {
 .res h2 {
   margin-top: 0;
   font-size: 19px;
+}
+/* Which file it is. It can be put right here. */
+.which {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 0 0 12px;
+}
+.which select {
+  max-width: 100%;
 }
 .err {
   color: var(--red);

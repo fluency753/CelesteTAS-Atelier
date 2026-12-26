@@ -19,6 +19,7 @@ import {
   moment,
   name,
   behind,
+  besides,
   named,
   titled,
   partOf,
@@ -123,12 +124,13 @@ function use(e: Place, own: boolean) {
     if (!e.alone)
       return `没单独试过。${e.checked_with!.length ? `实机验的是和 ${together(e.checked_with!)} 一起。` : ''}`
     const n = e.rooms.length
+    const all = baseline(e.chapter)!.kind === 'side' ? '整章' : '整份'
     const base = on ? `${state === 'not_yet' ? '' : '并进来以前的'}收录版（${on.frames} 帧）` : '官方版'
     const saved = (on ?? e.base).frames - file.frames
     const own =
       e.alone_note && !/^.+间要一起套，整章快 \d+ 帧$/.test(e.alone_note) ? esc(e.alone_note) + '。' : ''
     return (
-      `${n > 1 ? `${'零一两三四五六七八九'[n] ?? n}间要一起套在${base}上` : `单独套在${base}上就行`}，整章快 ${saved} 帧。` +
+      `${n > 1 ? `${'零一两三四五六七八九'[n] ?? n}间要一起套在${base}上` : `单独套在${base}上就行`}，${all}快 ${saved} 帧。` +
       (saved === e.frames ? '' : `并进收录版快 ${e.frames} 帧。`) +
       own
     )
@@ -173,7 +175,7 @@ function use(e: Place, own: boolean) {
   const what = [
     `下载的${on ? '是交来的整份，别的房间都和那份收录版一样' : `整份${others.length ? `里 ${others.length + 1} 处都套好了` : '只改了这一处'}`}，${ran}：${file.time}（${file.frames} 帧）。`,
     e.base.current ? '' : `用的是 ${day(e.base.date)} 的官方版，没有官方后来的改动。`,
-    file.needs.length ? `要和官方的 ${file.needs.join('、')} 放在一起。` : '',
+    besides(e.base.file, file.needs),
   ].join('')
   return card(
     fits && e.alone !== false ? tone(e) : 'out',
