@@ -789,6 +789,13 @@ test('what visitors sent in: the commands, their account and the backup', async 
     eq(await states(), [{ state: 'now', frames: total - 7, was: total - 3, ours: total - 7 }, { state: 'before', ours: total - 7 }]) // prettier-ignore
     const { answer: page } = await ask<Page>('Kai', id + '.json')
     eq([page.rooms, page.compare.map((c) => c.room)], [all, ['r-01', 'r-04']])
+    // On the page of ours it is still our own way that is told, and in the first room theirs is beside it.
+    const told = ['new', 'ours']
+    const names = (p: Page) =>
+      p.compare.map((c) => c.versions.filter((v) => told.includes(v.id)).map((v) => v.name))
+    const { answer: old } = await ask<Page>('Kai', id3 + '.json')
+    eq(names(old), [['这处的改法', '收录版'], ['这处的改法'], ['这处的改法']])
+    eq(names(page), [['收录版'], ['收录版']])
     eq(await sync(ours('r-01')), [[], [id3]])
     await host.query('delete from atelier_desk.submissions where id=$1', [id])
   })

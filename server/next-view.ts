@@ -272,11 +272,11 @@ export function page(
   }
   const official = tracks.find((t) => t.sha === now.text.split('-')[0])
   const compare = e.before.map(([room]): RoomWays => {
-    // Somebody went on from the very way it has here, and ours plays the room their way by now.
+    // Ours plays the room the way of somebody else by now, who went on from this one or made a whole file without it.
     const [mine, is] = [e.after, ours?.rooms].map((keys) => new Map(keys).get(room))
     const has = (keys: Fingerprint[] | undefined, h?: string) =>
       h !== undefined && !!keys?.some(([r, k]) => r === room && k === h)
-    const left = others.some((x) => has(x.on?.keys, mine) && has(x.after, is))
+    const left = others.some((x) => (has(x.on?.keys, mine) || without(x, ours)) && has(x.after, is))
     const versions = ways(room, e, o, ours, tracks, older, left)
     const [sha, , n] = versions.find((v) => v.route)?.route?.split(/[-/]/) ?? []
     const name = sha && tracks.find((t) => t.sha === sha)!.rooms[+n]
@@ -342,13 +342,16 @@ function caughtUp({ caught, base }: Brief & Detail, o: Official): Page['caught_u
   const u = all.findLast((u) => u.commit === commit)
   return { was_frames: frames, rooms, commit, date: u?.date, by: u?.who, frames: u ? -u.d : null }
 }
+/** Somebody made it from the official file and not from ours, and it is in ours now. */
+const without = (e: Brief, ours: Ours | undefined) => !!e.sender && !e.on && !!ours?.sent?.includes(e.id)
+
 /** Whether our file has a change. All of ours are in it but those that gave way to the official version, or to a file
  *  that somebody made without them. */
 function merged(e: Brief & Detail, ours: Ours | undefined, older: Older[], others: Brief[]): Page['merged'] {
   const is = new Map(ours?.rooms)
   /** By now each of its rooms is played as in that file, and where that left a room alone, as in the official one. */
   const gone = others.some((x) => {
-    if (!x.sender || x.on || !ours?.sent?.includes(x.id)) return false
+    if (!without(x, ours)) return false
     const theirs = new Map([...e.before, ...x.after!])
     return e.after?.every(([room, h]) => is.get(room) !== h && is.get(room) === theirs.get(room))
   })
