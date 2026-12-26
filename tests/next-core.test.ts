@@ -197,6 +197,11 @@ test('the list of files: every address and every path once, and chapters keep th
       ['4SH1', '4SH1.tas', '4A', '2/2'],
     ],
   )
+  // In the folder of the golden runs, without a golden berry.
+  eq(
+    BASELINES.filter((b) => b.kind === 'collect' && b.path.startsWith('202/')).map((b) => b.id),
+    ['1SH0G', '2SHCG', '3SHCG', '4SHCG', '5SHCG', '7SHCG', '8SCG'],
+  )
   eq([baseline('any')?.path, baseline('any')?.of], ['0 - Any%.tas', undefined])
 })
 test('who did it: the name in the title, unless that is where it was taken from', () => {

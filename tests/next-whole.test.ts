@@ -113,9 +113,9 @@ test('which changes were in the files that were played', async (t) => {
     eq(said, [
       { id: '3HC', ...run(298, 300), with: ['second'], not: ['first'] },
       { id: '3SHC', ...run(299, 300), with: ['first'], not: [] },
+      { id: '3SHCG', ...run(199, 200), with: [], not: [] },
       { id: '5S', ...run(199, 200), with: [], not: [] },
       { id: '3AG', ...run(198, 200), with: ['second'], not: [] },
-      { id: '3SHCG', ...run(199, 200), with: [], not: [] },
       { id: 'any', with: [], not: ['first'] },
       { id: 'true-ending', ...run(895, 900), with: ['second', 'first'].sort(), not: [] },
       { id: 'all-a', ...run(897, 900), with: ['first', 'second'], not: [] },

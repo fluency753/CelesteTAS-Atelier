@@ -32,66 +32,68 @@ export const CATEGORIES: Record<Category, { title: string; about: string }> = {
 }
 
 type Row = [id: string, name: string]
+/** Those with a G are the ones that the 202 berries run enters. They are in the folder of the golden runs, and have no
+ *  golden berry: that run gets those by other files. */
 const COLLECT: Row[] = [
   ['1HC', '1A 心＋磁带'],
   ['1SH0', '1A 草莓＋心，第 1 趟'],
+  ['1SH0G', '1A 草莓＋心，第 1 趟，202 草莓用'],
   ['1SH1', '1A 草莓，第 2 趟'],
   ['1SH2', '1A 草莓，第 3 趟'],
   ['1SHC', '1A 全收集，第 3 趟'],
   ['2S', '2A 全草莓'],
   ['2HC', '2A 心＋磁带'],
   ['2SHC', '2A 全收集'],
+  ['2SHCG', '2A 全收集，202 草莓用'],
   ['3SH', '3A 全草莓＋心'],
   ['3HC', '3A 心＋磁带'],
   ['3SHC', '3A 全收集'],
+  ['3SHCG', '3A 全收集，202 草莓用'],
   ['4SH0', '4A 草莓＋心，第 1 趟'],
   ['4SH1', '4A 草莓，第 2 趟'],
   ['4HC', '4A 心＋磁带'],
   ['4SHC', '4A 全收集，第 1 趟'],
+  ['4SHCG', '4A 全收集，第 1 趟，202 草莓用'],
   ['5S', '5A 全草莓'],
   ['5AC', '5A 只拿磁带'],
   ['5HC', '5A 心＋磁带'],
   ['5SHC', '5A 全收集'],
+  ['5SHCG', '5A 全收集，202 草莓用'],
   ['6AC', '6A 只拿磁带'],
   ['6HC', '6A 心＋磁带'],
   ['7S', '7A 全草莓'],
   ['7HC', '7A 心＋磁带'],
   ['7SHC', '7A 全收集'],
+  ['7SHCG', '7A 全收集，202 草莓用'],
   ['8S', '8A 全草莓'],
   ['8AC', '8A 只拿磁带'],
+  ['8SCG', '8A 全草莓＋磁带，202 草莓用'],
   ['9S', '9 月莓'],
 ]
 const GOLDEN: Row[] = [
   ['1BG', '1B 金草莓'],
   ['1CG', '1C 金草莓'],
   ['1DG', '1A 无冲 金草莓'],
-  ['1SH0G', '1A 草莓＋心 金草莓，第 1 趟'],
   ['2AG', '2A 金草莓'],
   ['2BG', '2B 金草莓'],
   ['2CG', '2C 金草莓'],
-  ['2SHCG', '2A 全收集 金草莓'],
   ['3AG', '3A 金草莓'],
   ['3BG', '3B 金草莓'],
   ['3CG', '3C 金草莓'],
-  ['3SHCG', '3A 全收集 金草莓'],
   ['4AG', '4A 金草莓'],
   ['4BG', '4B 金草莓'],
   ['4CG', '4C 金草莓'],
-  ['4SHCG', '4A 全收集 金草莓，第 1 趟'],
   ['5AG', '5A 金草莓'],
   ['5BG', '5B 金草莓'],
   ['5CG', '5C 金草莓'],
-  ['5SHCG', '5A 全收集 金草莓'],
   ['6AG', '6A 金草莓'],
   ['6BG', '6B 金草莓'],
   ['6CG', '6C 金草莓'],
   ['7AG', '7A 金草莓'],
   ['7BG', '7B 金草莓'],
-  ['7SHCG', '7A 全收集 金草莓'],
   ['8AG', '8A 金草莓'],
   ['8BG', '8B 金草莓'],
   ['8CG', '8C 金草莓'],
-  ['8SCG', '8A 全草莓＋磁带 金草莓'],
   ['9G', '9 金草莓'],
 ]
 /** The name of the file begins with "0 - ". */
@@ -120,11 +122,14 @@ const WHOLE: [...Row, file: string][] = [
 const chapterOf = (id: string) => (id[0] === '9' ? '9' : id[0] + (/^.([BC])/.exec(id)?.[1] ?? 'A'))
 /** How many trips it takes to have every strawberry. */
 const TRIPS: Record<string, number> = { '1A': 3, '4A': 2 }
-function inChapter(kind: Category, folder = '') {
+/** Where the 202 berries run has its own: all golden ones, and some that collect. */
+const folderOf = (kind: Category, id: string) =>
+  kind === 'golden' || (kind === 'collect' && id.endsWith('G')) ? '202/' : ''
+function inChapter(kind: Category) {
   return ([id, name]: Row): Baseline => {
     const of = chapterOf(id)
     const trip = /第 (\d) 趟/.exec(name)?.[1]
-    const file = { id, path: `${folder}${id}.tas`, kind, of, short: id, name }
+    const file = { id, path: `${folderOf(kind, id)}${id}.tas`, kind, of, short: id, name }
     return trip ? { ...file, trip: `${trip}/${TRIPS[of]}` } : file
   }
 }
@@ -133,7 +138,7 @@ export const BASELINES: Baseline[] = [
   inChapter('nmg')(['9NMG', '9 不用大漏洞（NMG）']),
   inChapter('dashless')(['1D', '1A 无冲']),
   ...COLLECT.map(inChapter('collect')),
-  ...GOLDEN.map(inChapter('golden', '202/')),
+  ...GOLDEN.map(inChapter('golden')),
   ...WHOLE.map(([id, name, file]): Baseline => {
     const kind = /logue/.test(file) ? 'other' : 'full'
     return { id, path: `0 - ${file}.tas`, kind, short: file, name }

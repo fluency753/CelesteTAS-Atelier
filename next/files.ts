@@ -210,7 +210,8 @@ export async function kind(k: Category): Promise<Html> {
     html: `${kinds(k)}
 ${key({ ...SAY, fast: '比官方版快' })}
 ${mine.length ? `<ol class="chs files${k === 'full' ? ' long' : ''}">${tiles.join('')}</ol>` : empty('还没有数据', '过一阵再来。')}
-${mine.some((f) => f.trip) ? '<p class="sub after">1/3 是三趟里的第一趟，几趟合起来才拿得全。</p>' : ''}`,
+${mine.some((f) => f.trip) ? '<p class="sub after">1/3 是三趟里的第一趟，几趟合起来才拿得全。</p>' : ''}
+${k === 'collect' && mine.some((f) => baseline(f.id)?.path.startsWith('202/')) ? '<p class="sub after">名字最后带 G 的，是“202 草莓”那一局用的收集。</p>' : ''}`,
   }
 }
 
