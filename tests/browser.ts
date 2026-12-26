@@ -496,6 +496,18 @@ try {
     await p.locator('#pa').selectOption('official')
     eq((await sides())[0], '甲，官方版')
     await fits(p, 'one that goes on with ours')
+    // It can count for more rooms in our file than it has other keys in.
+    const rooms = (list: string) => set(`d=jsonb_set(d,'{entry,rooms}','${list}')`)
+    await rooms('["r-02","r-03"]')
+    await env.db.pool.query('update atelier_next.state set rev=rev+1')
+    await go(p, '/#' + id)
+    eq(await h1(p), '2B r-02、r-03-1f')
+    const both = await words(p.locator('main'))
+    assert.match(both, /单独套在收录版（402帧）上就行/)
+    assert.match(both, /另外1间（r-02）按键和收录版一样，这里不比。/)
+    await fits(p, 'one with a room that is not another way')
+    await rooms('["r-03"]')
+    await env.db.pool.query('update atelier_next.state set rev=rev+1')
     // On the page of the chapter it is a frame, beside those of ours.
     await go(p, '/#c-2b')
     // Below what the official version did is every file of ours.

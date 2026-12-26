@@ -746,6 +746,53 @@ test('what visitors sent in: the commands, their account and the backup', async 
     await host.query('delete from atelier_desk.submissions where id=$1', [id])
   })
 
+  await t.test('a whole file that was made without ours, and is ours now', async () => {
+    const file = (less: [room: number, line: number, by: number][]) =>
+      timed(
+        FIVE.map(([room, l], n) => [
+          room,
+          l.map((x, i) =>
+            x.replace(/^\d+/, (k) => String(+k - (less.find((y) => y[0] === n && y[1] === i)?.[2] ?? 0))),
+          ),
+        ]),
+      )
+    const [id3, three] = ['6c-r-01-r-02-r-03', 'r-01、r-02、r-03']
+    const texts = { '4c-r-01': { how: '早 1 帧起跳' }, [id3]: { how: '三间一起' } }
+    const first = file([[0, 0, 1], [1, 0, 1], [2, 0, 1]]) // prettier-ignore
+    const mines = [{ room: three, frames: 3, single: 'single/6C_r-01_r-02_r-03_3f.tas', text: first }]
+    eq(await sync([...ours('r-01'), { chapter: '6C', text: first, changes: mines }], { texts }), [[id3], []])
+    // Theirs is made on the official one: another line of r-01, and r-04. The other two are official there.
+    const text = file([[0, 1, 2], [3, 0, 5]]) // prettier-ignore
+    const id = await decide(await send({ kind: 'tas', text, how: '第一间和第四间' }), true)
+    const { entry } = (await row(id)).d
+    eq([entry.rooms, entry.frames, entry.on], [['r-01', 'r-04'], 7, undefined])
+    const all = ['r-01', 'r-02', 'r-03', 'r-04']
+    await count(host, { id, rooms: all, frames: 4, into: hash(first), on: 'official' }, true, repo.fetch)
+    await played(mine, [id], true)
+    const states = async () => {
+      const pages = await Promise.all([id, id3].map((id) => ask<Page>('Kai', id + '.json')))
+      return pages.map(({ answer }) => answer.merged)
+    }
+    const total = times(split(timed(FIVE)))['章节计时']!.frames
+    eq(await states(), [{ state: 'not_yet', frames: total - 7, was: total - 3, ours: total - 3 }, { state: 'now', ours: total - 3 }]) // prettier-ignore
+    const theirs = { room: all.join('、'), frames: 4, single: 'single/6C_r-01_r-04_7f.tas', text }
+    const into = (more: object, other = text) =>
+      sync([...ours('r-01'), { chapter: '6C', text: other, changes: [...mines, { ...theirs, ...more }] }], { texts }, [first], true) // prettier-ignore
+    // Only for what a visitor sent in, and only where our file plays it their way.
+    await refused(into({}), /^6C：/)
+    await refused(into({ sent: id }, file([[0, 1, 2], [2, 1, 1], [3, 0, 4]])), /^6C：/) // prettier-ignore
+    eq(await into({ sent: id }), [[], []])
+    await into({ sent: id })
+    eq(changes, 0, 'nothing more to write')
+    const { answer: index } = await ask<Index>('Kai', 'index.json')
+    eq(index.chapters['6C'].faster_by, 7)
+    eq(await states(), [{ state: 'now', frames: total - 7, was: total - 3, ours: total - 7 }, { state: 'before', ours: total - 7 }]) // prettier-ignore
+    const { answer: page } = await ask<Page>('Kai', id + '.json')
+    eq([page.rooms, page.compare.map((c) => c.room)], [all, ['r-01', 'r-04']])
+    eq(await sync(ours('r-01')), [[], [id3]])
+    await host.query('delete from atelier_desk.submissions where id=$1', [id])
+  })
+
   await t.test('one from before the official file went on in another room', async () => {
     const theirs = faster('7C', 'r-01', 2, repo.commits[0].sha)
     const id = await decide(await send({ kind: 'tas', text: theirs, how: '早 2 帧起跳' }), true)

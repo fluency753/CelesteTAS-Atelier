@@ -324,7 +324,7 @@ export function page(
   return {
     ...top,
     detail: e.detail,
-    merged: merged(e, ours, older),
+    merged: merged(e, ours, older, others),
     caught_up: caughtUp(e, o),
     flag: e.flag,
     alone_note: e.alone_note,
@@ -342,17 +342,25 @@ function caughtUp({ caught, base }: Brief & Detail, o: Official): Page['caught_u
   const u = all.findLast((u) => u.commit === commit)
   return { was_frames: frames, rooms, commit, date: u?.date, by: u?.who, frames: u ? -u.d : null }
 }
-/** Whether our file has a change. All of ours are in it but those that gave way to the official version. */
-function merged(e: Brief & Detail, ours: Ours | undefined, older: Older[]): Page['merged'] {
-  if (!e.sender) return { state: ours && !e.taken ? 'now' : 'before', ours: ours?.frames }
+/** Whether our file has a change. All of ours are in it but those that gave way to the official version, or to a file
+ *  that somebody made without them. */
+function merged(e: Brief & Detail, ours: Ours | undefined, older: Older[], others: Brief[]): Page['merged'] {
+  const is = new Map(ours?.rooms)
+  /** By now each of its rooms is played as in that file, and where that left a room alone, as in the official one. */
+  const gone = others.some((x) => {
+    if (!x.sender || x.on || !ours?.sent?.includes(x.id)) return false
+    const theirs = new Map([...e.before, ...x.after!])
+    return e.after?.every(([room, h]) => is.get(room) !== h && is.get(room) === theirs.get(room))
+  })
+  if (!e.sender) return { state: ours && !e.taken && !gone ? 'now' : 'before', ours: ours?.frames }
   // Those from before it was written down have no `into`.
   const was = e.into?.frames ?? e.on?.frames
   const has = (rooms?: Fingerprint[]) => {
     const keys = new Map(rooms)
     return e.after!.every(([room, h]) => keys.get(room) === h)
   }
-  const now = !!ours && (!!ours.sent?.includes(e.id) || has(ours.rooms))
-  const once = older.some((f) => (was === undefined || f.frames < was) && has(f.keys ?? f.rooms))
+  const now = !!ours && !gone && (!!ours.sent?.includes(e.id) || has(ours.rooms))
+  const once = gone || older.some((f) => (was === undefined || f.frames < was) && has(f.keys ?? f.rooms))
   return {
     state: now ? 'now' : once ? 'before' : 'not_yet',
     ours: ours?.frames,

@@ -134,6 +134,8 @@ function keysOf(e: Place, main: boolean): [buttons: string, steps: string] {
     `<p>或者自己改：${old}${take || `打开官方版 ${one.file}，`}删掉${on ? '里面' : ''}${span(one)}（${gone(one)}）。</p>`,
   ]
 }
+/** The rooms with other keys than in the file it was made from. */
+const roomsOf = (e: Place) => [...new Set(e.compare.map((r) => r.room.split('#')[0]))]
 /** What to do with a change: copy the keys, or download a file with it put in. */
 function use(e: Place, own: boolean) {
   const file = e.download!
@@ -164,7 +166,8 @@ function use(e: Place, own: boolean) {
       return `不能单独套，要和 ${together(others)} 一起套在官方版上，整章快 ${total} 帧。`
     if (!e.alone)
       return `没单独试过。${e.checked_with!.length ? `实机验的是和 ${together(e.checked_with!)} 一起。` : ''}`
-    const n = e.rooms.length
+    // Not those that are only another way in our file with it: there its keys are the official ones.
+    const n = roomsOf(e).length
     const all = baseline(e.chapter)!.kind === 'side' ? '整章' : '整份'
     const base = on ? `${state === 'not_yet' ? '' : '并进来以前的'}收录版（${on.frames} 帧）` : '官方版'
     const saved = (on ?? e.base).frames - file.frames
@@ -295,6 +298,7 @@ export function placeOf(e: Place, crumb: string, view: View = {}, top?: string):
   const shared = new Set(met.map((r) => r.room.split('#')[0]))
   /** Not together with the others in our file, but as it was found. */
   const apart = e.sender || met.every((r) => r.versions.find((v) => v.id === 'new')?.name !== '收录版')
+  const same = lead ? [] : e.rooms.filter((r) => !roomsOf(e).includes(r))
   const where = e.rooms.length > 1 ? ` ${[...shared].map(esc).join('、')} ` : '这间房'
   const also = apart
     ? `${where.trimStart()}还收过别的改法：${near}。`
@@ -308,7 +312,7 @@ export function placeOf(e: Place, crumb: string, view: View = {}, top?: string):
 ${e.also_in ? alsoIn(e.also_in) : ''}
 ${e.tried?.length ? `<h2>试过什么</h2><ul class="tried">${e.tried.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
 <h2>${lead && !e.changes ? '官方版现在怎么走' : drawn ? '两条路线' : '新旧按键'}</h2>
-${others.length && !lead ? `<p class="sub">${also}</p>` : ''}<div id="cmp"></div>
+${others.length && !lead ? `<p class="sub">${also}</p>` : ''}${same.length ? `<p class="sub">另外 ${same.length} 间（${same.map(esc).join('、')}）按键和${e.made_on ? '收录版' : '官方版'}一样，这里不比。</p>` : ''}<div id="cmp"></div>
 ${own ? '' : `<p class="next"><a class="btn" href="#c-${e.chapter.toLowerCase()}">${baseline(e.chapter)!.kind === 'side' ? `${e.chapter} 的其他优化点` : `回到 ${short(e.chapter)}`}</a></p>`}</article>`,
     after() {
       compare(e.compare, {

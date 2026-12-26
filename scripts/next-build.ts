@@ -468,13 +468,25 @@ export async function build(
     // So it is where somebody put a room of ours back: what was changed there is not in our file any more.
     for (const room of live.flatMap((c) => (c.编号 ? putBack(before.sent?.get(c.编号)) : [])))
       if (own.some((blocks) => blocks.some((b) => b.room === room))) met.add(room)
-    const asRun = met.size ? diff(f, lines).filter((b) => met.has(b.room)) : []
-    const inOurs = (blocks: Change[]) => [...blocks.filter((b) => !met.has(b.room)), ...asRun]
+    const asRun = (): Change[] => (met.size ? diff(f, lines).filter((b) => met.has(b.room)) : [])
+    const inOurs = (blocks: Change[]) => [...blocks.filter((b) => !met.has(b.room)), ...asRun()]
+    // And where a visitor sent in a whole file that was made without ours, and that is the one we have now: what
+    // was ours in a room is gone, also when it was on other lines, or when they left that room as it was.
+    const keysIn = (l: string[], reads = f.reads) => new Map(fingerprints(rooms(flat(l, reads, f.name))))
+    const put = apply(f, inOurs(own.flat()))
+    const [full, pieces] = [keysIn(lines), keysIn(put.lines, put.reads)]
+    live.forEach((c, i) => {
+      if (!c.编号 || !singles[i]) return
+      const theirs = keysIn(singles[i])
+      for (const [room, h] of full)
+        if (named[i].includes(room.split('#')[0]) && theirs.get(room) === h && pieces.get(room) !== h)
+          met.add(room)
+    })
     for (const r of met) {
       const room = r.split('#')[0]
       const none = live.find((_, i) => !singles[i] && named[i].includes(room))
       must(!none, `${id} ${none?.房间}：${room} 里有几处改动叠在一起，每一处都要有单处文件`)
-      notes.push(`${id} ${room}：有几处改动叠在同一段上，收录版里这一间照整章的文件`)
+      notes.push(`${id} ${room}：有几处改动叠在一起，或者后来的换掉了前面的，收录版里这一间照整章的文件`)
     }
     // The rest of the chapter file belongs to the changes that have no file of their own.
     const claimed = inOurs(own.flat())

@@ -292,7 +292,9 @@ test('the new site: sync, pages and the official repository', async (t) => {
     )
     const ours = chapters.find((c) => c.id === '2B')!.ours[0]
     eq([text(ours.sha), ours.frames], [both(), entries[0].base!.frames - 4])
-    assert.ok(notes.includes('2B r-02：有几处改动叠在同一段上，收录版里这一间照整章的文件'))
+    assert.ok(
+      notes.includes('2B r-02：有几处改动叠在一起，或者后来的换掉了前面的，收录版里这一间照整章的文件'),
+    )
     const no = (mine: Mine[], what: RegExp) =>
       assert.rejects(rows(mine), (e) => e instanceof Refused && what.test(e.message))
     const more: [string, string[]] = [r3[3], ['1,D', ...shorter(r3[3], 1)]]
