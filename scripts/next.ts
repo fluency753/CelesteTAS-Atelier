@@ -21,6 +21,9 @@
 //   npm run next -- people                   says whose the names in our own credits are, and who the keepers are
 //   npm run next -- people sign <name> <public name of the account>   (also: unsign, keep, unkeep)
 //   npm run next -- tables                   makes the tables in the public database that came after the move
+//   npm run next -- vault account            makes the account that only makes backups, and puts the address with
+//                                            its password on the clipboard
+//   npm run next -- vault take|put           gets the newest backup from the private repository, puts one there
 //   npm run next -- judge                    plays the files that wait on the simulator of this computer, and
 //                                            lets in those that do what they say
 //
@@ -40,9 +43,23 @@ import { Refused, build, type Extra } from './next-build.js'
 import { inWords } from './next-copy.js'
 import { MODES, NOT_YET, count, desk, failed, played, turn, useless, waiting } from './next-desk.js'
 import { history } from './next-history.js'
-import { SINCE, account, addTables, asOwner, byUrl, fill, keep, online, putBack } from './next-online.js'
+import {
+  READER,
+  SINCE,
+  account,
+  addTables,
+  asOwner,
+  byUrl,
+  fill,
+  keep,
+  online,
+  ownerUrl,
+  putBack,
+  trusted,
+} from './next-online.js'
 import { judge, kept } from './next-judge.js'
 import { HOW, people } from './next-people.js'
+import { put, reader, take } from './next-vault.js'
 import {
   describe,
   fileOf,
@@ -286,7 +303,22 @@ try {
       for (const migration of SINCE) await addTables(extraAt, migration)
       say('加好了。')
     }
-  } else if (command === 'people') {
+  } else if (command === 'vault' && folder === 'account') {
+    if (!flag('online')) throw new Refused('只有线上的库要这个账号，加上 --online')
+    const none = '建账号要用管理账号，这台电脑上没有'
+    if (!flag('write'))
+      say(`会在线上的库里建账号 ${READER}，只能读备份要的那些表；建过了就换一个密码，以前那个连接串作废。确定的话，加上 --write 再跑一遍。`) // prettier-ignore
+    else {
+      const owner = asOwner(extraAt, none)
+      const url = await reader(owner, ownerUrl(extraAt, none), trusted(extraAt)).finally(() => owner.end())
+      if (!copied(url)) throw new Refused('账号建好了，连接串没放进剪贴板。再跑一遍，会换一个新的')
+      say('账号建好了，它读到的和管理账号读到的一样。')
+      say('连接串在剪贴板里，贴进私有仓库 Settings → Secrets and variables → Actions，名字写 DATABASE_URL。')
+      say('别贴到别的地方。贴完随便复制点别的，把它盖掉。')
+    }
+  } else if (command === 'vault' && folder === 'take') say(take('.local/backup'))
+  else if (command === 'vault' && folder === 'put') put('.local/backup').forEach(say)
+  else if (command === 'people') {
     await on(async (db) => {
       if (!flag('online') || !flag('write') || !folder) return people(db, given, flag('write'))
       const owner = asOwner(extraAt, '改这几张表要用管理账号，这台电脑上没有')
@@ -296,7 +328,7 @@ try {
     throw new Refused(
       '可用的命令：sync <清单文件夹>，history <官方仓库副本>，account <项目编号> <地区>，backup，' +
         'restore <备份文件夹>，desk [off|paused|open]，waiting <空文件夹>，played <编号>…，count <编号> <房间> <帧数> <并之前> <照哪一份>，failed <编号> "<原因>"，' +
-        'judge，tables，' +
+        'judge，tables，vault account|take|put，' +
         HOW,
     )
 } catch (e) {

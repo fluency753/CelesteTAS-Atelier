@@ -30,10 +30,10 @@ export function verifier(password: string, salt = randomBytes(16), rounds = 4096
 }
 
 /** The account itself, for somebody who may make accounts. */
-export const roleSql = (password: string, more = '') => `do $$ begin
-  if not exists (select 1 from pg_roles where rolname='${ACCOUNT}') then create role ${ACCOUNT}; end if;
+export const roleSql = (password: string, more = '', name = ACCOUNT, most = 10) => `do $$ begin
+  if not exists (select 1 from pg_roles where rolname='${name}') then create role ${name}; end if;
 end $$;
-alter role ${ACCOUNT} with login ${more}connection limit 10 password '${verifier(password)}';`
+alter role ${name} with login ${more}connection limit ${most} password '${verifier(password)}';`
 /** What it may do, for the owner of the tables. The migrations of what visitors send in say more. */
 export const grantSql = `grant usage on schema atelier, atelier_next to ${ACCOUNT};
 grant select on all tables in schema atelier to ${ACCOUNT};
@@ -147,12 +147,14 @@ export async function online(folder: string) {
   throw new Refused(`连不上线上库：${last}。account.sql 贴进 Supabase 跑过了吗？`)
 }
 
-/** As the administrator, for the little that the account of this computer may not do. */
-export function asOwner(folder: string, none: string) {
+/** The way to the database as its administrator. The move left it here. */
+export function ownerUrl(folder: string, none: string): string {
   const at = join(folder, 'db.json')
   if (!existsSync(at)) throw new Refused(none)
-  return byUrl(JSON.parse(readFileSync(at, 'utf8')).url, 1, trusted(folder)).db
+  return JSON.parse(readFileSync(at, 'utf8')).url
 }
+/** As the administrator, for the little that the account of this computer may not do. */
+export const asOwner = (folder: string, none: string) => byUrl(ownerUrl(folder, none), 1, trusted(folder)).db
 /** These came after the move. Each of them only adds what is not there yet. */
 export const SINCE = ['005-people.sql', '006-drawn.sql']
 /** Makes the tables of a migration that came after the move, as the administrator, whose address the move left
@@ -162,6 +164,7 @@ export async function addTables(folder: string, migration: string) {
   try {
     await db.query(beside('../migrations/' + migration))
     await db.query(policySql)
+    await db.query(readerSql)
   } finally {
     await db.end()
   }
@@ -231,8 +234,24 @@ export const NEW = {
 type Part = keyof typeof NEW
 const PARTS = Object.keys(NEW) as Part[]
 type Tables = [part: Part, tables: string[]][]
+/** An account that reads what goes into a backup and nothing else, for the one that is made far from here (see
+ *  next-vault.ts). Where there is none this does nothing. */
+export const READER = 'atelier_backup'
+export const readerSql = `do $$ declare t record; begin
+  if not exists(select from pg_roles where rolname='${READER}') then return; end if;
+  alter role ${READER} set default_transaction_read_only=on;
+  grant usage on schema atelier, atelier_next, atelier_desk, atelier_archive to ${READER};
+  for t in select schemaname as s,tablename as n from pg_tables where schemaname||'.'||tablename=any('{${[
+    ...OLD_TABLES.filter((t) => t !== 'tokens').map((t) => 'atelier.' + t),
+    ...PARTS.flatMap((part) => Object.keys(NEW[part]).map((t) => `atelier_${part}.${t}`)),
+  ]}}') loop
+    execute format('grant select on %I.%I to ${READER}', t.s, t.n);
+    execute format('drop policy if exists ${READER} on %I.%I', t.s, t.n);
+    execute format('create policy ${READER} on %I.%I for select to ${READER} using (true)', t.s, t.n);
+  end loop;
+end $$;`
 /** Those a database has. The later ones may be missing. */
-async function tablesOf(sql: pg.PoolClient): Promise<Tables> {
+export async function tablesOf(sql: pg.PoolClient): Promise<Tables> {
   const { rows } = await sql.query<{ t: string }>(
     "select schemaname||'.'||tablename as t from pg_tables where schemaname like 'atelier\\_%'",
   )
@@ -241,6 +260,18 @@ async function tablesOf(sql: pg.PoolClient): Promise<Tables> {
     part,
     Object.keys(NEW[part]).filter((t) => has.has(`atelier_${part}.${t}`)),
   ]).filter(([, tables]) => tables.length)
+}
+/** Where row security is on and has no rule for this account, a table looks empty, and the backup would be too. */
+export async function seesAll(sql: pg.PoolClient, all: Of[]) {
+  const { rows } = await sql.query<{ t: string }>(
+    `select t from unnest($1::text[]) t where row_security_active(t) and not exists(
+       select from pg_policy p where p.polrelid=t::regclass and p.polcmd in ('*','r') and p.polpermissive
+         and pg_get_expr(p.polqual,p.polrelid)='true'
+         and p.polroles && array[0,(select oid from pg_roles where rolname=current_user)]::oid[])`,
+    [all.map(({ table }) => table)],
+  )
+  if (rows.length)
+    throw new Refused(`这个账号看不全这几张表，不能拿它做备份：${rows.map((r) => r.t).join('、')}`)
 }
 const fileOf = (dir: string, part: Part, table: string) => join(dir, part, table + '.jsonl.gz')
 /** Copies every row of a table to a file, the way the database writes it as JSON. */
@@ -268,7 +299,7 @@ function seal(dir: string) {
 }
 /** Reads what is in it. The first format is from when the old code was still there: it lists only the files of
  *  the old tables, and those have only what is in `d`. */
-function checked(dir: string) {
+export function checked(dir: string) {
   const { format, files } = JSON.parse(readFileSync(join(dir, MANIFEST), 'utf8')) as Manifest
   if (!FORMATS.includes(format)) throw new Refused(`不认识这种备份：${format}`)
   for (const { path, bytes, sha256 } of files) {
@@ -372,7 +403,7 @@ export async function fill(db: pg.Pool, dir: string) {
 }
 
 /** The rows a backup has. */
-const kept = (parts: Tables, tokens: boolean): Of[] => [
+export const kept = (parts: Tables, tokens: boolean): Of[] => [
   ...OLD_TABLES.filter((t) => tokens || t !== 'tokens').map((t) => ({ table: 'atelier.' + t })),
   ...parts.flatMap(([part, tables]) => tables.map((t) => ({ table: `atelier_${part}.${t}` }))),
 ]
@@ -422,6 +453,7 @@ export async function keep(
       await there.query('begin isolation level repeatable read read only')
       await here.query('begin')
       parts = await tablesOf(there)
+      await seesAll(there, kept(parts, tokens))
       online = await follow(there, here, kept(parts, tokens))
       await here.query('commit')
     } finally {

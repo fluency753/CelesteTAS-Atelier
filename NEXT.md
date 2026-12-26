@@ -31,6 +31,8 @@
 | `scripts/next-pack.ts`                                     | 把放过的那一套里和官方不一样的几份做成能下载的 `.zip`                                                                                 |
 | `scripts/next-online.ts`                                   | 线上库的账号和备份                                                                                                                    |
 | `scripts/next-copy.ts`                                     | 从线上库只取这里没有的行，备份、同步和搬家都用它                                                                                      |
+| `scripts/next-vault.ts`                                    | 放在 GitHub 私有仓库里的那份备份：只读的账号，取回来，放上去                                                                          |
+| `scripts/watch.ts`                                         | 隔一阵看网站好不好，坏了开 issue。只用 Node，不装别的                                                                                 |
 | `scripts/move.ts`、`scripts/next-move.ts`                  | 搬到另一家的空库：双击打开的窗口，和它做的事                                                                                          |
 | `scripts/next-desk.ts`                                     | 别人交来的东西：总开关、给实机测试的文件、过没过                                                                                      |
 | `scripts/next-people.ts`                                   | 署名是谁的账号，哪几个号是站长                                                                                                        |
@@ -132,6 +134,24 @@ npm run next -- sync <清单文件夹> --online --write    # 真写
 - 从线上库读出来的，Supabase 免费档一个月只给 5 GB，所以读过的不再读。`backup` 先把 `.local/backup/` 里最新的一份放进本地空库，两边各算每一行的指纹，只取这里没有的行；什么都没变只取几 KB。每一份照样是全的，单独就能恢复。最新那份坏了就用再前一份，一份都没有才整个取。`sync --online` 把长的几张表记在 `.local/next/seen/`，只取变了的行，最后一行说一共取了多少。
 - 要回到写之前：`npm run next -- restore .local/backup/<那一份> --online`，加 `--write` 才真换。只换新表，旧表和别人交来的东西不动。
 - 不要这个账号了，在 SQL Editor 跑 `grant atelier_sync to current_user; drop owned by atelier_sync; drop role atelier_sync;`。网站不用它，不受影响。
+
+## 云上再备一份，隔一阵看一眼
+
+自己电脑关着的时候，也要有备份，坏了也要有人知道。这两样由一个**私有**仓库里的定时任务做。那个仓库里只有两份定时任务和一页说明，跑的时候现取这里的 `main`。备份里有真实用户编号和没公开的稿件，所以那个仓库不能公开，也别加人。
+
+```sh
+npm run next -- vault account --online            # 只说会做什么
+npm run next -- vault account --online --write    # 建账号，连接串放进剪贴板，不显示
+npm run next -- vault take                        # 把那边最新的一份取回 .local/backup/
+npm run next -- vault put                         # 把 .local/backup/ 里最新的一份放上去
+```
+
+- **账号**叫 `atelier_backup`，只能读，只读得到备份要的那些表，登录凭证那张不给。要用管理账号建（`.local/next/db.json`）。建好以后拿它把每张表读一遍，和管理账号读到的一样才算。再跑一次就换一个密码，以前的作废。以后用 `tables` 加了新表，权限会一起补上。
+- **备份**每天一次，就是 `take`、`backup`、`put`。`backup` 和自己电脑上的一样，在空库里恢复一次，和线上逐行比。做好的打成一个 `.tar`，放进那个仓库的 Releases，标签是那一份的名字。放上去以后核对大小和 SHA-256，对了才去掉旧的：满 30 天的去掉，每个月最早的那一份一直留。只动自己放的，别人放的不碰。
+- 账号看不全哪张表，`backup` 会停下来说，不会当成那张表是空的。
+- 要用那边的一份：在 Releases 下载 `.tar`，在 `.local/backup/` 里 `tar -xf` 打开，就和自己电脑上做的一样。装了 `gh`、登录过的，设好 `GH_REPO`，跑 `vault take`。
+- **看一眼**：`node scripts/watch.ts <网址> <审稿接口的网址>`。看首页、总清单、审稿接口不带暗号答不答 401，每样最多等 10 秒。不对就隔一分钟再看，三次都不对才算坏：开一个 issue，任务失败，GitHub 会发邮件。一直坏着不会再发，好了自己把 issue 关掉。
+- 不要这个账号了，用管理账号跑 `grant atelier_backup to current_user; drop owned by atelier_backup; drop role atelier_backup;`。网站和别的命令都不用它。
 
 ## 搬到另一家的库
 
