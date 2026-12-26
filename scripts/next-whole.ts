@@ -7,6 +7,7 @@ import { BASELINES, baseline } from '../next/baselines.js'
 import { flat, rooms, type Room } from '../next/core.js'
 import type { Block, Entry, Other } from '../server/next-data.js'
 import { gather } from '../server/next-official.js'
+import { sentAs } from '../server/next-split.js'
 
 export type Whole = {
   /** When the last one was played, in UTC. */
@@ -66,12 +67,15 @@ function shelf(folder: string) {
   }
 }
 
-/** `called`: which entry a place in whole.json is. Those that nobody knows go to `lost`. */
+/** `called`: which entry a place in whole.json is. Those that nobody knows go to `lost`. `came`: when a visitor sent
+ *  something in, in UTC. What came later than the last run was in none of them, also when one of its rooms was played
+ *  that way before: whoever goes on with ours can put a room back. */
 export async function wholeRuns(
   file: string,
   entries: Entry[],
   called: (place: string) => string | undefined = () => undefined,
   lost: (place: string) => void = () => {},
+  came: (id: string) => string | undefined = () => undefined,
 ): Promise<Other[]> {
   const list = JSON.parse(readFileSync(file, 'utf8')) as Whole
   if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(list.放完))
@@ -103,6 +107,7 @@ export async function wholeRuns(
         if (as) found[as].push(e.id)
         continue
       }
+      if ((came(sentAs(e)) ?? '') > list.放完) continue
       const home = basename(baseline(e.chapter)!.path)
       const [was, own] = await Promise.all([official(home), played(home)])
       const spots = [...new Set(e.blocks!.map((k) => k.room))].map((room) => {

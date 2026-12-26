@@ -132,6 +132,26 @@ test('which changes were in the files that were played', async (t) => {
     const of = async (e: Entry) => (await wholeRuns(file, [e])).find((o) => o.id === '3HC')!.with
     eq(await of(goesOn(room.h)), ['goes on'])
     eq(await of(goesOn('0'.repeat(12))), [], 'not in there yet')
+    // Sent in when all had been played: it only put the room back to how it was before.
+    const [e, none] = [goesOn(room.h), () => undefined]
+    for (const [time, is] of [
+      [at(3), ['goes on']],
+      [at(5), []],
+    ] as const) {
+      const all = await wholeRuns(file, [e], none, none, () => time)
+      eq(all.find((o) => o.id === '3HC')!.with, is)
+    }
+    put({ 稿子: [{ 稿: '3HC.tas', 官方: 300, 我们: 298, 用上: [{ 处: 'it' }] }] })
+    const [said] = (
+      await wholeRuns(
+        file,
+        [e],
+        () => 'goes on',
+        none,
+        () => at(5),
+      )
+    ).filter((o) => o.run)
+    eq(said.with, ['goes on'], 'what is said counts more')
   })
   await t.test('what does not make sense is said', async () => {
     put({ 稿子: [{ 稿: '3XY.tas', 官方: 2, 我们: 1 }] })

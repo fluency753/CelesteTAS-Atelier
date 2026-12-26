@@ -275,6 +275,8 @@ export async function build(
     chapters?: Map<string, Chapter | Other>
     /** A file that the site has, by its checksum. */
     file?: (sha: string) => Promise<Buffer | undefined>
+    /** When what visitors sent in came into the list, in UTC. */
+    came?: Map<string, string>
     /** What a visitor sent in, as it came. */
     theirs?: (id: string) => Promise<string | undefined>
   },
@@ -1397,6 +1399,7 @@ export async function build(
       [...entries, ...sent.filter((e) => !entries.some((x) => x.split?.of === e.id))],
       (name) => called.get(name),
       (name) => lost.add(name),
+      (id) => before.came?.get(id),
     )
     if (lost.size) notes.push(`整份实机以后又变了的，先照按键认，等下回重放：${[...lost].sort().join('、')}`)
     const { now, made } = packs(file, runs, (id) => before.chapters?.get(id)?.zip)

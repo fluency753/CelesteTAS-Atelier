@@ -179,6 +179,7 @@ async function sync() {
       entries: [...have.entries.values()],
       tracks: have.tracks,
       sent: have.sent,
+      came: have.came,
       chapters: have.chapters,
       file: fileOf(db),
       theirs: theirsOf(db),

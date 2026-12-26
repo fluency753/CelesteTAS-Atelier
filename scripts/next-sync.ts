@@ -123,7 +123,7 @@ export async function load(db: Pool, folder?: string) {
     // would name the same places in another order. By bytes, because each computer sorts letters its own way.
     const sent = (await hasDesk(sql))
       ? await rows(
-          `select id,entry,sender,played from atelier_desk.listed where kind='tas' order by id collate "C"`,
+          `select id,entry,sender,played,listed from atelier_desk.listed where kind='tas' order by id collate "C"`,
         )
       : []
     return {
@@ -141,6 +141,7 @@ export async function load(db: Pool, folder?: string) {
       head: head as string | null,
       /** Only read here: what visitors sent in and is on the site. */
       sent: new Map<string, Entry>(sent.map((r) => [r.id, visitor<Entry>(r)])),
+      came: new Map<string, string>(sent.map((r) => [r.id, moment(r.listed.toISOString())])),
     }
   } finally {
     await sql.query('rollback').catch(() => {})
