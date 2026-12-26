@@ -84,6 +84,8 @@ export type Way = {
   by?: string
   /** Address of its route in this room, when there is one. */
   route?: string
+  /** A lead has other keys here, and does not get this far. */
+  unreached?: true
 }
 export type RoomWays = {
   room: string

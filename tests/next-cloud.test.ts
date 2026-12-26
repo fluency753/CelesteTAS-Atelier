@@ -343,6 +343,64 @@ test('let in, its rooms are drawn, and gone with it', async () => {
   eq([await drawnRows(), await draw(other)], [0, false])
   await db.query('delete from atelier_next.maps')
 })
+test('the keys of a lead are drawn once somebody let it in, up to where she dies', async () => {
+  sky.draw = (q) => ({ body: drawnBy(q, ['r-01', 5]) })
+  // It names two rooms and changes the second, where she never comes.
+  const text = faster(official('7A'), 'r-02', 1)
+  const lead = { kind: 'lead', chapter: '7A', rooms: ['r-01', 'r-02'], how: '早 1 帧出房', by: 'X' }
+  const give = async (more: object, who = Lin) => {
+    const { status, answer } = await ask<{ id: string }>(who, 'submissions', { ...lead, ...more })
+    eq(status, 201, JSON.stringify(answer))
+    return answer.id
+  }
+  const accept = async (id: string) =>
+    eq((await ask(Admin, `submissions/${id}/decision`, { rev: 1, accept: true })).status, 200)
+  const id = await give({ text })
+  eq([await draw(id), await draw(id, Admin), sky.drawn], [false, false, []])
+  await accept(id)
+  const before = await used()
+  eq(await draw(id), true)
+  eq(sky.drawn, [{ chapter: '7A', tas: text, rooms: ['r-01', 'r-02'], lead: true }])
+  eq([sky.asked.length, (await used()) - before, await drawnRows()], [0, 20, 1])
+  const { compare } = (await ask<Page>({}, id + '.json')).answer
+  const its = compare.map((r) => {
+    const { route, unreached } = r.versions.find((v) => v.id === 'new')!
+    return [r.room, !!route, unreached]
+  })
+  eq(its, [
+    ['r-01', true, undefined],
+    ['r-02', false, true],
+  ])
+  const seen = await app.request(`/api/next/routes/${await routeIn(id, 'r-01')}.json`)
+  eq(((await seen.json()) as Piece).over, 'died')
+  // One whose picture did not come can be asked for again, by whoever sent it or an administrator.
+  await db.query('delete from atelier_desk.drawn')
+  eq((await ask(Kai, `submissions/${id}/draw`, {})).status, 404)
+  eq([await draw(id, Admin), await draw(id), sky.drawn.length], [true, true, 2])
+  eq((await ask(Lin, `submissions/${id}/withdraw`, { rev: 2 })).status, 200)
+  eq(await drawnRows(), 0)
+
+  // Nothing to draw, or nothing that the program knows how to start.
+  const none = [
+    await give({ rooms: ['r-01'], how: '只写了几句话，没有按键' }),
+    await give({ chapter: '9S', rooms: ['m-00'], text: less('9S', 1), how: '收集里早 1 帧' }),
+  ]
+  for (const id of none) {
+    await accept(id)
+    eq(await draw(id), false)
+  }
+  eq(sky.drawn.length, 2)
+  // It is in the list all the same when that does not work, or when the program does not know leads yet.
+  const other = await give({ text: faster(official('7A'), 'r-02', 2), how: '早 2 帧出房' })
+  await accept(other)
+  const server = { ms: 900, waited_ms: 0 }
+  for (const answer of [(q: Drawing) => drawnBy(q), () => ({ ok: false, failed: 'missed', server })]) {
+    sky.draw = (q) => ({ body: answer(q) })
+    eq(await draw(other), false)
+  }
+  eq([(await row(other)).stage, sky.drawn.length, await drawnRows()], ['listed', 4, 0])
+  eq(await routeIn(other, 'r-02'), undefined)
+})
 test('what a sync brings is shown instead, and takes the other one away', async () => {
   sky.draw = (q) => ({ body: drawnBy(q) })
   const text = faster(official('2B'), 'r-02', 2)
@@ -853,8 +911,8 @@ test('whoever asks in the meantime waits for it, also on another computer', asyn
   await done()
   eq([sky.asked.length, await idleNow()], [1, true])
 })
-test('sent once more it is played once more, and a lead is not played', async () => {
-  const { sendTo, done, going } = quick()
+test('sent once more it is played once more, and a lead is not played, only drawn', async () => {
+  const { site, sendTo, done, going } = quick()
   const dead = faster(official('2B'), 'r-02', 2, { paper: 'die r-02 4' })
   const { id } = (await sendTo(dead)).answer
   await done()
@@ -863,8 +921,16 @@ test('sent once more it is played once more, and a lead is not played', async ()
   await done()
   eq([(await row(id)).stage, sky.asked.length, going.length], ['listed', 2, 2])
   const lead = { kind: 'lead', chapter: '3A', rooms: ['r-02'], how: '再高一点就够到了' }
-  eq((await sendTo(faster(official('3A'), 'r-02', 1), Lin, 'POST', 'submissions', lead)).status, 201)
-  eq([going.length, sky.asked.length], [2, 2])
+  sky.draw = (q) => ({ body: drawnBy(q, ['r-02', 5]) })
+  const two = await sendTo(faster(official('3A'), 'r-02', 1), Lin, 'POST', 'submissions', lead)
+  eq([two.status, going.length, sky.asked.length], [201, 2, 2])
+  // Its keys are drawn as soon as somebody lets it in. That one does not wait for it.
+  const say = (accept: boolean, rev: number) =>
+    ask(Admin, `submissions/${two.answer.id}/decision`, { rev, accept, reason: '再看一眼这里' }, 'POST', site)
+  eq([(await say(true, 1)).status, going.length], [200, 3])
+  await done()
+  eq([sky.asked.length, sky.drawn.at(-1)!.lead, await drawnRows(), await idleNow()], [2, true, 1, true])
+  eq([(await say(false, 2)).status, going.length, await drawnRows()], [200, 3, 0])
 })
 test('nobody answers, or it goes wrong here: it is sent in all the same, and waits', async (t) => {
   const { sendTo, done } = quick()

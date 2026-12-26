@@ -11,18 +11,35 @@ import { route } from './next-world.js'
 export type Body = { chapter: string; tas: string; base?: string; reads?: Record<string, string> }
 type Answer = { status?: number; body?: unknown }
 /** What is asked of the program beside it, that makes routes. */
-export type Drawing = { chapter: string; tas: string; rooms: string[] }
-/** What it says about a file: a route as they are exported, with these rooms only. */
-export const drawnBy = ({ chapter, tas, rooms: want }: Drawing) => {
+export type Drawing = { chapter: string; tas: string; rooms: string[]; lead?: true }
+/** What it says about a file: a route as they are exported, with these rooms only. `dies`: in which room of a lead, and
+ *  how many frames after she came in. Those behind it are not there then. */
+export const drawnBy = ({ chapter, tas, rooms: want }: Drawing, dies?: [room: string, frames: number]) => {
   const [kind] = Object.keys(times(split(tas)))
   const track = route(chapter, tas, {}, kind)
   const name = (id: string) => id.replace(/ \(\d+\)$|#\d+$/, '')
-  const mine = track.房间.filter(([id]) => want.some((w) => name(w) === id))
+  const last = dies ? track.房间.findIndex(([id]) => id === dies[0]) : Infinity
+  const mine = track.房间.filter(([id], i) => i <= last && want.some((w) => name(w) === id))
   // It stops where the next room begins.
   const end = Math.min(track.n, (mine.at(-1)?.[2] ?? 0) + 2) - 1
   return {
     ...{ ok: true, server: { ms: 25, waited_ms: 5 }, version: { commit: 'paper' } },
-    route: { ...track, 段: [{ 行: [0, end] }], 房间: mine },
+    ...(dies && {
+      lead: {
+        finished: false,
+        death: { room: dies[0], frame: dies[1], row: track.房间[last][1] + dies[1] },
+        missed: want.filter((w) => !mine.some(([id]) => id === name(w))),
+      },
+    }),
+    route: {
+      ...{ ...track, 段: [{ 行: [0, end] }], 房间: mine },
+      ...(dies && {
+        事件: [
+          ...track.事件.filter((e) => +e[0] <= track.房间[last][1]),
+          [track.房间[last][1] + dies[1], 'death', dies[0]],
+        ],
+      }),
+    },
   }
 }
 const NAME = /^[\w% +-]{1,40}\.tas$/

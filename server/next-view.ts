@@ -432,6 +432,7 @@ export function ways(
     const kept = mine !== undefined && !(mine === today?.[1] && after !== mine)
     const add = (id: string, name: string, text: string, hash: string) =>
       out.push({ id, name, source: 'atelier', text, hash, route: routeOf(text) })
+    const never = lead && tracks.some((t) => t.sha === own && t.without.includes(room))
     const its = () => {
       if (!own || after === undefined) return
       // When nobody drew its own file, one of ours that had the very same keys there may have been drawn.
@@ -445,6 +446,7 @@ export function ways(
         routeOf(own) || !drawn ? own : drawn.sha.slice(0, 12),
         after,
       )
+      if (never) out.at(-1)!.unreached = true
     }
     if (lead || ((e.sender || left) && !(kept && mine === after))) {
       // Our file does not have it, or has it in another form, and may play the room in a third way.

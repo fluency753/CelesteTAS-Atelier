@@ -1,5 +1,6 @@
 // The picture of a file that a visitor sent in, right after it was let in: the way through its rooms, made by a program
-// in the cloud and cut like the routes of a sync. Once a sync brings those of the file, they are shown instead.
+// in the cloud and cut like the routes of a sync. Once a sync brings those of the file, they are shown instead. The keys
+// that came with a lead are drawn as well, up to where she dies. Nobody played those before.
 import { gunzipSync } from 'node:zlib'
 import type { PoolClient } from 'pg'
 import { CHAPTERS } from '../next/chapters.js'
@@ -27,9 +28,9 @@ export async function undraw(sql: Pick<PoolClient, 'query'>, id?: string) {
   if (id) await sql.query('delete from atelier_desk.drawn where id=$1', [id])
   else await sql.query('delete from atelier_desk.drawn where sha in (select sha from atelier_next.tracks)')
 }
-/** Of the chapters. The program does not know the starts of the others. */
-export const canDraw = (r: { stage: string; kind: string; chapter: string }) =>
-  r.stage === 'listed' && r.kind === 'tas' && CHAPTERS.includes(r.chapter)
+/** Of the chapters. The program does not know the starts of the others. A lead need not have come with a file. */
+export const canDraw = (r: { stage: string; chapter: string; sha: string | null }) =>
+  r.stage === 'listed' && !!r.sha && CHAPTERS.includes(r.chapter)
 
 /** The question for the cloud, and how the answer becomes what is stored. */
 export async function drawing(
@@ -41,7 +42,9 @@ export async function drawing(
   const lines = flat(split(gunzipSync(body).toString()), o.reads, o.path)
   // What comes before the first label has no name to ask for.
   const rooms = entry.before.map(([room]) => room).filter(Boolean)
-  const ask = { chapter, tas: lines.map(([l]) => l).join('\n'), rooms }
+  const lead = entry.status === 'lead'
+  // With `lead` it stops where she dies, and has only the rooms that she gets to.
+  const ask = { chapter, tas: lines.map(([l]) => l).join('\n'), rooms, ...(lead && { lead }) }
   async function store(track: Track): Promise<Drawn> {
     const names = [...new Set([...track.房间.map(([name]) => name), ...Object.keys(track.mv)])]
     const maps = await rows<{ room: string; body: Buffer }>(
@@ -52,12 +55,20 @@ export async function drawing(
       track,
       lines,
       new Map(maps.map((m) => [m.room, asMap(JSON.parse(gunzipSync(m.body).toString()))])),
+      lead,
     )
-    const { d, pieces } = kept(all, rooms)
+    const { d, pieces, lost } = kept(all, rooms)
     check(pieces.length > 0, 'NOTHING_DRAWN', 500)
     // Somebody's browser keeps a piece for a while. Drawn in another way it has another address.
     const made = 'cloud-' + hash(Buffer.concat(pieces)).slice(0, 12)
-    return { sha: sha.slice(0, 12), d: { made, source: 'atelier', frames: track.总计时, ...d }, pieces }
+    const info = {
+      made,
+      source: 'atelier' as const,
+      frames: track.总计时,
+      ...d,
+      ...(lead && { without: lost }),
+    }
+    return { sha: sha.slice(0, 12), d: info, pieces }
   }
   return { ask, store }
 }

@@ -356,7 +356,7 @@ export function openapi(origin: string, cloud = false) {
     add(
       'post',
       '/submissions/{id}/draw',
-      'Has the rooms of one drawn that is listed, and says whether they are. Of chapters only. With a token /judge does it as well.',
+      'Has the rooms of one drawn that is listed, and says whether they are. Of chapters only, and of a lead only when it has a file. With a token /judge does it as well.',
       { token: true },
     )
   }

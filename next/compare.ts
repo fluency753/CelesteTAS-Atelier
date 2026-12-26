@@ -948,7 +948,7 @@ export function mount(el: HTMLElement, compared: Compared[], o: Options) {
     if (o.fresh) return '刚选的文件还没有路线，先只比按键。'
     if (routes) {
       const [none, shown] = A.route ? [B, A] : [A, B]
-      return `${none.short}还没导出路线，图里只有${shown.short}。按键照样能比。`
+      return `${none.short}${none.unreached ? '没走到这间房' : '还没导出路线'}，图里只有${shown.short}。按键照样能比。`
     }
     if (place.never) return '这间房没有路线，只能看按键。'
     return solo ? '官方现在这一版的路线还没导出，先只看按键。' : '选的这两版的路线还没导出，先只比按键。'

@@ -837,14 +837,14 @@ export function deskRoutes(
       await changed(sql)
     })
   }
-  /** Has the rooms of a file drawn that the simulator let in, once. It is only a picture: whatever goes wrong with it,
-   *  the file stays in the list, and the sync brings one later. */
+  /** Has the rooms of a file drawn that the simulator let in, or that came with a lead, once. It is only a picture:
+   *  whatever goes wrong with it, the file stays in the list. For one that saves something the sync brings one later. */
   async function drawNow(r: Row, cloud: Cloud) {
     const say = (what: string, ms?: number) => {
       if (!tryOut) console.log('Atelier draw', { id: r.id, what, ms })
     }
     const done = async () => (await rows<{ yes: boolean }>(IS_DRAWN, [r.sha]))[0].yes
-    if (!canDraw(r) || simulatedOf(r.log)?.is !== 'passed' || (await done())) return
+    if (!canDraw(r) || (r.kind === 'tas' && simulatedOf(r.log)?.is !== 'passed') || (await done())) return
     if (!(await take(DRAWING.lost, DRAWING.a_day))) return say('nothing left')
     let cost = 0
     try {
@@ -910,7 +910,7 @@ export function deskRoutes(
       if (now) await drawNow(now, cloud)
     })
   /** What is sent in is played by itself, and drawn when that lets it in. Nobody has to come back and ask for it: not
-   *  every program does, and a page can be closed. */
+   *  every program does, and a page can be closed. A lead is only drawn, once somebody let it in. */
   const atOnce = (id: string) =>
     cloud &&
     later(async () => {
@@ -924,17 +924,18 @@ export function deskRoutes(
       }
     })
   if (cloud) {
-    const mine = async (c: Context) => {
+    /** One that whoever asks can see: their own, or for a reviewer any. */
+    const seen = async (c: Context) => {
       const a = await writer(c)
       await db.quota(a.user.id, 'desk-read', 240)
-      const r = await one(c, a)
-      return own(r, a) ? { a, r } : missing()
+      return { a, r: await one(c, a) }
     }
     app.post(
       '/api/next/submissions/:id{[0-9][a-z0-9-]*}/judge',
       on(async (c) => {
         const begun = Date.now()
-        const { a, r } = await mine(c)
+        const { a, r } = await seen(c)
+        if (!own(r, a)) return missing()
         await settle(r, cloud)
         const now = await one(c, a)
         // A page says how it went and asks for the picture then. A program does not come back for that.
@@ -945,7 +946,7 @@ export function deskRoutes(
     app.post(
       '/api/next/submissions/:id{[0-9][a-z0-9-]*}/draw',
       on(async (c) => {
-        const { r } = await mine(c)
+        const { r } = await seen(c)
         await picture(r.id, cloud)
         const [{ yes }] = await rows<{ yes: boolean }>(IS_DRAWN, [r.sha])
         return c.json({ drawn: yes })
@@ -965,7 +966,7 @@ export function deskRoutes(
       })
       const why = accept ? undefined : words(reason, 'reason', '退回的原因', LIMITS.reason)
       const known = await site.known()
-      await tx(async (sql) => {
+      const { kind } = await tx(async (sql) => {
         await lock(sql, 'decisions')
         const r = await one(c, a, sql)
         check(!a.ids.includes(r.owner), 'SELF_REVIEW', 403, { say: '自己交的不能自己审，要另一位管理员来。' })
@@ -987,7 +988,9 @@ export function deskRoutes(
           await undraw(sql, r.id)
         }
         if (accept || r.stage === 'listed') await changed(sql)
+        return r
       })
+      if (accept && kind === 'lead') await atOnce(c.req.param('id')!)
       return c.json({ id: c.req.param('id') })
     }),
   )

@@ -111,6 +111,8 @@ const Drew = z.discriminatedUnion('ok', [
   z.object({
     ok: z.literal(true),
     route: z.looseObject({ 格式: z.literal('celeste-route/2') }),
+    /** Of a lead only: where she died, and which rooms she did not get to. */
+    lead: z.looseObject({ missed: z.array(z.string()) }).optional(),
     server: Server,
   }),
   z.object({ ok: z.literal(false), failed: z.string().max(40).default('?'), server: Server }),
@@ -119,12 +121,15 @@ const Drew = z.discriminatedUnion('ok', [
  *  program for that is beside the one that plays files. */
 export async function route(
   cloud: Cloud,
-  q: { chapter: string; tas: string; rooms: string[] },
+  q: { chapter: string; tas: string; rooms: string[]; lead?: boolean },
   signal: AbortSignal,
 ): Promise<{ took: number; track?: Track; why?: string }> {
   const { took, data, why } = await ask(cloud, new URL('route', cloud.url), q, Drew, DRAWING.lost, signal)
   if (!data) return { took, why }
-  return data.ok ? { took, track: data.route as unknown as Track } : { took, why: data.failed }
+  if (!data.ok) return { took, why: data.failed }
+  // One that does not know leads goes on where she is dead.
+  if (q.lead && !data.lead) return { took, why: 'knows no leads' }
+  return { took, track: data.route as unknown as Track }
 }
 
 /* ---------- what came of it ---------- */

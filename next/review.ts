@@ -60,14 +60,13 @@ export async function playNow(list: Sent[], still: () => boolean) {
   if (still()) again()
 }
 
-/** Its rooms can be drawn: the simulator let it in, and nothing of that kind is there yet. */
+/** Its rooms can be drawn: the simulator let it in, or it is a lead with keys, and nothing of that kind is there yet. */
 const undrawn = (e: SentPage) =>
   !!INDEX.at_once &&
-  e.mine &&
   e.stage === 'listed' &&
-  e.simulated?.is === 'passed' &&
+  (e.kind === 'lead' ? !!e.file : e.simulated?.is === 'passed') &&
   CHAPTERS.includes(e.chapter) &&
-  !!e.entry?.compare.some((r) => r.versions.some((v) => v.id === 'new' && !v.route))
+  !!e.entry?.compare.some((r) => r.versions.some((v) => v.id === 'new' && !v.route && !v.unreached))
 /** Has them drawn, and then shows the page anew. */
 async function drawNow(e: SentPage, still: () => boolean) {
   if (!undrawn(e) || asked.has('draw ' + e.id)) return
@@ -75,6 +74,7 @@ async function drawNow(e: SentPage, still: () => boolean) {
   const { drawn } = await ask<{ drawn: boolean }>(`submissions/${e.id}/draw`, {}).catch(() => ({
     drawn: false,
   }))
+  if (!drawn && !e.mine) return
   if (drawn) await relist()
   // Whoever went on to the public page in the meantime sees it come there.
   if (still() || (drawn && location.hash === '#' + e.id)) again()
@@ -200,23 +200,26 @@ function own(e: SentPage): Html {
             : INDEX.at_once
               ? '这会儿放不了，晚点会自动审，不用再交。'
               : '会自动用模拟器从头放一遍，一般几分钟出结果，有时要等几个小时。放通过就公开，没通过再等管理员看。'
-  const picture = !CHAPTERS.includes(e.chapter)
+  const state = !CHAPTERS.includes(e.chapter)
     ? ''
     : !undrawn(e)
       ? '画面做好了，就在下面。'
       : asked.has('draw ' + e.id)
-        ? '画面要等实机放过再有。'
+        ? lead
+          ? '画面这次没做成。'
+          : '画面要等实机放过再有。'
         : '画面正在做，几秒就好。'
+  const picture = state && `<span role="status">${state}</span>`
   const at = cloud && sim === 'failed' ? '没放通过。' : cloud && sim === 'passed' ? '放过了。' : '待审。'
   const first = {
     waiting: `<b>${told() || at}</b><span role="status">${waits}</span>`,
     returned: `<b>${last === 'failed' ? '实机没对上，' : ''}${out ? '从列表里撤下来了' : '退回了'}。</b>改好再交，会再审一遍。`,
     listed: lead
-      ? '<b>进列表了。</b>谁都看得到。'
+      ? `<b>进列表了。</b>谁都看得到。${INDEX.at_once && e.file ? picture : ''}`
       : e.played
         ? '<b>进列表了，实机验过。</b>'
         : cloud && sim === 'passed'
-          ? `<b>过了，快 ${e.frames} 帧，已经进列表。</b>还差在真实游戏里从头放一遍，放过了会标成实机验过。${picture && `<span role="status">${picture}</span>`}`
+          ? `<b>过了，快 ${e.frames} 帧，已经进列表。</b>还差在真实游戏里从头放一遍，放过了会标成实机验过。${picture}`
           : `<b>进列表了，待实机。</b>${sim === 'passed' ? '模拟器里从头放到尾过了，' : ''}等人在真实游戏里从头跑一遍。`,
     withdrawn: e.replaced_by
       ? `<b>收起来了。</b>你后来交的 ${link(e.replaced_by)} 在同一处省得更多。旧网址会跳到那一条。`
@@ -383,8 +386,9 @@ function decide(e: SentPage): Html {
     ...q,
     after() {
       q.after!()
-      if (!e.can.decide) return
       const desk = $('.desk')
+      void drawNow(e, () => desk.isConnected && !document.querySelector<HTMLTextAreaElement>('#why')?.value)
+      if (!e.can.decide) return
       const yes = document.querySelector<HTMLButtonElement>('#yes')
       const why = $<HTMLTextAreaElement>('#why')
       const back = $<HTMLButtonElement>('.no button')

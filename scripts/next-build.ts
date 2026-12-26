@@ -1024,6 +1024,7 @@ export async function build(
         commit,
         frames: t.总计时,
         ...d,
+        ...(lead && { without: lost }),
       },
       pieces,
     })

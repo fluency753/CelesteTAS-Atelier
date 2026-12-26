@@ -12,7 +12,7 @@ import { hash, uid } from '../server/core.js'
 import { makeApp } from '../server/http.js'
 import type { Page as Entry } from '../next/api.js'
 import { cloud, drawnBy } from './next-cloud.js'
-import { change as edit } from './next-world.js'
+import { ROOMS, change as edit } from './next-world.js'
 import { fill } from './next-site.js'
 import { ZIP } from './old-archive.js'
 import { put, rowOf } from './rows.js'
@@ -714,6 +714,37 @@ try {
     await desk.getByText('放过了。').waitFor()
     assert.match(await desk.innerText(), /并进收录版快几帧要另外算.*算好自动进列表，不用再交。/)
     await fits(p, 'a file that waits to be counted')
+
+    // The keys of a lead are not played. They are drawn once it is let in, up to where she dies.
+    await env.db.pool.query("delete from atelier.quotas where id like 'judge-ms:%'")
+    sky.draw = (q) => ({ body: drawnBy(q, ['r-01', 5]) })
+    const line = ROOMS['2B'][1][1][1]
+    const text = edit(repo.at(repo.head, '2B.tas')!, [[line, [line.replace(/\d+/, (n) => `${+n - by}`)]]], by)
+    const lead = { kind: 'lead', chapter: '2B', rooms: ['r-01', 'r-02'], how: '第二间早起跳', by: 'X', text }
+    const res = await p.request.post(there + '/api/next/submissions', {
+      headers: { origin: there },
+      data: lead,
+    })
+    const { id: hint } = (await res.json()) as { id: string }
+    await to('/#mine-' + hint)
+    await desk.getByText('等管理员看，通过以后才公开。').waitFor()
+    const boss = await person('quick-boss-' + width, { role: 'admin' })
+    const yes = await fetch(`${there}/api/next/submissions/${hint}/decision`, {
+      method: 'POST',
+      headers: { cookie: 'atelier=' + boss, origin: there, 'content-type': 'application/json' },
+      body: JSON.stringify({ rev: 1, accept: true }),
+    })
+    eq(yes.status, 200)
+    await to('/#mine-' + hint)
+    await desk.getByText('画面做好了，就在下面。').waitFor()
+    await to('/#' + hint)
+    await p.locator('.cmp[aria-busy=false]').waitFor()
+    await p.locator('#what').filter({ hasText: '乙死在第 5 帧。' }).waitFor()
+    await fits(p, 'a lead that was drawn')
+    await p.locator('#rms button').nth(1).click()
+    await p.getByText('这条线索没走到这间房，图里只有官方版。按键照样能比。').waitFor()
+    await fits(p, 'a room where she never comes')
+    sky.draw = undefined
     await env.db.pool.query('delete from atelier_desk.submissions where owner=$1', ['quick-' + width])
     // Two times nobody answered. After that there is not enough left of the day for another one.
     await env.db.pool.query("delete from atelier.quotas where id like 'judge-ms:%'")
