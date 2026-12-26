@@ -54,7 +54,7 @@ import { baseline } from '../next/baselines.js'
 import { comments, forbidden, mostOf } from '../next/desk.js'
 import { KEYS, inside, readLeads, type Lead } from './next-leads.js'
 import { packs, type Packed } from './next-pack.js'
-import { complete, piece, type Under } from './next-split.js'
+import { complete, piece, put as putInto, type Under } from './next-split.js'
 import { wholeRuns } from './next-whole.js'
 
 /** Raise this when the way routes are cut changes, so that a sync replaces the pieces. */
@@ -91,7 +91,8 @@ type Row = {
     编号?: string
     /** Where that is several changes there is a row for each, and this says which one it is. */
     第几条?: number
-    /** Which file of ours 单处文件 was made from. Without this it is the official one. */
+    /** Which file of ours 单处文件 was made from. Without this it is the official one. In the chapters only what visitors
+     *  sent in has it. In a file of another kind ours can stand on top of theirs. */
     照收录版?: { 帧: number; sha256: string } | null
   }[]
   核对: { 实机: string }
@@ -417,6 +418,27 @@ export async function build(
       commit: hits.at(-1)!.commit,
     }
   }
+  /** The official version under the file of ours that a change was put into, where the site knows it. */
+  const versionUnder = (id: string, { 照收录版: on }: Listing) => {
+    const known = [chapters.find((c) => c.id === id), before.chapters?.get(id)]
+    const from = known
+      .flatMap((c) => (c && 'ours' in c ? collected(c) : []))
+      .find((m) => m.sha === on?.sha256)
+    return from && versionAt(id, from.commit)
+  }
+  /** What the file of one change was made from. `n`: the official version. */
+  const under = async (id: string, n: number, { 照收录版: on }: Listing): Promise<Under> => {
+    const f = await openFiles(id, n)
+    const base = baseOf(id, n, f)
+    if (!on) return { f, base }
+    const sha = on.sha256.slice(0, 12)
+    const body = files.get(on.sha256)?.body ?? (await before.file?.(on.sha256))
+    must(body, `网站上没有 ${on.帧} 帧的那份收录版（${sha}）`)
+    const lines = split(body.toString())
+    const time = times(lines)[base.timing]
+    must(time?.frames === on.帧, `${sha} 那份收录版是 ${time?.frames} 帧，清单写的是 ${on.帧}`)
+    return { f, base, on: { ...time, sha: on.sha256, name: `${id}_${sha}.tas`, file: withOurs(f, lines) } }
+  }
   /** The changes in one file, and all of them together. `n`: the official version they were made on. `told`:
    *  what the list itself says about each. Gives back how many frames they save. */
   const take = async (id: string, x: Row, n: number, told?: string[]) => {
@@ -466,6 +488,16 @@ export async function build(
     const now = new Set(o.history.v[n][5].map((k) => o.history.h[k].split('|')[0].split('#')[0]))
     const named = live.map((c) => names(c.房间, now))
     const singles = live.map((c) => (c.单处文件 ? split(read(c.单处文件).toString()) : null))
+    /** Those of ours that were put into a file of ours, and not into the official one. */
+    const onOurs = new Map<Listing, ReturnType<typeof putInto>>()
+    for (const [i, c] of live.entries()) {
+      if (c.编号 || !c.照收录版) continue
+      const file = singles[i]
+      must(file, `${id} ${c.房间}：写着照收录版改的，要有单处文件`)
+      onOurs.set(c, putInto(`${id} ${c.房间} `, named[i], file, await under(id, versionUnder(id, c) ?? n, c)))
+    }
+    /** Its file has more than this one change that the official one does not have. */
+    const more = (c: Listing) => !!c.编号 || onOurs.has(c)
     const own: Change[][] = live.map((c, i) => {
       if (!singles[i]) return []
       const others = new Set(named.filter((_, j) => j !== i).flat())
@@ -473,9 +505,9 @@ export async function build(
         const room = b.room.split('#')[0]
         // What a visitor sent in stays as it was made. Where the official file went on since, the rest of it is
         // only an older version of that.
-        return named[i].includes(room) || (!c.编号 && !others.has(room))
+        return named[i].includes(room) || (!more(c) && !others.has(room))
       })
-      must(blocks.length, `${id} ${c.房间}：单处文件和官方版没有不同`)
+      must(blocks.length || onOurs.has(c), `${id} ${c.房间}：单处文件和官方版没有不同`)
       return blocks
     })
     // Two changes can meet on the same lines. Then neither is in our file the way it was found: the room was
@@ -494,12 +526,13 @@ export async function build(
     const asRun = (): Change[] => (met.size ? diff(f, lines).filter((b) => met.has(b.room)) : [])
     const inOurs = (blocks: Change[]) => [...blocks.filter((b) => !met.has(b.room)), ...asRun()]
     // And where a visitor sent in a whole file that was made without ours, and that is the one we have now: what
-    // was ours in a room is gone, also when it was on other lines, or when they left that room as it was.
+    // was ours in a room is gone, also when it was on other lines, or when they left that room as it was. The same
+    // where ours went on with a file that has theirs.
     const keysIn = (l: string[], reads = f.reads) => new Map(fingerprints(rooms(flat(l, reads, f.name))))
     const put = apply(f, inOurs(own.flat()))
     const [full, pieces] = [keysIn(lines), keysIn(put.lines, put.reads)]
     live.forEach((c, i) => {
-      if (!c.编号 || !singles[i]) return
+      if (!more(c) || !singles[i]) return
       const theirs = keysIn(singles[i])
       for (const [room, h] of full)
         if (named[i].includes(room.split('#')[0]) && theirs.get(room) === h && pieces.get(room) !== h)
@@ -539,7 +572,8 @@ export async function build(
     )
 
     const made = live.map((c, i) => {
-      const s = shape(f, own[i])
+      const top = onOurs.get(c)
+      const s = top?.entry ?? shape(f, own[i])
       const about = said.filter(
         (t) => t.chapter === id && t.frames === c.帧 && t.rooms.join() === [...s.rooms].sort().join(),
       )
@@ -555,7 +589,7 @@ export async function build(
       const text = told ? { how: inOurWords(told[x.改动.indexOf(c)]), flag: undefined } : line
       const sent = sentIn(id, c, named[i])
       const by = sent?.by ?? signed(c.谁找到的)
-      return { c, blocks: own[i], s, text, single: singles[i], sent, by }
+      return { c, blocks: top?.entry.blocks ?? own[i], s, text, single: singles[i], sent, by, top }
     })
     const entered = made.filter((m) => !m.sent)
     const stem = (m: (typeof made)[number]) => {
@@ -612,7 +646,7 @@ export async function build(
     made.forEach((m, i) => {
       const was = before.entries.find((e) => e.id === ids[i])
       const same = (byRoom: boolean) => keysWith(was!.blocks!, byRoom) === keysWith(own[i], byRoom)
-      if (!was?.blocks || was.base.text !== base.text || !same(false)) return
+      if (m.top || !was?.blocks || was.on || was.base.text !== base.text || !same(false)) return
       if (!same(true)) return void relabelled.push(was.id)
       own[i] = m.blocks = was.blocks
       m.s = shape(f, was.blocks)
@@ -632,6 +666,25 @@ export async function build(
       // Less of it is left than the last time: then there may be no sentence about the rest.
       const say = m.text ?? extra.texts[id2] ?? (caught && was)
       must(say, `${id2}：没有说明。在说明汇总里补一行，或者写进 extra.json 的 texts`)
+      const common = {
+        id: id2,
+        chapter: id,
+        part: partOf(m.c.房间),
+        frames: m.c.帧,
+        status: 'verified',
+        how: say.how,
+        by: m.by,
+        detail: 'detail' in say ? say.detail : undefined,
+        caught,
+        flag: 'flag' in say ? say.flag : undefined,
+      } satisfies Partial<Entry>
+      // Its file is the one that was played, and what it was put into has its own page.
+      if (m.top) {
+        const { entry, time } = m.top
+        const kept = keep(id, m.c.单处文件.replace(/^.*[\\/]/, ''), read(m.c.单处文件))
+        const download = { ...time, ...kept, needs: readsOf(m.single!), replayed: 'game' as const }
+        return { ...common, ...entry, alone: true, with: [], download }
+      }
       const group = [i, ...(note.with ?? []).map((w) => ids.indexOf(w))]
       must(!group.includes(-1), `${id2}：要一起用的那一处不在这一章里`)
       const together = group.flatMap((k) => own[k])
@@ -655,23 +708,14 @@ export async function build(
             )
       const n2 = m.s.rooms.length
       return {
-        id: id2,
-        chapter: id,
+        ...common,
         rooms: m.s.rooms,
-        part: partOf(m.c.房间),
         order: first[i],
-        frames: m.c.帧,
-        status: 'verified',
-        how: say.how,
-        by: m.by,
         base,
         before: m.s.before,
         after: m.s.after,
         alone: note.alone !== undefined ? note.alone : m.single || alone ? true : null,
         with: note.with ?? [],
-        detail: 'detail' in say ? say.detail : undefined,
-        caught,
-        flag: 'flag' in say ? say.flag : undefined,
         alone_note:
           note.alone_note ??
           (n2 > 1 ? `${'零一两三四五六七八九'[n2] ?? n2}间要一起套，整章快 ${m.c.帧} 帧` : undefined),
@@ -720,26 +764,6 @@ export async function build(
     const own = versionOf(o, parent.base.text)
     const { reads, name } = await openFiles(id, own)
     const theirs = new Map(fingerprints(rooms(flat(split(text), reads, name))))
-    const mine = [chapters.find((c) => c.id === id), before.chapters?.get(id)].flatMap((c) =>
-      c && 'ours' in c ? collected(c) : [],
-    )
-    /** What the file of one of them was made from. */
-    const under = async (version: number, on: Listing['照收录版']): Promise<Under> => {
-      const f = await openFiles(id, version)
-      const base = baseOf(id, version, f)
-      if (!on) return { f, base }
-      const from = mine.find((m) => m.sha === on.sha256)
-      const body = files.get(on.sha256)?.body ?? (await before.file?.(on.sha256))
-      must(body, `网站上没有 ${on.帧} 帧的那份收录版（${on.sha256.slice(0, 12)}）`)
-      const lines = split(body.toString())
-      const time = times(lines)[base.timing]
-      must(
-        time?.frames === on.帧,
-        `${on.sha256.slice(0, 12)} 那份收录版是 ${time?.frames} 帧，清单写的是 ${on.帧}`,
-      )
-      const called = from?.name ?? `${id}_${on.sha256.slice(0, 12)}.tas`
-      return { f, base, on: { ...time, sha: on.sha256, name: called, file: withOurs(f, lines) } }
-    }
     const out: Entry[] = []
     for (const p of all) {
       const was = before.entries.find((e) => e.id === `${parent.id}-${p.nth}`)
@@ -751,16 +775,17 @@ export async function build(
       const body = read(p.c.单处文件)
       const lines = split(body.toString())
       // Like everything that was sent in it stays as it was made, also when the official file has gone on since.
-      const from = mine.find((m) => m.sha === p.c.照收录版?.sha256)?.commit
-      const versions = from
-        ? [versionAt(id, from)]
-        : [n, was ? versionOf(o, was.base.text) : -1, own].filter(
-            (v, i, all) => v >= 0 && all.indexOf(v) === i,
-          )
+      const from = versionUnder(id, p.c)
+      const versions =
+        from !== undefined
+          ? [from]
+          : [n, was ? versionOf(o, was.base.text) : -1, own].filter(
+              (v, i, all) => v >= 0 && all.indexOf(v) === i,
+            )
       let why: unknown
       for (const v of versions)
         try {
-          const { time, ...made } = piece(parent, theirs, p, all.length, lines, await under(v, p.c.照收录版))
+          const { time, ...made } = piece(parent, theirs, p, all.length, lines, await under(id, v, p.c))
           const kept = keep(id, p.c.单处文件.replace(/^.*[\\/]/, ''), body)
           out.push({ ...made, download: { ...time, ...kept, needs: readsOf(lines), replayed: 'game' } })
           why = undefined
@@ -1227,6 +1252,9 @@ export async function build(
   // One that nobody drew anew, or whose list cannot be read, keeps what the site has.
   for (const e of entries.filter((e) => e.status === 'lead' && e.download))
     if (before.tracks.has(e.download!.sha.slice(0, 12))) keeps.push(e.download!.sha.slice(0, 12))
+  // Nobody draws what was ours in a file of another kind, but it was drawn while it was the one. Whatever was put into
+  // it is still held against it.
+  for (const e of onward) if (before.tracks.has(e.on!.sha.slice(0, 12))) keeps.push(e.on!.sha.slice(0, 12))
   // Ours as it was before. Each room that is another one than the official today is taken from the last file
   // that played it neither like that nor the way ours does now.
   const since = (t: Earlier) => `${t.上线.padEnd(19, ' ')} ${t.换下 ?? '~'}`

@@ -39,7 +39,10 @@ const repo = world()
 const many = (n: number): [string, string[]] => ['r-0' + n, [`${20 + n},R`, `${10 + n},R,J`]]
 const FIVE = [1, 2, 3, 4, 5].map(many)
 const NINE = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(many)
-repo.commit('More rooms', { '6C.tas': timed(FIVE), '8C.tas': timed(NINE) }, day(1))
+/** And a file of another kind that has as many. */
+const NMG = NINE.map(([room, l]): [string, string[]] => [room.replace('r', 'n'), l])
+const more = { '6C.tas': timed(FIVE), '8C.tas': timed(NINE), '9NMG.tas': timed(NMG) }
+repo.commit('More rooms', more, day(1))
 /** The official file of a chapter, with the first line of a room some frames shorter. */
 function faster(chapter: string, room: string, by: number, sha = repo.head) {
   const text = repo.at(sha, chapter + '.tas')!
@@ -138,7 +141,7 @@ test('what visitors sent in: the commands, their account and the backup', async 
     before: string[] = [],
     routes = false,
     /** One of another kind: its text, and what the list says about it. */
-    kind?: { text: string; row: { 我们: { 文件: string } } },
+    kind?: { text: string; row: { 我们: { 文件: string } }; files?: Record<string, string> },
     /** Gets what the command says besides. */
     notes: string[] = [],
   ) => {
@@ -160,6 +163,7 @@ test('what visitors sent in: the commands, their account and the backup', async 
     if (kind) {
       mkdirSync(join(dir, '别的种类'))
       writeFileSync(join(dir, kind.row.我们.文件), kind.text)
+      for (const [name, text] of Object.entries(kind.files ?? {})) writeFileSync(join(dir, name), text)
       writeFileSync(join(dir, '别的种类.json'), JSON.stringify({ 稿子: [kind.row] }))
     }
     const have = await load(mine)
@@ -168,7 +172,7 @@ test('what visitors sent in: the commands, their account and the backup', async 
     )
     const known = {
       ...{ entries: [...have.entries.values()], tracks: have.tracks, sent: have.sent },
-      ...{ file: fileOf(mine), theirs: theirsOf(mine) },
+      ...{ chapters: have.chapters, came: have.came, file: fileOf(mine), theirs: theirsOf(mine) },
     }
     const own = ['4c-r-01', '4c-r-02', '2b-r-01-2', '3c-r-01', '3c-r-02']
     const texts = Object.fromEntries(own.map((id) => [id, { how: '早 1 帧起跳' }]))
@@ -677,6 +681,117 @@ test('what visitors sent in: the commands, their account and the backup', async 
     eq((await ask<Page>('Kai', id + '.json')).answer.merged!.state, 'now')
     eq(await sync(ours('r-01')), [[], []])
     await host.query('delete from atelier_desk.submissions where id=any($1)', [[id, chapter]])
+  })
+  await t.test('ours on top of what a visitor sent in, in a file of another kind', async () => {
+    const file = (...less: [room: number, line: number, by: number][]) =>
+      timed(
+        NMG.map(([room, l], n) => [
+          room,
+          l.map((x, i) =>
+            x.replace(/^\d+/, (k) => String(+k - (less.find((y) => y[0] === n && y[1] === i)?.[2] ?? 0))),
+          ),
+        ]),
+      )
+    const official = file()
+    const clockOf = (s: string) => {
+      const { time, frames } = times(split(s))['章节计时']!
+      return { 种类: '章节计时', 时间: time, 帧: frames }
+    }
+    const total = clockOf(official).帧
+    type Own = { 房间: string; 帧: number; single?: string; under?: string; 编号?: string }
+    const kind = (text: string, list: Own[]) => {
+      const name = (o: Own) => `别的种类/9NMG_${o.房间.replaceAll('、', '_')}_${o.帧}f.tas`
+      const row = {
+        稿: '9NMG',
+        用谁的房间图: '9',
+        官方: { 计时: clockOf(official), 'SHA-256': hash(official) },
+        我们: { 计时: clockOf(text), 文件名: '9NMG.tas', 文件: '别的种类/9NMG.tas', 'SHA-256': hash(text), 比官方快几帧: total - clockOf(text).帧 }, // prettier-ignore
+        改动: list.map((o) => ({
+          ...{ 房间: o.房间, 帧: o.帧, 编号: o.编号, 说明: '早一点起跳', 状态: '在用', 也用在: [] },
+          ...{ 谁找到的: o.编号 ? 'Player C' : '甲会话', 单处文件: o.single && name(o) },
+          照收录版: o.under && { 帧: clockOf(o.under).帧, sha256: hash(o.under) },
+        })),
+        核对: { 实机: '通过 2030-01-04' },
+      }
+      const files = Object.fromEntries(list.flatMap((o) => (o.single ? [[name(o), o.single]] : [])))
+      return { text, row, files }
+    }
+    const theirs = file([0, 0, 2], [1, 0, 1])
+    const id = await decide(await send({ kind: 'tas', text: theirs, how: '两间都早一点' }), true)
+    const c = { id, rooms: ['n-01', 'n-02'], frames: 3, into: 'official', on: 'official' }
+    eq((await count(host, c, true, repo.fetch)).at(-1), '写好了。')
+    await played(host, [id], true)
+    const first: Own = { 房间: 'n-01、n-02', 帧: 3, single: theirs, 编号: id }
+    eq(await sync(ours('r-01'), {}, [], false, kind(theirs, [first])), [[], []])
+
+    const drawnOnce = hash(theirs).slice(0, 12)
+    const track = { sha: drawnOnce, made: 'x', labels: { 'n-02': 0 }, rooms: ['n-02'] }
+    await host.query('insert into atelier_next.tracks(sha,chapter,d) values($1,$2,$3)', [drawnOnce, '9NMG', track]) // prettier-ignore
+
+    // Two of ours are put into that one, the first in a room that is theirs already.
+    const ourOwn: Own[] = [
+      { 房间: 'n-02', 帧: 1, single: file([0, 0, 2], [1, 0, 1], [1, 1, 1]), under: theirs },
+      { 房间: 'n-03', 帧: 2, single: file([0, 0, 2], [1, 0, 1], [2, 0, 2]), under: theirs },
+    ]
+    const both = file([0, 0, 2], [1, 0, 1], [1, 1, 1], [2, 0, 2])
+    const ids = ['9nmg-n-02', '9nmg-n-03']
+    eq(await sync(ours('r-01'), {}, [], false, kind(both, [first, ...ourOwn])), [ids, []])
+    await sync(ours('r-01'), {}, [], false, kind(both, [first, ...ourOwn]))
+    eq(changes, 0, 'nothing more to write')
+    const page = async (id: string) => (await ask<Page>('Kai', id + '.json')).answer
+    const all = await Promise.all([id, ...ids].map(page))
+    eq(
+      all.map((p) => [p.frames, p.status, p.made_on?.frames, p.download!.frames, p.download!.replayed]),
+      [
+        [3, 'verified', undefined, total - 3, 'game'],
+        [1, 'verified', total - 3, total - 4, 'game'],
+        [2, 'verified', total - 3, total - 5, 'game'],
+      ],
+    )
+    eq(all.map((p) => p.merged!.state), ['now', 'now', 'now']) // prettier-ignore
+    const [, second, third] = all
+    eq(
+      [second.sender, second.by, second.alone, second.with],
+      [undefined, ['Player A with Model X'], true, []],
+    )
+    // The lines are those of the file it was put into, and that is what it is held against at first.
+    eq(second.changes!.map((x) => [x.room, x.old, x.new]), [['n-02', ['12,R,J'], ['11,R,J']]]) // prettier-ignore
+    eq(second.compare.map((r) => [r.room, r.against, r.versions.find((v) => v.id === r.against)?.name]), [['n-02', 'on', '改自的收录版']]) // prettier-ignore
+    eq(
+      third.compare.map((r) => [r.room, r.against]),
+      [['n-03', 'on']],
+    )
+    const text = async (sha: string) => (await ask<TextPage>('Kai', `text/9nmg/${sha}.json`)).answer.lines
+    eq(await text(hash(ourOwn[0].single!).slice(0, 12)), split(ourOwn[0].single!))
+    const { answer: whole } = await ask<FilePage>('Kai', 'official/9nmg.json')
+    eq([whole.ours!.faster_by, whole.ours!.done], [6, [id, ...ids]])
+    eq(whole.versions!.map((v) => [v.change, v.places.map((e) => e.id)]), [[-3, [id]], [-3, ids]]) // prettier-ignore
+
+    // One more on top of that: those before still say what they were made from.
+    const last: Own = { 房间: 'n-04', 帧: 1, single: file([0, 0, 2], [1, 0, 1], [1, 1, 1], [2, 0, 2], [3, 0, 1]), under: both } // prettier-ignore
+    eq(await sync(ours('r-01'), {}, [], false, kind(last.single!, [first, ...ourOwn, last])), [
+      ['9nmg-n-04'],
+      [],
+    ])
+    eq((await Promise.all([...ids, '9nmg-n-04'].map(page))).map((p) => [p.made_on!.frames, p.merged!.state]), [[total - 3, 'now'], [total - 3, 'now'], [total - 6, 'now']]) // prettier-ignore
+
+    // What does not fit holds up only this file: the site keeps what it has.
+    const off = async (more: Partial<Own>, why: RegExp) => {
+      const said: string[] = []
+      const list = [first, ...ourOwn, { ...last, ...more }]
+      eq(await sync(ours('r-01'), {}, [], false, kind(last.single!, list), said), [[], []])
+      assert.match(said.find((s) => s.startsWith('9NMG ')) ?? '', why)
+    }
+    await off({ single: undefined }, /先不换，网站上留着原来的：9NMG n-04：写着照收录版改的，要有单处文件$/)
+    await off({ under: theirs }, /9NMG n-04 的单处文件里，n-02、n-03 也和收录版（\d+ 帧）不一样$/)
+    await off({ under: official }, /网站上没有 \d+ 帧的那份收录版（[0-9a-f]{12}）$/)
+    eq((await page('9nmg-n-04')).merged!.state, 'now')
+    // What was ours was drawn while it was the one. Nobody draws it anew, and it is still compared with.
+    eq((await host.query('select sha from atelier_next.tracks')).rows, [{ sha: drawnOnce }])
+    await host.query("delete from atelier_next.entries where chapter='9NMG'")
+    await host.query("delete from atelier_next.chapters where id='9NMG'")
+    await host.query('delete from atelier_next.tracks')
+    await host.query('delete from atelier_desk.submissions where id=$1', [id])
   })
   await t.test('nobody else sees it before it is counted', async () => {
     const id = await file('8B', 'r-02', 2)

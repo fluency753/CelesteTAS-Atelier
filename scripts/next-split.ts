@@ -41,18 +41,9 @@ export function complete(whole: Pick<Entry, 'id' | 'rooms' | 'frames'>, all: Pie
   must(!more.length, `${list(more)} 不在交来的那一份里`)
 }
 
-/** One of them as an entry. `theirs`: how the file that was sent in plays each room. */
-export function piece(
-  whole: Entry,
-  theirs: Map<string, string>,
-  { nth, rooms: named, frames }: Piece,
-  all: number,
-  lines: string[],
-  { f, base, on }: Under,
-): Omit<Entry, 'download'> & { time: Timing } {
-  const where = `第 ${nth} 条（${list(named)}）`
+/** What a file has that was made by putting a change into another one, and nothing else. `where`: what it is called. */
+export function put(where: string, named: string[], lines: string[], { f, base, on }: Under) {
   const against = on?.file ?? f
-  const before = on ?? base
   const what = on ? `收录版（${on.frames} 帧）` : '官方版'
   const [was, is] = [keysIn(f, against.lines), keysIn(f, lines)]
   must(was.map((r) => r.id).join() === is.map((r) => r.id).join(), `${where}的房间和${what}对不上`)
@@ -60,11 +51,9 @@ export function piece(
   const changed = was.filter((r) => mine.get(r.id) !== r.h)
   const other = changed.map((r) => label(r.id)).filter((r) => !named.includes(r))
   must(!other.length, `${where}的单处文件里，${list([...new Set(other)])} 也和${what}不一样`)
-  const wrong = is.filter((r) => named.includes(label(r.id)) && theirs.get(r.id) !== r.h).map((r) => r.id)
-  must(!wrong.length, `${where}的单处文件里，${list(wrong)} 和他交的不一样`)
   must(changed.length, `${where}的单处文件和${what}一样`)
   const time = times(lines)[base.timing]
-  must(time && time.frames < before.frames, `${where}的单处文件不比${what}快`)
+  must(time && time.frames < (on ?? base).frames, `${where}的单处文件不比${what}快`)
 
   const blocks = diff(against, lines).filter((b) => named.includes(label(b.room)))
   const s = shape(against, blocks)
@@ -75,25 +64,47 @@ export function piece(
   const official = new Map(fingerprints(keysIn(f)))
   const at = played(against)
   return {
+    /** How it plays every room. */
+    keys: mine,
+    time,
+    entry: {
+      // In the order in which they are played.
+      rooms: [...new Set(was.map((r) => label(r.id)))].filter((r) => named.includes(r)),
+      order: Math.min(...blocks.map((b) => at(b.file, b.from))),
+      base,
+      before: s.before.map(([r]): Fingerprint => [r, official.get(r)!]),
+      after: s.after,
+      ...(on && { on: { sha: on.sha, name: on.name, time: on.time, frames: on.frames, keys: s.before } }),
+      blocks,
+      places: s.places,
+      starts: startsOf(s.places, blocks, blocks),
+    },
+  }
+}
+/** One of them as an entry. `theirs`: how the file that was sent in plays each room. */
+export function piece(
+  whole: Entry,
+  theirs: Map<string, string>,
+  { nth, rooms: named, frames }: Piece,
+  all: number,
+  lines: string[],
+  under: Under,
+): Omit<Entry, 'download'> & { time: Timing } {
+  const where = `第 ${nth} 条（${list(named)}）`
+  const { keys, time, entry } = put(where, named, lines, under)
+  const wrong = [...keys].filter(([r, h]) => named.includes(label(r)) && theirs.get(r) !== h).map(([r]) => r)
+  must(!wrong.length, `${where}的单处文件里，${list(wrong)} 和他交的不一样`)
+  return {
+    ...entry,
     id: `${whole.id}-${nth}`,
     chapter: whole.chapter,
     split: { of: whole.id, nth, all },
-    // In the order in which they are played.
-    rooms: [...new Set(was.map((r) => label(r.id)))].filter((r) => named.includes(r)),
-    order: Math.min(...blocks.map((b) => at(b.file, b.from))),
     frames,
     status: 'verified',
     // All that somebody wrote stays with the whole.
     ...{ how: '', by: [] },
-    base,
-    before: s.before.map(([r]): Fingerprint => [r, official.get(r)!]),
-    after: s.after,
-    ...(on && { on: { sha: on.sha, name: on.name, time: on.time, frames: on.frames, keys: s.before } }),
     alone: true,
     with: [],
-    blocks,
-    places: s.places,
-    starts: startsOf(s.places, blocks, blocks),
     time,
   }
 }

@@ -194,7 +194,7 @@ function use(e: Place, own: boolean) {
       ? `里 ${others.length + 1} 处都套好了`
       : '只改了这一处'
   const what = [
-    `下载的${on ? '是交来的整份，别的房间都和那份收录版一样' : `整份${has}`}，${ran}：${file.time}（${file.frames} 帧）。`,
+    `下载的${on ? `是${e.sender ? '交来的' : ''}整份，别的房间都和那份收录版一样` : `整份${has}`}，${ran}：${file.time}（${file.frames} 帧）。`,
     e.base.current ? '' : `用的是 ${day(e.base.date)} 的官方版，没有官方后来的改动。`,
     besides(e.base.file, file.needs),
   ].join('')
@@ -323,7 +323,8 @@ export function placeOf(e: Place, crumb: string, view: View = {}, top?: string):
   const met = e.compare.filter((r) => r.others.length)
   const shared = new Set(met.map((r) => r.room.split('#')[0]))
   /** Not together with the others in our file, but as it was found. */
-  const apart = e.sender || met.every((r) => r.versions.find((v) => v.id === 'new')?.name !== '收录版')
+  const apart =
+    e.sender || e.made_on || met.every((r) => r.versions.find((v) => v.id === 'new')?.name !== '收录版')
   const same = lead ? [] : e.rooms.filter((r) => !roomsOf(e).includes(r))
   const where = e.rooms.length > 1 ? ` ${[...shared].map(esc).join('、')} ` : '这间房'
   const also = apart
