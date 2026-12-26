@@ -799,6 +799,30 @@ footer p {
 .facts dd {
   margin: 0;
 }
+/* Which whole runs and other files a change is of use in. There can be more than a dozen names in a line. */
+.kinds {
+  margin: 0;
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 20px;
+}
+.kinds div {
+  display: contents;
+}
+.kinds dt {
+  color: var(--sub);
+  line-height: 30px;
+}
+.kinds dd {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 14px;
+}
+.kinds a {
+  white-space: nowrap;
+  line-height: 30px;
+}
 .alert {
   background: light-dark(#ffe3e0, #4a1d1b);
   border-radius: 8px;

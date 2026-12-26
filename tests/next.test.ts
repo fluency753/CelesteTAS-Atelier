@@ -486,6 +486,12 @@ test('the new site: sync, pages and the official repository', async (t) => {
       ...{ state: 'changes_waiting', ...nothing },
       ...{ waiting: ['5a-s-01'], leads: ['3a-r-02-lead'] },
     })
+    // The page of each change says the same the other way round, the whole runs first.
+    const also = async (id: string) => (await get<Page>(id + '.json')).also_in
+    const nowhere = { done: [], stuck: [], waiting: [] }
+    eq(await also('2b-r-01'), { ...nowhere, waiting: ['2BG'] })
+    eq(await also('5a-s-01'), { ...nowhere, waiting: ['any', '5S'] })
+    eq(await also('3a-r-02-lead'), undefined)
 
     // Somebody plays it from start to finish in the real game, and leaves out what did not work.
     const played = mkdtempSync(join(tmpdir(), 'atelier-played-'))
@@ -518,6 +524,8 @@ test('the new site: sync, pages and the official repository', async (t) => {
     ours = await all()
     eq(ours.get('2BG'), { state: 'faster_than_official', ...nothing, ...best })
     eq((await get<FilePage>('official/2bg.json')).ours, ours.get('2BG'))
+    eq(await also('2b-r-02'), { ...nowhere, done: ['2BG'] })
+    eq(await also('2b-r-01'), { ...nowhere, stuck: ['2BG'] })
     eq((await get<Index>('index.json')).chapters['2B'].faster_by, 4, 'nothing else changed')
 
     // It stays when the list says nothing about it, or cannot be read. New changes do not wait for that.
@@ -1226,6 +1234,8 @@ test('the new site: sync, pages and the official repository', async (t) => {
     eq((await get<FilePage>('official/3hc.json')).file, undefined)
 
     const page = await get<Page>('1d-d-01.json')
+    eq(page.also_in, undefined, 'it does not say that it is in its own file')
+    eq((await get<Page>('prologue-p-01.json')).also_in!.waiting[0], 'any')
     const [change1] = page.changes!
     eq([change1.file, change1.old, change1.new], ['1D.tas', [d.line], d.lines])
     eq([page.download!.name, page.download!.replayed, page.alone], ['1D.tas', 'game', true])

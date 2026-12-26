@@ -2,6 +2,7 @@
 import { get, type Page } from './api.js'
 import { baseline } from './baselines.js'
 import { mount, type Compared, type Options } from './compare.js'
+import { link as fileLink } from './files.js'
 import { pad } from './keys.js'
 import {
   $,
@@ -228,6 +229,13 @@ function card(
 <div class="more">${more}</div>
 <dl class="facts">${facts.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl></section>`
 }
+/** The whole runs and the other files that play the same rooms. */
+function alsoIn({ done, stuck, waiting }: NonNullable<Page['also_in']>) {
+  const row = (label: string, ids: string[]) =>
+    ids.length ? `<div><dt>${label}</dt><dd>${ids.map(fileLink).join(' ')}</dd></div>` : ''
+  return `<h2>放进别的种类</h2>
+${done.length ? '<p class="sub">用上了的，整份都在真实游戏里从头跑到尾过。</p>' : ''}<dl class="kinds">${row('用上了', done)}${row('换进去走不通', stuck)}${row('还没整份放过', waiting)}</dl>`
+}
 type View = { a?: string; b?: string; at?: string; pick?: (address: string) => void }
 export const place = async (id: string, crumb: string, view: View) =>
   placeOf(await get<Page>(`${id}.json${rev()}`), crumb, view)
@@ -270,6 +278,7 @@ export function placeOf(e: Place, crumb: string, view: View = {}, top?: string):
 <h1 class="place" tabindex="-1"><b>${short(e.chapter)}</b> ${roomList(e.rooms)}${partOf(e)}${saves(e)}</h1>
 <p class="say">${how(e)}${/[！？!?]$/.test(e.how) ? '' : '。'}</p>`,
     html: `<article>${top ?? ''}${alertOf(e)}${lead ? missing() : use(e, own)}
+${e.also_in ? alsoIn(e.also_in) : ''}
 ${e.tried?.length ? `<h2>试过什么</h2><ul class="tried">${e.tried.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
 <h2>${lead ? '官方版现在怎么走' : drawn ? '两条路线' : '新旧按键'}</h2>
 ${others.length && !lead ? `<p class="sub">${also}</p>` : ''}<div id="cmp"></div>

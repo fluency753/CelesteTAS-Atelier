@@ -260,6 +260,14 @@ try {
     const played = (n: number) => p.locator('.note').nth(n).innerText()
     assert.match(await played(1), /^把单章里做成的改动换进去，.*快 3 帧。.*下面每一处都能点进去看。$/)
     await fits(p, 'one that was played')
+    // The page of the change says where else it is of use, and leads back here.
+    await p.locator('main .list a').first().click()
+    await p.locator('.kinds').waitFor()
+    eq(await p.locator('.kinds div').allInnerTexts().then((all) => all.map((s) => s.replace(/\s+/g, ' '))), ['用上了 2BG']) // prettier-ignore
+    eq(await p.locator('.kinds a').getAttribute('title'), '2B 金草莓')
+    await fits(p, 'where else a change is of use')
+    await p.locator('.kinds a').click()
+    await p.locator('main[data-page=file]').waitFor()
     await p.locator('.crumb a').click()
     // It leads to its page wherever it is clicked.
     await three.click({ position: { x: down.width - 4, y: down.height - 6 } })

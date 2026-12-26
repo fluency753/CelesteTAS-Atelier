@@ -50,7 +50,7 @@ function to(id: string) {
   const { short, name } = baseline(id)!
   return `href="#c-${id.toLowerCase()}"${name === short ? '' : ` title="${name}"`}`
 }
-const link = (id: string) => `<a class="n" ${to(id)}>${baseline(id)!.short}</a>`
+export const link = (id: string) => `<a class="n" ${to(id)}>${baseline(id)!.short}</a>`
 /** The other files of the same chapter. */
 export function others(id: string) {
   const { of, kind } = baseline(id)!

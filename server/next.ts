@@ -3,12 +3,14 @@
 import type { Context, Hono } from 'hono'
 import { gunzipSync } from 'node:zlib'
 import type {
+  AlsoIn,
   Batch,
   ChapterPage,
   FileList,
   FilePage,
   HistoryPage,
   Index,
+  Page,
   PersonPage,
   TextPage,
   Updates,
@@ -88,6 +90,12 @@ const ABOUT_CLOUD = 'at_once 是真的时候，交来的文件当场就能放，
 /** Parts of an entry that lists do not need. */
 const DETAIL = '{detail,flag,alone_note,checked_with,blocks,places,starts,download,tried,sure}'
 
+/** Every file that is not a chapter. A page names the whole runs first. */
+const USES = [
+  ...BASELINES.filter((b) => b.kind === 'full'),
+  ...BASELINES.filter((b) => !['side', 'full'].includes(b.kind)),
+].map((b) => b.id)
+
 type State = { rev: number; checked: Date | null; head: string | null; mode: Mode }
 type Rows = {
   entries: Brief[]
@@ -136,7 +144,7 @@ export function nextRoutes(
   }
 
   /* ---------- what every answer needs, kept in memory until something changes ---------- */
-  type Kept = { key: string; rows: Promise<Rows>; history: Map<string, Promise<Official>>; files?: Promise<Files>; scores?: Promise<Map<string, Score>> } // prettier-ignore
+  type Kept = { key: string; rows: Promise<Rows>; history: Map<string, Promise<Official>>; files?: Promise<Files>; uses?: Promise<Map<string, AlsoIn>>; scores?: Promise<Map<string, Score>> } // prettier-ignore
   let kept: Kept | undefined
   async function load(mode: Mode): Promise<Rows> {
     const [entries, chapters, official, commit, uploads, sent, went, who] = await Promise.all([
@@ -247,6 +255,27 @@ export function nextRoutes(
       }
       return ours(f, files, [...all.entries, ...all.own], went)
     }
+    /** The other way round: the files that a change is of use in, in the order of `USES`. */
+    const uses = () => {
+      const turn = async () => {
+        const home = new Map([...all.entries, ...all.own].map((e) => [e.id, e.chapter]))
+        const files = await official()
+        const out = new Map<string, AlsoIn>()
+        for (const file of USES.filter((id) => files.has(id))) {
+          const its = await found(file)
+          for (const how of ['done', 'stuck', 'waiting'] as const)
+            for (const id of its?.[how] ?? []) {
+              if (home.get(id) === file) continue
+              if (!out.has(id)) out.set(id, { done: [], stuck: [], waiting: [] })
+              out.get(id)![how].push(file)
+            }
+        }
+        return out
+      }
+      mine.uses ??= turn()
+      mine.uses.catch(() => (mine.uses = undefined))
+      return mine.uses
+    }
     const score = () => {
       const state = async (e: Brief) =>
         (await standing(e, all.today.get(e.chapter)!, () => history(e.chapter))).state
@@ -261,7 +290,7 @@ export function nextRoutes(
       const official = (await history(id)).history
       return ourSteps(origin, id, versions, official, (v) => peopleIn(all.people, v, byId))
     }
-    return { ...all, rev, checked, head, mode, history, view, official, found, score, steps }
+    return { ...all, rev, checked, head, mode, history, view, official, found, uses, score, steps }
   }
   const tracksOf = async (chapter: string): Promise<Track[]> =>
     (
@@ -555,11 +584,13 @@ export function nextRoutes(
     check(ours ?? theirs, 'NOT_FOUND', 404)
     const simulated = theirs && (await rows<{ yes: boolean }>(SIMULATED, [id]))[0]?.yes
     const person = s.people.sent.get(id)
-    const answer = await pageOf(
-      ours ? { ...ours.brief, ...ours.d } : { ...visitor({ ...theirs, simulated }), person },
-    )
+    const [answer, uses] = await Promise.all([
+      pageOf(ours ? { ...ours.brief, ...ours.d } : { ...visitor({ ...theirs, simulated }), person }),
+      s.uses(),
+    ])
     keep(c, s)
-    return c.json(theirs?.video ? { ...answer, video: theirs.video } : answer)
+    const [also_in, video] = [uses.get(id), theirs?.video]
+    return c.json({ ...answer, ...(also_in && { also_in }), ...(video && { video }) } satisfies Page)
   })
 
   const shared = deskRoutes(

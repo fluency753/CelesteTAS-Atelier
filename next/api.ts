@@ -96,6 +96,7 @@ export type RoomWays = {
   /** Which of them it was made on, when that is not an official one. */
   against?: string
 }
+export type AlsoIn = Record<'done' | 'stuck' | 'waiting', string[]>
 export type Page = Head & {
   /** Nobody has counted yet what it saves in our file: rooms and frames are what the site makes of it. */
   pending?: boolean
@@ -126,6 +127,9 @@ export type Page = Head & {
   /** For a change. */
   alone_note?: string
   checked_with?: string[]
+  /** Files of other kinds that it is of use in, by their ids: the same three as in `ours` of each, but not the file
+   *  that it was found in. */
+  also_in?: AlsoIn
   changes?: {
     room: string
     file: string
