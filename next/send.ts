@@ -27,8 +27,8 @@ import {
   type Room,
   type Timing,
 } from './core.js'
-import { HIDDEN, LIMITS, WHOLE_RUN, forbidden, type Form, type SentPage } from './desk.js'
-import { $, INDEX, byId, date, esc, few, link, of, rev, room, roomName, type Html } from './parts.js'
+import { HIDDEN, LIMITS, WHOLE_RUN, forbidden, mostOf, type Form, type SentPage } from './desk.js'
+import { $, INDEX, byId, date, esc, few, link, of, rev, room, placeName, type Html } from './parts.js'
 import { clear, compare } from './place.js'
 
 /** Browsers may still have the answer from before there were others than the chapters in it, under the shorter name. */
@@ -258,7 +258,7 @@ export async function sheet(lead: boolean, old?: SentPage): Promise<Html> {
             : '交上来会自动用模拟器放一遍，一般几分钟出结果，有时要等几个小时。放通过就公开，没通过再由管理员看。'
         }`
   const head = old
-    ? `<p class="crumb"><a href="#mine-${old.id}">‹ 回到这一条</a></p><h1 tabindex="-1">改 ${old.chapter} ${esc(old.rooms.map(roomName).join('、'))}</h1>
+    ? `<p class="crumb"><a href="#mine-${old.id}">‹ 回到这一条</a></p><h1 tabindex="-1">改 ${old.chapter} ${esc(placeName(old.rooms))}</h1>
 <p>改好再交，${lead ? '管理员会再看一遍' : '会重新放一遍'}。</p>`
     : `<h1 tabindex="-1">提交</h1><p>${intro}${me?.signed_in ? ' <a href="#mine">看我交的</a>' : ''}</p>`
   const why = old?.reason ? `<p class="alert"><b>退回的原因：</b>${esc(old.reason)}</p>` : ''
@@ -558,7 +558,9 @@ async function judge(
       ? no('这些已经收过了', '和收录版一模一样，一间都没改。换一份改过的再来。')
       : no('没有改动', '按键和官方版一样，一间都没改。换一份改过的再来。')
   const what = `改了 ${changed.length} 间：${names(changed)}。`
-  if (changed.length > 12) return no('改得太多了', `${what}一份只收一处，改了几处就分几份交。`)
+  const most = mostOf(id).rooms
+  if (changed.length > most)
+    return no('改得太多了', `${what}最多 ${most} 间。一份只收一处，改了几处就分几份交。`)
   if (isDashless(id)) {
     const fine = new Set(now.filter(dashes).map((r) => r.id))
     const pressed = k.rooms.filter((r) => changed.includes(r.id) && dashes(r) && !fine.has(r.id))

@@ -24,7 +24,7 @@ import {
   titled,
   partOf,
   rev,
-  roomList,
+  placeList,
   saves,
   short,
   signed,
@@ -58,12 +58,12 @@ function alertOf(e: Place) {
   const c = e.caught_up
   if (o.state === 'unchanged')
     return c
-      ? `<p class="alert has"><b>原来快 ${c.was_frames} 帧。</b>官方版 ${by(c)}也改了 ${roomList(c.rooms)}${saved(c.frames)}，这里只算剩下的 ${e.frames} 帧。</p>`
+      ? `<p class="alert has"><b>原来快 ${c.was_frames} 帧。</b>官方版 ${by(c)}也改了 ${placeList(c.rooms)}${saved(c.frames)}，这里只算剩下的 ${e.frames} 帧。</p>`
       : ''
   const who = by(o)
   if (o.state === 'partly_has_it') {
     const rest = e.rooms.filter((r) => !o.rooms!.some((x) => x.split('#')[0] === r))
-    return `<p class="alert has"><b>官方已有 ${roomList(o.rooms!)}。</b>官方版 ${who}改了这${o.rooms!.length > 1 ? '几间' : '一间'}${saved(o.frames)}，${roomList(rest)} 没改。收录版现在用官方的写法，这一处整个没再用。</p>`
+    return `<p class="alert has"><b>官方已有 ${placeList(o.rooms!)}。</b>官方版 ${who}改了这${o.rooms!.length > 1 ? '几间' : '一间'}${saved(o.frames)}，${placeList(rest)} 没改。收录版现在用官方的写法，这一处整个没再用。</p>`
   }
   if (o.state === 'already_has_it')
     return `<p class="alert has"><b>官方已有。</b>${
@@ -143,21 +143,23 @@ function use(e: Place, own: boolean) {
   const [one] = changes
   const take = on ? `先<a href="${esc(here(on.file))}" download>下载那份收录版</a>，` : ''
   const gone = (c: Change) => `<code>${esc(c.old.join(' / '))}</code>`
+  /** One line for each stretch. Dozens of them are folded away: whoever wants all that takes the file. */
+  const list = () => {
+    const say = `${old}${take || `官方版${several('file') ? '' : ` ${one.file} `}`}里${on ? '面' : ''}要换 ${changes.length} 段`
+    const all = changes.map(
+      (c, i) =>
+        `<li><span>${at(c)}${c.new.length ? `，换成 ${c.new.length} 行` : `，删掉（${gone(c)}）`}</span>${
+          c.new.length ? `<button data-copy="${i}" aria-label="复制新按键，${at(c)}">复制新按键</button>` : ''
+        }</li>`,
+    )
+    const ol = `<ol>${all.join('')}</ol>`
+    return all.length > 12
+      ? `<p>自己换的话，${say}。</p><details><summary>看是哪 ${all.length} 段</summary>${ol}</details>`
+      : `<p>${say}：</p>${ol}`
+  }
   const [do_, steps] =
     changes.length > 1
-      ? [
-          download(!!on),
-          `<p>${old}${take || `官方版${several('file') ? '' : ` ${one.file} `}`}里${on ? '面' : ''}要换 ${changes.length} 段：</p><ol>${changes
-            .map(
-              (c, i) =>
-                `<li><span>${at(c)}${c.new.length ? `，换成 ${c.new.length} 行` : `，删掉（${gone(c)}）`}</span>${
-                  c.new.length
-                    ? `<button data-copy="${i}" aria-label="复制新按键，${at(c)}">复制新按键</button>`
-                    : ''
-                }</li>`,
-            )
-            .join('')}</ol>`,
-        ]
+      ? [download(!!on || changes.length > 12), list()]
       : one.new.length
         ? [
             `${on ? download(true) : ''}<button${fits && !on ? ' class="main"' : ''} data-copy="0">复制新按键（${one.new.length} 行）</button>${on ? '' : download(false)}`,
@@ -277,7 +279,7 @@ export function placeOf(e: Place, crumb: string, view: View = {}, top?: string):
   return {
     title: name(e),
     head: `${crumb}
-<h1 class="place" tabindex="-1"><b>${short(e.chapter)}</b> ${roomList(e.rooms)}${partOf(e)}${saves(e)}</h1>
+<h1 class="place" tabindex="-1"><b>${short(e.chapter)}</b> ${placeList(e.rooms)}${partOf(e)}${saves(e)}</h1>
 <p class="say">${how(e)}${/[！？!?]$/.test(e.how) ? '' : '。'}</p>`,
     html: `<article>${top ?? ''}${alertOf(e)}${lead ? missing() : use(e, own)}
 ${e.also_in ? alsoIn(e.also_in) : ''}

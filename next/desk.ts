@@ -1,5 +1,6 @@
 // Sending things in: what the server and the pages tell each other, and what a file may hold.
 import type { Page, RoomWays, Way } from './api.js'
+import { baseline } from './baselines.js'
 import { INP, TIME, command, pathOf, readOf, split, type Reads, type Timing } from './core.js'
 
 /** The main switch. `off`: the site is what it was without all this. `paused`: nothing new is taken. */
@@ -304,6 +305,11 @@ export const LIMITS = {
   token: [1, 40],
   days: [1, 365],
 } as const
+
+/** How much of a file one change can be: the rooms it reaches into, and the lines that are replaced. Whoever collects
+ *  something on the way changes many rooms at once, and one by one these would not connect. */
+export const mostOf = (id: string) =>
+  ['side', 'dashless'].includes(baseline(id)!.kind) ? { rooms: 12, lines: 600 } : { rooms: 40, lines: 2000 }
 
 /** What is not taken, and where to go with it. */
 export const WHOLE_RUN =

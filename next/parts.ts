@@ -109,9 +109,16 @@ export const room = (r: string) => `<span class="r">${esc(roomName(r))}</span>`
 export const roomList = (r: string[]) => r.map(room).join('、')
 export const few = (r: string[], n = 6) =>
   roomList(r.slice(0, n)) + (r.length > n ? ` 等 ${r.length} 间` : '')
+/** Where a place is. A change that collects something can reach into dozens of rooms, and then the first ones will do:
+ *  its page has all of them, over the picture. */
+const first = (r: string[]) => (r.length > 12 ? r.slice(0, 6) : r)
+const rest = (r: string[]) => (r.length > 12 ? `等 ${r.length} 间` : '')
+export const placeList = (r: string[]) => roomList(first(r)) + (rest(r) && ' ' + rest(r))
+/** The same without a tag. */
+export const placeName = (r: string[], between = '、', last = ' ') =>
+  first(r).map(roomName).join(between) + (rest(r) && last + rest(r))
 export const partOf = (e: Head) => (e.part ? `<em>${esc(e.part)}</em>` : '')
-export const name = (e: Head) =>
-  `${short(e.chapter)} ${e.rooms.map(roomName).join('、')}${e.part ? ' ' + e.part : ''}`
+export const name = (e: Head) => `${short(e.chapter)} ${placeName(e.rooms)}${e.part ? ' ' + e.part : ''}`
 /** A lead that nobody made come true yet. */
 export const isOpen = (e: Head) => e.status === 'lead' && !e.done_by
 export const titled = (id: string) => esc(byId(id) ? name(byId(id)!) : id)
@@ -147,7 +154,7 @@ export const status = (s: Status) => `<span class="st ${s}">${STATUS[s]}</span>`
 export const marked = (o: Standing) =>
   o.state === 'unchanged'
     ? ''
-    : `<span class="mk ${o.state === 'base_changed' ? '' : 'has'}">${MARK[o.state]}${o.rooms ? ' ' + roomList(o.rooms) : ''}</span>`
+    : `<span class="mk ${o.state === 'base_changed' ? '' : 'has'}">${MARK[o.state]}${o.rooms ? ' ' + placeList(o.rooms) : ''}</span>`
 /** The official version did it as well, or enough of it that ours has it no more. */
 const past = ({ official: { state } }: Head) => state === 'already_has_it' || state === 'partly_has_it'
 export function saves(e: Head & { pending?: boolean }) {

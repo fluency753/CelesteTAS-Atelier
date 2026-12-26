@@ -1773,7 +1773,7 @@ pre.code {
   outline: 3px solid var(--red);
   outline-offset: 2px;
 }
-.drop summary {
+:is(.drop, .use) summary {
   cursor: pointer;
   min-height: 44px;
   display: flex;

@@ -63,8 +63,8 @@ import {
   partOf,
   place as opened,
   rev,
-  roomList,
-  roomName,
+  placeList,
+  placeName,
   short,
   saves,
   setIndex,
@@ -123,7 +123,7 @@ const HEAD = ['房间', '省几帧', '状态', '怎么省的', '谁', '上传时
 function line(e: Head, inChapter: boolean, to: string) {
   const first = e.done_by ? `已做成，见 ${titled(e.done_by)}` : e.gap && esc(e.gap)
   const gap = first ? `<b>${first}。</b>` : ''
-  return `<li><div class="row" data-s="${tone(e)}"><a class="rm to" href="${to}">${inChapter ? '' : `<b>${short(e.chapter)}</b> `}${roomList(e.rooms)}${partOf(e)}</a>${saves(e)}
+  return `<li><div class="row" data-s="${tone(e)}"><a class="rm to" href="${to}">${inChapter ? '' : `<b>${short(e.chapter)}</b> `}${placeList(e.rooms)}${partOf(e)}</a>${saves(e)}
 <span class="how">${gap}${how(e)}</span><span class="meta">
 <span class="stc">${status(e.status)}${marked(e.official)}</span>
 <span class="who">${credit(e)}</span>${stamp(e.uploaded)}</span></div></li>`
@@ -331,7 +331,7 @@ function batch(b: Batch) {
   const lead = (e: Spot) => e.status === 'lead'
   const at = (e: Spot) => {
     const spot = e.flag ? ', ' + e.flag.replace('～', '~') : e.part ? ' ' + e.part : ''
-    const text = `[${esc(e.rooms.map(roomName).join(', ') + spot)}]`
+    const text = `[${esc(placeName(e.rooms, ', ', ', ') + spot)}]`
     return byId(e.id) ? `<a href="#${e.id}">${text}</a>` : text
   }
   const saves = (n: number) => change(-n)

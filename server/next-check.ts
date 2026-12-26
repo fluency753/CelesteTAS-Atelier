@@ -21,7 +21,7 @@ import {
   type Room,
 } from '../next/core.js'
 import { baseline, isDashless } from '../next/baselines.js'
-import { HIDDEN, LIMITS, WHOLE_RUN, comments, forbidden, unrolled } from '../next/desk.js'
+import { HIDDEN, LIMITS, WHOLE_RUN, comments, forbidden, mostOf, unrolled } from '../next/desk.js'
 import { Problem, hash } from './core.js'
 import type { Base, Brief, Chapter, Detail, Other } from './next-data.js'
 import { diff, played, shape, startsOf, type Block, type Files } from './next-diff.js'
@@ -161,7 +161,8 @@ export async function fromFile(
   const against: Files = on ? { name: path, lines: split(ours!), reads } : f
   const what = on ? '收录版' : '官方版'
   const whole = flat(against.lines, reads, against.name)
-  if (lines.length > whole.length + 800)
+  const most = mostOf(chapter)
+  if (lines.length > whole.length + most.lines + 200)
     no('TOO_MUCH', `比${what}多出 ${lines.length - whole.length} 行，多得不像只改了一处。`)
 
   // The same rooms, in the same order.
@@ -186,7 +187,8 @@ export async function fromFile(
       ids: already(all, chapter, known) ?? [],
     })
   }
-  if (changed.length > 12) no('TOO_MUCH', `改了 ${changed.length} 间。一份只收一处，改了几处就分几份交。`)
+  if (changed.length > most.rooms)
+    no('TOO_MUCH', `改了 ${changed.length} 间，最多 ${most.rooms} 间。一份只收一处，改了几处就分几份交。`)
   if (isDashless(chapter)) {
     // The official one dashes as well, but only where it is over.
     const fine = new Map(rooms(flat(old, reads, path)).map((r) => [r.id, dashes(r)]))
@@ -235,7 +237,8 @@ export async function fromFile(
 
   const blocks = place(against, lines, changed, mine, what)
   const put = blocks.reduce((sum, b) => sum + Math.max(b.new.length, b.old.length), 0)
-  if (put > 600) no('TOO_MUCH', `一共换了 ${put} 行。一份只收一处，改了几处就分几份交。`)
+  if (put > most.lines)
+    no('TOO_MUCH', `一共换了 ${put} 行，最多 ${most.lines} 行。一份只收一处，改了几处就分几份交。`)
   const s = shape(against, blocks)
   const same = already(s.after, chapter, known)
   if (same) no('ALREADY_HERE', '这处已经收过了，按键一模一样。', { ids: same })

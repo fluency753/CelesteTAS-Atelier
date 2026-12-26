@@ -85,6 +85,22 @@ repo.commit('Loop', { '4C.tas': looped() }, at(3))
 /** 3SHC goes on by itself in a room that begins in 3A. */
 const RED =
   'Read,3A,lvl_r-01,lvl_r-03\n   7,R,K\n   9,L\n\n#lvl_s-01\n  40,R\n   1,R,J\nFileTime: 0:05.100(300)\n'
+/** 6HC goes through many rooms, and whoever goes a better way changes many of them. */
+const WIDE = Array.from({ length: 90 }, (_, r): [string, string[]] => [
+  'm-' + r,
+  Array.from(
+    { length: 60 },
+    (_, i) => `${2 + ((r * 5 + i * 3) % 37)},${['L', 'R,X', 'U', 'L,J'][(r + i) % 4]}`,
+  ),
+])
+/** That many of its rooms a frame shorter, and in each of these so many lines with one more key. */
+const wide = (many: number, lines = 0, was = WIDE) =>
+  timed(
+    was.map(([id, l], r) => [
+      id,
+      r < many ? [shorter(l[0]), ...l.slice(1).map((x, i) => (i < lines ? x + ',D' : x))] : l,
+    ]),
+  )
 /** The second trip into a chapter, where nobody wrote down how long it takes. */
 const TRIP = timed(['t-01', 't-02', 't-03'].map((r, i) => [r, [`${20 + i},R`, `${5 + i},L`]])).replace(
   /ChapterTime.*/,
@@ -92,7 +108,7 @@ const TRIP = timed(['t-01', 't-02', 't-03'].map((r, i) => [r, [`${20 + i},R`, `$
 )
 /** The one without a dash, but for the end of it. */
 const NONE = timed([['d-01', ['20,R', '5,L,J']], ['d-02', ['21,R', '7,L']], ['d-03', ['22,R', '6,U,X']]]) // prettier-ignore
-repo.commit('All of it', { '3SHC.tas': RED, '4SH1.tas': TRIP, '1D.tas': NONE }, at(3))
+repo.commit('All of it', { '3SHC.tas': RED, '4SH1.tas': TRIP, '1D.tas': NONE, '6HC.tas': wide(0) }, at(3))
 /** The frames of every other chapter that was made up: 75, 135 and 195 in its three rooms. */
 const FRAMES = 405
 
@@ -1269,6 +1285,24 @@ test('a golden run reads from the folder above it', async () => {
   await ok(again(Kai, one, file(text.replace('lvl_r-02', 'lvl_r-02,lvl_r-03\nRead,../3A,lvl_r-03'))))
   const other = text.replace('Read,', 'Read,../3B,lvl_r-02,lvl_r-03\nRead,')
   eq((await no(again(Kai, await now(one.id), file(other, { chapter: '3AG' })), 422)).code, 'LINE_NOT_ALLOWED')
+})
+test('one that collects something can change many rooms at once, and a chapter cannot', async () => {
+  await clean()
+  // 40 rooms, and 45 lines of each of them.
+  const one = await give(Kai, file(wide(40, 44)))
+  const { entry, chapter, rooms, frames } = await sent(Kai, one.id)
+  eq([chapter, rooms.length, frames, entry!.changes!.length], ['6HC', 40, 40, 40])
+  eq(entry!.changes!.reduce((n, c) => n + c.new.length, 0), 1800) // prettier-ignore
+  const refused = async (text: string) => {
+    const { code, say } = await no(send(Kai, 'submissions', file(text)), 422)
+    eq(code, 'TOO_MUCH')
+    return say
+  }
+  eq(await refused(wide(40, 59)), '一共换了 2400 行，最多 2000 行。一份只收一处，改了几处就分几份交。')
+  eq(await refused(wide(41)), '改了 41 间，最多 40 间。一份只收一处，改了几处就分几份交。')
+  const all = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, r) => [r, 1]))
+  eq(await refused(long(all(13))), '改了 13 间，最多 12 间。一份只收一处，改了几处就分几份交。')
+  eq((await sent(Kai, (await give(Kai, file(long(all(12))))).id)).rooms.length, 12)
 })
 test('the one without dashes stays without them', async () => {
   await clean()

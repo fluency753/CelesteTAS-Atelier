@@ -16,8 +16,8 @@ import {
   link,
   moment,
   named,
-  roomList,
-  roomName,
+  placeList,
+  placeName,
   setIndex,
   stamp,
   type Html,
@@ -25,7 +25,7 @@ import {
 import { placeOf } from './place.js'
 import { complain, sheet, told, visit } from './send.js'
 
-const titled = (e: Sent) => `${e.chapter} ${e.rooms.map(roomName).join('、')}`
+const titled = (e: Sent) => `${e.chapter} ${placeName(e.rooms)}`
 /** What visitors see has changed: fetches the list again. Only answers that go with their number are kept on
  *  the way, so this one comes from the server itself. */
 export const relist = () =>
@@ -103,7 +103,7 @@ const saves = (e: Sent) =>
       ? `<span class="fr lead">${e.frames ? `<small>可能省</small> ${e.frames}f` : ''}</span>`
       : `<span class="fr${e.stage === 'withdrawn' ? ' out' : e.played ? '' : ' wait'}">-${e.frames}f</span>`
 const row = (to: string, color: string, e: Sent, mark: string, how: string, who = '', time = e.sent) =>
-  `<li><div class="row" data-s="${color}"><a class="rm to" href="#${to}-${e.id}"><b>${e.chapter}</b> ${roomList(e.rooms)}</a>${saves(e)}
+  `<li><div class="row" data-s="${color}"><a class="rm to" href="#${to}-${e.id}"><b>${e.chapter}</b> ${placeList(e.rooms)}</a>${saves(e)}
 <span class="how">${how}</span><span class="meta"><span class="stc">${mark}</span>${who && `<span class="who">${who}</span>`}${stamp(time)}</span></div></li>`
 const list = (heads: string[], rows: string[]) =>
   `<div class="${heads.length < 6 ? 'nowho' : ''}"><div class="list"><div class="lh" aria-hidden="true">${heads.map((t) => `<span>${t}</span>`).join('')}</div></div>
@@ -225,7 +225,7 @@ function own(e: SentPage): Html {
   if (!e.entry)
     return {
       title: titled(e),
-      head: `${crumb}<h1 class="place" tabindex="-1"><b>${e.chapter}</b> ${roomList(e.rooms)}</h1>`,
+      head: `${crumb}<h1 class="place" tabindex="-1"><b>${e.chapter}</b> ${placeList(e.rooms)}</h1>`,
       html: card('out', '到哪一步', first, '<a class="btn" href="#submit">再交一份</a>'),
     }
   const back = e.stage === 'returned' || (cloud && e.stage === 'waiting' && sim === 'failed')

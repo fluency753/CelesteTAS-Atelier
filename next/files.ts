@@ -27,7 +27,7 @@ import {
   moment,
   named,
   rev,
-  roomList,
+  placeList,
   signed,
   tile,
   zoned,
@@ -96,7 +96,7 @@ ${steps.length > shown.length ? `<p class="after"><button data-act="more">显示
 /** What is new in one of our files, against the one before. */
 function news(s: OurStep, first: boolean) {
   const at = (e: OurStep['places'][number]) => {
-    const text = roomList(e.rooms) + (e.part ? ' ' + esc(e.part) : '')
+    const text = placeList(e.rooms) + (e.part ? ' ' + esc(e.part) : '')
     return byId(e.id) ? `<a href="#${e.id}">${text}</a>` : text
   }
   const all = (es: OurStep['places']) => es.map(at).join('，')
