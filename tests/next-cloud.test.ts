@@ -16,7 +16,7 @@ import { local } from '../scripts/local.js'
 import { CAPS, config, judge } from '../scripts/next-judge.js'
 import { hash, uid } from '../server/core.js'
 import { makeApp } from '../server/http.js'
-import { A_DAY, LOST, cloudOf } from '../server/next-cloud.js'
+import { A_DAY, LOST, cloudOf, put } from '../server/next-cloud.js'
 import type { Older, Ours } from '../server/next-data.js'
 import { CHAPTERS, saveOfficial } from '../server/next-official.js'
 import { DB, pool } from '../server/store.js'
@@ -240,6 +240,13 @@ test('a chapter that reads a part of another file', async () => {
   const inside = await send(faster(open, 's-01', 1), Kai)
   eq([(await played(inside, Kai)).simulated!.is, (await row(inside)).stage], ['passed', 'waiting'])
   eq(sky.asked.length, 1)
+})
+test('a part that reads the chapter itself: that one is not sent a third time', async () => {
+  const lines = split(official('2B'))
+  const reads = { '2S.tas': ['#Start', 'Read,2B,lvl_r-02'], '2B.tas': lines }
+  const q = { chapter: '2B', lines, official: { lines, reads } }
+  assert.ok((await put({ url: sky.url, key: KEY }, q, AbortSignal.timeout(60_000))).played)
+  eq(Object.keys(sky.asked[0].reads!), ['2S.tas'])
 })
 test('a better one of the same person takes the place of the first', async () => {
   const first = await send(faster(official('2B'), 'r-02', 1))

@@ -56,7 +56,10 @@ const Said = z.discriminatedUnion('ok', [
 /** Never throws, and what it says has neither the secret nor anything of the file in it. */
 export async function put(cloud: Cloud, q: Question, signal: AbortSignal): Promise<Reply> {
   const text = (lines: string[]) => lines.join('\n')
-  const reads = Object.entries(q.official.reads).map(([path, lines]) => [basename(path), text(lines)])
+  // A part it reads can name the chapter itself. There the two stand, each in its turn.
+  const reads = Object.entries(q.official.reads)
+    .map(([path, lines]) => [basename(path), text(lines)])
+    .filter(([name]) => name !== q.chapter + '.tas')
   const body = JSON.stringify({
     ...{ chapter: q.chapter, tas: text(q.lines), base: text(q.official.lines) },
     ...(reads.length > 0 && { reads: Object.fromEntries(reads) }),
