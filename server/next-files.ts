@@ -148,7 +148,7 @@ export function ours(f: File, all: Files, entries: Brief[], own?: Other): NonNul
   const faster_by = Math.max(0, own?.run ? theirs - own.run.frames : 0)
   // Some of these change a room of which this file plays only a part. So its keys are not the same.
   const done = faster_by ? entries.filter((e) => own!.with.includes(e.id)) : []
-  const stuck = ready.filter((e) => own?.not.includes(e.id))
+  const stuck = entries.filter((e) => own?.not.includes(e.id))
   const waiting = ready.filter((e) => !done.includes(e) && !stuck.includes(e))
   const leads = fits.filter((e) => e.status === 'lead' && !e.done_by)
   const state = faster_by

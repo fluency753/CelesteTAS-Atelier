@@ -10,7 +10,7 @@ import type { Other, Pack } from '../server/next-data.js'
 import { REPOSITORY, readsOf } from '../server/next-official.js'
 import type { Whole } from './next-whole.js'
 
-const KINDS: Category[] = ['full', 'collect', 'golden']
+const KINDS: Category[] = ['full', 'nmg', 'collect', 'golden']
 const sha256 = (data: Buffer | string) => createHash('sha256').update(data).digest('hex')
 
 type Item = { path: string; body: Buffer }

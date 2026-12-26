@@ -35,9 +35,10 @@ import {
 
 /** Those with a page. */
 const TABS: Category[] = ['side', 'collect', 'golden', 'full']
-/** These few stand on the first page, under the chapters. */
+/** These few stand on the first page: the first one next to its chapter, the others under all of them. */
+const BESIDE: Category = 'nmg'
 const UNDER: Category[] = ['dashless', 'other']
-const onFirst = (kind: Category) => kind === 'side' || UNDER.includes(kind)
+const onFirst = (kind: Category) => ['side', BESIDE, ...UNDER].includes(kind)
 const address = (kind: Category) => '#' + (onFirst(kind) ? 'home' : kind)
 export const isKind = (h: string): h is Category => TABS.slice(1).includes(h as Category)
 export const kinds = (now: Category) =>
@@ -159,30 +160,37 @@ function one({ id, name, trip, ours }: FileHead) {
 }
 let last: FileHead[] = []
 /** Until the list has come, a tile says no more than what it is called. A long name may take two lines. */
-function under() {
-  const tiles = (k: Category) =>
-    BASELINES.filter((b) => b.kind === k).map(({ id, short }) => {
+const tiles = (k: Category, of?: string) =>
+  BASELINES.filter((b) => b.kind === k && (!of || b.of === of))
+    .map(({ id, short }) => {
       const name = short.replace(/([a-z])([A-Z])/, '$1<wbr>$2')
       const f = last.find((x) => x.id === id)
       if (f) return one({ ...f, name })
       if (last.length) return ''
       return `<a class="ch" data-s="out" ${to(id)}><span class="nm"><span class="n">${name}</span></span><span>&nbsp;</span></a>`
     })
-  return UNDER.map((k) => {
+    .join('')
+const under = () =>
+  UNDER.map((k) => {
     const { title, about } = CATEGORIES[k]
-    const all = tiles(k).join('')
+    const all = tiles(k)
     return all && `<li class="side"><span title="${about}">${title}</span></li><li>${all}</li>`
   }).join('')
+/** What stands next to a chapter, in the same line. */
+export const beside = (chapter: string) => {
+  const all = tiles(BESIDE, chapter)
+  return all && `<span class="beside" data-of="${chapter}">${all}</span>`
 }
 /** What stands under the chapters on the first page, each kind with its name over it. */
 export const rest = () => `<ol class="chs under">${under()}</ol>`
 /** Nobody waits for the list: the chapters are there without it. */
 export async function fill() {
-  const before = under()
+  const before = under() + tiles(BESIDE)
   last = (await get<FileList>('official.json' + rev()).catch(() => ({ files: last }))).files
-  const now = under()
+  if (under() + tiles(BESIDE) === before) return
   const at = document.querySelector('.under')
-  if (at && now !== before) at.innerHTML = now
+  if (at) at.innerHTML = under()
+  for (const e of document.querySelectorAll<HTMLElement>('.beside')) e.innerHTML = tiles(BESIDE, e.dataset.of)
 }
 
 /** All of one kind. */

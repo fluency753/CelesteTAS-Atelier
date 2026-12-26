@@ -3,7 +3,7 @@
 // themselves: times, names and dates, and what a whole run is put together from.
 import { CHAPTERS } from './chapters.js'
 
-export type Category = 'side' | 'dashless' | 'collect' | 'golden' | 'full' | 'other'
+export type Category = 'side' | 'nmg' | 'dashless' | 'collect' | 'golden' | 'full' | 'other'
 export type Baseline = {
   /** Also its address: #c-3hc. */
   id: string
@@ -23,6 +23,7 @@ export type Baseline = {
 /** In the order of the pages. */
 export const CATEGORIES: Record<Category, { title: string; about: string }> = {
   side: { title: '单章', about: '每一章从头跑到尾，什么都不收集。' },
+  nmg: { title: '不用大漏洞', about: '不用大漏洞（No Major Glitches）走完第 9 章，不算在 25 章里。' },
   dashless: { title: '无冲', about: '整章一次冲刺都不用。' },
   collect: { title: '收集', about: '把一章里的草莓、磁带、水晶之心拿到。' },
   golden: { title: '金草莓', about: '带着金草莓从头跑到尾，中间不能死。' },
@@ -59,7 +60,6 @@ const COLLECT: Row[] = [
   ['8S', '8A 全草莓'],
   ['8AC', '8A 只拿磁带'],
   ['9S', '9 月莓'],
-  ['9NMG', '9 不用大漏洞（NMG）'],
 ]
 const GOLDEN: Row[] = [
   ['1BG', '1B 金草莓'],
@@ -130,6 +130,7 @@ function inChapter(kind: Category, folder = '') {
 }
 export const BASELINES: Baseline[] = [
   ...CHAPTERS.map((id): Row => [id, id]).map(inChapter('side')),
+  inChapter('nmg')(['9NMG', '9 不用大漏洞（NMG）']),
   inChapter('dashless')(['1D', '1A 无冲']),
   ...COLLECT.map(inChapter('collect')),
   ...GOLDEN.map(inChapter('golden', '202/')),

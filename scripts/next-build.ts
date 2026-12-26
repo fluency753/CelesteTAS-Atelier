@@ -356,6 +356,8 @@ export async function build(
       download: { ...e.download!, ...keep(id, name, body) },
     })
   }
+  /** What whole.json calls a change: after its file, or else after its rooms and who found it. */
+  const called = new Map<string, string>()
   const notes = [`说明用的是 ${words}`]
   const chapters: Chapter[] = []
   /** The official version the list was made against: this file and everything it reads. */
@@ -556,6 +558,11 @@ export async function build(
       let want = stem(m)
       for (let k = 2; ids.includes(want) || gone.has(want); k++) want = `${stem(m)}-${k}`
       ids[i] = want
+    })
+    made.forEach(({ c }, i) => {
+      const file = c.单处文件?.replace(/^.*\//, '').replace(/\.tas$/, '')
+      for (const name of [file, `${id}_${c.房间}（${c.谁找到的}）`, `${id}_${c.房间}`])
+        if (name && !called.has(name)) called.set(name, ids[i]!)
     })
     /** Every key of the chapter with these lines put in, whatever line it is written in, room by room or not. */
     const keysWith = (blocks: Change[], byRoom: boolean) => {
@@ -1148,7 +1155,14 @@ export async function build(
   })
   async function wentWhole(file?: string): Promise<{ runs: Other[]; zips: Packed[] }> {
     if (!file) return { runs: [], zips: [] }
-    const runs = await wholeRuns(file, [...entries, ...sent])
+    const lost = new Set<string>()
+    const runs = await wholeRuns(
+      file,
+      [...entries, ...sent],
+      (name) => called.get(name),
+      (name) => lost.add(name),
+    )
+    if (lost.size) notes.push(`整份实机以后又变了的，先照按键认，等下回重放：${[...lost].sort().join('、')}`)
     const { now, made } = packs(file, runs, (id) => before.chapters?.get(id)?.zip)
     return { runs: runs.map((o) => ({ ...o, ...(now.has(o.id) && { zip: now.get(o.id) }) })), zips: made }
   }

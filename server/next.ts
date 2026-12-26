@@ -68,13 +68,13 @@ const ABOUT =
   '每条 json 的 compare 里，每个版本的原文在 text/<章>/<text>.json，这间房的逐帧路线在 routes/<route>.json；' +
   'id 是 prev 的是这一间的上一版：以前的收录版里，和现在的收录版、现在的官方版都不一样的最近一份，date 是它传到这里的时间。' +
   '每一批传了什么在 updates.json，里面的 official 是官方版那边同一段时间的更新，' +
-  '官方仓库里各种类的稿子（无冲、收集、金草莓、整局）在 official.json。它们自己的改动，单章里没有的，在 other_kinds，' +
+  '官方仓库里各种类的稿子（不用大漏洞、无冲、收集、金草莓、整局）在 official.json。它们自己的改动，单章里没有的，在 other_kinds，' +
   '写法和 entries 一样，chapter 是 official.json 里的 id，不算进 count。' +
   'by 里 with 前面的名字对应哪个账号，在 people 里，每个人省了几帧、做成几项在 people/<名字>.json。' +
   '旧版网站的归档在 archive/index.json。时间都是 UTC。'
 const ABOUT_FILES =
   `官方仓库里算成绩的 ${BASELINES.length} 份稿子，每一份现在的计时、上一次变是什么时候、谁做的。稿子本身在 url，这里不转存。` +
-  'kind：side 单章，dashless 无冲，collect 收集，golden 金草莓，full 整局，other 序章和尾声。' +
+  'kind：side 单章，nmg 第 9 章不用大漏洞，dashless 无冲，collect 收集，golden 金草莓，full 整局，other 序章和尾声。' +
   'time 是 null 的，官方文件里没写计时。timing 不同的两份不能互相比。trip 是分几趟才拿得全的，这一份是第几趟。' +
   '整局的计时由程序重写，提交里没有人名：through 和 by 是照它用到的各章稿子推出来的，加起来对得上才写。' +
   '每一份的 json 里有计时的每一次变化，整局的 parts 是它依次用了哪几份、从哪一间到哪一间。' +

@@ -194,7 +194,8 @@ try {
     const p = await open('', width)
     await go(p, '/')
     // The first page has the chapters, under them the few files that stand with them, and the way to the others.
-    eq(await p.locator('.chs:not(.under) .ch').count(), 25)
+    const beside = p.locator('.beside .ch')
+    eq([await p.locator('.chs:not(.under) .ch').count(), await beside.count()], [26, 1])
     const few = p.locator('.under')
     await few.locator('.up').nth(1).waitFor()
     const words = async (e: Locator) => (await e.innerText()).replace(/\s+/g, '')
@@ -203,6 +204,14 @@ try {
     const [nine, below] = [p.locator('.chs .ch').nth(24), few.locator('.ch').first()]
     eq((await nine.boundingBox())!.x, (await below.boundingBox())!.x)
     eq((await nine.boundingBox())!.width, (await below.boundingBox())!.width)
+    // Next to chapter 9 is the one without major glitches, as large as a chapter. It has its colour by now.
+    const [left, right] = [(await nine.boundingBox())!, (await beside.boundingBox())!]
+    eq(
+      [right.y, right.width, right.height].map(Math.round),
+      [left.y, left.width, left.height].map(Math.round),
+    )
+    assert.ok(right.x > left.x + left.width)
+    eq([await words(beside), await beside.getAttribute('data-s')], ['9NMG暂无线索', 'none'])
     eq(await p.locator('main .tabs a').allInnerTexts(), ['单章', '收集', '金草莓', '整局'])
     eq(await p.locator('main .tabs a[aria-current]').innerText(), '单章')
     await below.click()
@@ -232,7 +241,12 @@ try {
     // It is there at once the second time, and where the list of the one was before.
     eq(await words(few), said)
     await go(p, '/#dashless')
-    // The heading is the same before and after.
+    // The heading is the same before and after. The one next to chapter 9 goes to its own page.
+    await beside.click()
+    await p.locator('main[data-page=file]').waitFor()
+    assert.match(await p.locator('.hero').innerText(), /全部章节\s+9NMG\s+9 不用大漏洞/)
+    await p.locator('.crumb a').click()
+    await p.locator('main[data-page=home]').waitFor()
     await few.locator('.ch').nth(2).waitFor({ state: 'detached' })
     eq([await h1(p), await few.locator('.ch').count()], ['《蔚蓝》TAS 优化点', 2])
     await p.getByRole('link', { name: '金草莓' }).click()

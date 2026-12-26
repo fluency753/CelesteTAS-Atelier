@@ -528,6 +528,31 @@ test('the new site: sync, pages and the official repository', async (t) => {
     eq(await also('2b-r-01'), { ...nowhere, stuck: ['2BG'] })
     eq((await get<Index>('index.json')).chapters['2B'].faster_by, 4, 'nothing else changed')
 
+    // What whole.json says itself counts more than the keys. A change is called after its file there, or after its
+    // rooms and who found it. Something that it was tried with later, nobody knows yet.
+    const say = async (used: string[], not: Record<string, string> = {}) => {
+      const 没用上 = Object.entries(not).map(([处, 为什么]) => ({ 处, 为什么 }))
+      const 稿子 = [{ ...list.稿子[0], 用上: used.map((处) => ({ 处 })), 没用上 }]
+      writeFileSync(join(played, 'whole.json'), JSON.stringify({ ...list, 稿子 }))
+      const next = await sync({ whole: join(played, 'whole.json') })
+      const { with: got, not: left } = next.rows.others.find((o) => o.id === '2BG')!
+      return { next, said: [got, left], notes: next.rows.notes.filter((x) => x.includes('又变了的')) }
+    }
+    const stuck = '接不上，和这份稿子后面的拍子对不上：全换上死在 r-02'
+    const its = '这一间是这份稿子自己写的，走法和单章不一样'
+    const hears = async (...a: Parameters<typeof say>) => (await say(...a)).said
+    eq(await hears(['2B_r-01'], { '2B_r-02': '6HC：' + stuck }), [['2b-r-01'], ['2b-r-02']])
+    eq(await hears([], { '2B_r-02': its }), [[], ['2b-r-01']], 'nothing is said about the other one')
+    const later = await say(['2B_r-01', '2B_r-02_9f'])
+    eq(later.said, [['2b-r-01', '2b-r-02'], []])
+    eq(later.notes, ['整份实机以后又变了的，先照按键认，等下回重放：2B_r-02_9f'])
+    // Also one that changes a room of which this file plays only a part, and so with other keys.
+    await (await say(['2B_r-02'], { '5A_s-01': stuck, '2B_r-01': stuck })).next.go()
+    eq((await all()).get('2BG')!.stuck, ['2b-r-01', '5a-s-01'])
+    eq(await also('5a-s-01'), { ...nowhere, waiting: ['any', '5S'], stuck: ['2BG'] })
+    writeFileSync(join(played, 'whole.json'), JSON.stringify(list))
+    await (await sync({ whole: join(played, 'whole.json') })).go()
+    eq((await all()).get('2BG'), ours.get('2BG'))
     // With the commit it was made from, what was played can be downloaded.
     const whole = { whole: join(played, 'whole.json') }
     const told = async (more: object) => {
@@ -777,6 +802,7 @@ test('the new site: sync, pages and the official repository', async (t) => {
     eq(
       files.filter((f) => f.kind !== 'side').map((f) => [f.id, f.kind, f.name, f.chapter, f.trip, f.frames]),
       [
+        ['9NMG', 'nmg', '9NMG', '9', undefined, short('9NMG').frames],
         ['1D', 'dashless', '1D', '1A', undefined, short('1D').frames],
         ['1SH1', 'collect', '1SH1', '1A', '2/3', null],
         ['3HC', 'collect', '3HC', '3A', undefined, 300],
@@ -787,7 +813,7 @@ test('the new site: sync, pages and the official repository', async (t) => {
         ['prologue', 'other', 'Prologue', undefined, undefined, short('prologue').frames],
       ],
     )
-    eq(files.length, CHAPTERS.length + 8)
+    eq(files.length, CHAPTERS.length + 9)
     eq([short('1SH1').time, short('1SH1').timing, short('1SH1').date], [null, null, null])
     eq([short('3HC').name_zh, short('3HC').by, short('3HC').date], ['3A 心＋磁带', 'Founder', at(1)])
     assert.match(short('any').url, /\/blob\/HEAD\/0%20-%20Any%25\.tas$/)

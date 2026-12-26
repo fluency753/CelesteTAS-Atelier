@@ -1,5 +1,6 @@
 // Files of other kinds, played in the real game from start to finish with our chapters in them. Whoever plays
-// them leaves whole.json and the files. Which of our changes were in each is seen by looking at its rooms.
+// them leaves whole.json and the files, and says there which of our changes were in each. Where nothing is said,
+// that is seen by looking at the rooms.
 import { existsSync, readFileSync } from 'node:fs'
 import { basename, dirname, resolve } from 'node:path'
 import { BASELINES, baseline } from '../next/baselines.js'
@@ -17,8 +18,13 @@ export type Whole = {
   /** The commit of the official repository that both were made from. Without it there is nothing to download. */
   官方提交?: string
   /** Frames, as the game says, also for the official one: what its file says can be out of date. A file that was not played, or not to its end, is not here. */
-  稿子: { 稿: string; 官方: number; 我们: number }[]
+  稿子: { 稿: string; 官方: number; 我们: number; 用上?: Place[]; 没用上?: Place[] }[]
 }
+/** One of our changes, called after its file. */
+type Place = { 处: string; 为什么?: string }
+/** Of all the reasons why one was not used, this is the one that somebody can do something about: it was tried,
+ *  and what comes after it does not work. In the others the file does not play that room, or in a way of its own. */
+const STUCK = '接不上'
 /** A room, and the files that its lines are from. */
 type Played = Room & { files: string[] }
 /** The rooms of a file by their label. One that is played twice is there twice. */
@@ -55,7 +61,13 @@ function shelf(folder: string) {
   }
 }
 
-export async function wholeRuns(file: string, entries: Entry[]): Promise<Other[]> {
+/** `called`: which entry a place in whole.json is. Those that nobody knows go to `lost`. */
+export async function wholeRuns(
+  file: string,
+  entries: Entry[],
+  called: (place: string) => string | undefined = () => undefined,
+  lost: (place: string) => void = () => {},
+): Promise<Other[]> {
   const list = JSON.parse(readFileSync(file, 'utf8')) as Whole
   if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(list.放完))
     throw Error('“放完”要写成 2030-01-04T12:00:00Z 这样')
@@ -67,8 +79,25 @@ export async function wholeRuns(file: string, entries: Entry[]): Promise<Other[]
   for (const b of BASELINES.filter((b) => b.kind !== 'side')) {
     const name = basename(b.path)
     const [before, after] = await Promise.all([official(name), played(name)])
+    const row = list.稿子.find((x) => x.稿 === name)
+    /** What is said about an entry. */
+    const said = new Map<string, 'with' | 'not' | undefined>()
+    const about = (places: Place[] = [], as: (x: Place) => 'with' | 'not' | undefined) => {
+      for (const x of places) {
+        const id = called(x.处)
+        if (id) said.set(id, as(x))
+        else lost(x.处)
+      }
+    }
+    about(row?.没用上, (x) => (x.为什么?.includes(STUCK) ? 'not' : undefined))
+    about(row?.用上, () => 'with')
     const found = { with: [] as string[], not: [] as string[] }
     for (const e of done) {
+      if (said.has(e.id)) {
+        const as = said.get(e.id)
+        if (as) found[as].push(e.id)
+        continue
+      }
       const home = basename(baseline(e.chapter)!.path)
       const [was, own] = await Promise.all([official(home), played(home)])
       const spots = [...new Set(e.blocks!.map((k) => k.room))].map((room) => {
@@ -99,7 +128,7 @@ export async function wholeRuns(file: string, entries: Entry[]): Promise<Other[]
       if (spots.includes('left out')) found.not.push(e.id)
       else if (spots.includes('in')) found.with.push(e.id)
     }
-    const run = list.稿子.find((x) => x.稿 === name && x.我们 > 0 && x.我们 < x.官方)
+    const run = row && row.我们 > 0 && row.我们 < row.官方 && row
     // Also those of which there is nothing to say: something may have been said before.
     out.push({
       id: b.id,

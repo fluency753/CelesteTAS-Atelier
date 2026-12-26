@@ -17,6 +17,7 @@ import { archive } from './archive.js'
 import { baseline } from './baselines.js'
 import type { Timing } from './core.js'
 import {
+  beside,
   file,
   fill,
   isKind,
@@ -153,7 +154,7 @@ function home(): Html {
   }
   const row = (n: string) =>
     `<li>${CHAPTERS.filter((c) => c[0] === n)
-      .map(cell)
+      .map((c) => cell(c) + beside(c))
       .join('')}</li>`
   const leads = all().filter(isOpen).length
   return {
