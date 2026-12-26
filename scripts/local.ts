@@ -13,6 +13,7 @@ export async function migrate(db: DB) {
     '004-archive.sql',
     '005-people.sql',
     '006-drawn.sql',
+    '007-words.sql',
   ])
     await db.pool.query(readFileSync(new URL('../migrations/' + file, import.meta.url), 'utf8'))
 }

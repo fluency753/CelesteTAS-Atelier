@@ -184,17 +184,19 @@ export function told(v: Verdict): string {
       const all = new Map<string, number>()
       for (const [what, room] of v.what) {
         const from = typeof room === 'string' && at(room)
-        const name = (from ? from + ' 的' : '') + (WHAT[what] ?? '东西')
+        const thing = WHAT[what] ?? '东西'
+        const name = from ? `${from} 的${thing}` : thing
         all.set(name, (all.get(name) ?? 0) + 1)
       }
-      const list = [...all].map(([name, n]) => name + (n > 1 ? ` ${n} 颗` : ''))
-      return `少拿了 ${list.slice(0, 6).join('、')}${list.length > 6 ? ` 等，一共 ${v.what.length} 样` : ''}`
+      const list = [...all].map(([name, n]) => (n > 1 ? `${name} ${n} 颗` : name))
+      const some = list.slice(0, 6).join('、')
+      return `少拿了 ${list.length > 6 ? `${some} 等，一共 ${v.what.length} 样` : some}`
     }
     case 'refused':
       return v.say.replace(/。$/, '').slice(0, 300)
     case 'unsure':
       if (v.why === 'glitch') return `${HOLDS}快 ${v.saves} 帧；用没用大漏洞要管理员看`
-      return `${v.room && at(v.room) ? `放到 ${at(v.room)}，` : ''}${WHY[v.why]}`
+      return at(v.room) ? `放到 ${at(v.room)}，${WHY[v.why]}` : WHY[v.why]
   }
 }
 /** How it is written down that a file did not get through. `sim`: the version of the simulator. */

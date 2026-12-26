@@ -28,15 +28,32 @@ import {
   type Timing,
 } from './core.js'
 import { HIDDEN, LIMITS, WHOLE_RUN, forbidden, mostOf, type Form, type SentPage } from './desk.js'
-import { $, INDEX, byId, date, esc, few, link, of, rev, room, placeName, type Html } from './parts.js'
+import {
+  $,
+  INDEX,
+  byId,
+  date,
+  esc,
+  few,
+  fullName,
+  link,
+  of,
+  rev,
+  room,
+  placeName,
+  written,
+  type Html,
+} from './parts.js'
 import { clear, compare } from './place.js'
+import { t, the, word } from './words.js'
 
 /** Browsers may still have the answer from before there were others than the chapters in it, under the shorter name. */
 const known = () => get<RoomList>(`rooms.json${rev()}&all`)
 /** 3SH, with what that is in Chinese where the name does not say it. */
 const called = (id: string) => {
-  const { short, name } = baseline(id)!
-  return name === short ? short : `${short}（${name}）`
+  const b = baseline(id)!
+  const [short, name] = [b.short, fullName(b)]
+  return name === short ? short : t`${short}（${name}）`
 }
 const option = (value: string, text = value, is = false) =>
   `<option value="${esc(value)}"${is ? ' selected' : ''}>${esc(text)}</option>`
@@ -49,19 +66,19 @@ function choices(now = '', first: string[] = []) {
   const kinds = Object.keys(CATEGORIES) as Category[]
   const all = kinds.map((k) => {
     const ids = BASELINES.filter((b) => b.kind === k && SENDABLE.includes(b.id)).map((b) => b.id)
-    return group(CATEGORIES[k].title, ids)
+    return group(word(CATEGORIES[k].title), ids)
   })
-  return option('', '选一份') + group('多半是这几份', first) + all.join('')
+  return option('', t`选一份`) + group(t`多半是这几份`, first) + all.join('')
 }
 const tabs = (lead: boolean) =>
-  `<ul class="tabs"><li><a href="#submit"${lead ? '' : ' aria-current="true"'}>交改好的 .tas</a></li>
-<li><a href="#submit-lead"${lead ? ' aria-current="true"' : ''}>只交一条线索</a></li></ul>`
+  `<ul class="tabs"><li><a href="#submit"${lead ? '' : ' aria-current="true"'}>${t`交改好的 .tas`}</a></li>
+<li><a href="#submit-lead"${lead ? ' aria-current="true"' : ''}>${t`只交一条线索`}</a></li></ul>`
 const zone = (say: string) => `${say && `<p class="after">${say}</p>`}
-<div class="drop" id="drop"><p class="do"><input type="file" id="file" class="vh" accept=".tas,.txt,text/plain"><label for="file" class="btn main">选一份 .tas</label><span class="sub pc">或者拖到这里</span></p>
-<details><summary>没有文件，直接贴全文</summary><label class="vh" for="paste">.tas 全文</label><textarea id="paste" spellcheck="false"></textarea><p class="after"><button id="read">看看这份</button></p></details></div>
+<div class="drop" id="drop"><p class="do"><input type="file" id="file" class="vh" accept=".tas,.txt,text/plain"><label for="file" class="btn main">${t`选一份 .tas`}</label><span class="sub pc">${t`或者拖到这里`}</span></p>
+<details><summary>${t`没有文件，直接贴全文`}</summary><label class="vh" for="paste">${t`.tas 全文`}</label><textarea id="paste" spellcheck="false"></textarea><p class="after"><button id="read">${t`看看这份`}</button></p></details></div>
 <div id="res" role="status"></div>`
-const WHOLE = '传整份文件就行，不用挑出改了哪几行。'
-const TAKEN = '<br><span class="sub">单章、无冲、收集、金草莓都收。' + WHOLE_RUN + '</span>'
+const WHOLE = t`传整份文件就行，不用挑出改了哪几行。`
+const TAKEN = `<br><span class="sub">${t`单章、无冲、收集、金草莓都收。`}${word(WHOLE_RUN)}</span>`
 /** A file was chosen, dropped, or pasted as text. */
 function dropped(look: (text: string, name: string) => void) {
   const drop = $('#drop')
@@ -86,24 +103,24 @@ function dropped(look: (text: string, name: string) => void) {
 
 /* ---------- while nothing is taken: compares in this browser, sends nothing ---------- */
 function shut(lead: boolean): Html {
-  const head = `<h1>提交</h1>
-<p><b>现在不收。</b>${lead ? '先看看一条线索要写什么，开放以后再填。' : '可以先拿自己的文件和官方版比一比，只在你的浏览器里比，不会发出去。'}</p>`
+  const head = `<h1>${t`提交`}</h1>
+<p><b>${t`现在不收。`}</b>${lead ? t`先看看一条线索要写什么，开放以后再填。` : t`可以先拿自己的文件和官方版比一比，只在你的浏览器里比，不会发出去。`}</p>`
   if (lead)
     return {
-      title: '提交线索',
+      title: t`提交线索`,
       nav: 'submit',
       head,
-      html: `${tabs(lead)}<form class="form"><fieldset disabled><legend class="vh">一条线索要写什么</legend>
-<div class="g2"><div><label for="lc">哪一份</label><input id="lc"></div><div><label for="lr">哪间房</label><input id="lr"></div></div>
-<label for="lh">一句话说清怎么省的 <small>比如：早 1 帧出房时人还低 0.1 像素</small></label><textarea id="lh"></textarea>
-<div class="g2"><div><label for="lg">还差多少 <small>可以不填</small></label><input id="lg"></div><div><label for="ln">可能省几 f <small>可以不填</small></label><input id="ln"></div></div>
-<label for="lt">试过什么 <small>可以不填，一行一条</small></label><textarea id="lt"></textarea>
-<label for="lf">附一份 .tas <small>可以不附</small></label><input id="lf">
-<label for="lw">你的名字 <small>会写在条目上</small></label><input id="lw">
-<p class="after"><button type="button">现在不收</button></p></fieldset></form>`,
+      html: `${tabs(lead)}<form class="form"><fieldset disabled><legend class="vh">${t`一条线索要写什么`}</legend>
+<div class="g2"><div><label for="lc">${t`哪一份`}</label><input id="lc"></div><div><label for="lr">${t`哪间房`}</label><input id="lr"></div></div>
+<label for="lh">${t`一句话说清怎么省的 <small>比如：早 1 帧出房时人还低 0.1 像素</small>`}</label><textarea id="lh"></textarea>
+<div class="g2"><div><label for="lg">${t`还差多少 <small>可以不填</small>`}</label><input id="lg"></div><div><label for="ln">${t`可能省几 f <small>可以不填</small>`}</label><input id="ln"></div></div>
+<label for="lt">${t`试过什么 <small>可以不填，一行一条</small>`}</label><textarea id="lt"></textarea>
+<label for="lf">${t`附一份 .tas <small>可以不附</small>`}</label><input id="lf">
+<label for="lw">${t`你的名字 <small>会写在条目上</small>`}</label><input id="lw">
+<p class="after"><button type="button">${t`现在不收`}</button></p></fieldset></form>`,
     }
   return {
-    title: '提交',
+    title: t`提交`,
     head,
     html: tabs(lead) + zone(WHOLE + TAKEN),
     after: () => dropped((text, name) => void examine(text, name)),
@@ -160,9 +177,9 @@ export function complain(form: HTMLElement, e: Refused) {
   const said = form.querySelector<HTMLElement>('.said')!
   const named = e.field && CSS.escape(e.field)
   const field = named && form.querySelector<HTMLElement>(`[name="${named}"], [data-field="${named}"]`)
-  const ids = e.ids.map((id) => (byId(id) ? link(id) : `<a href="#mine-${esc(id)}">我交的那一条</a>`))
+  const ids = e.ids.map((id) => (byId(id) ? link(id) : `<a href="#mine-${esc(id)}">${t`我交的那一条`}</a>`))
   const again = e.code === 'CHANGED' || e.code === 'NOT_NOW'
-  const html = `<span>${esc(e.say)}${ids.length ? `看 ${ids.join('、')}。` : ''}</span>${again ? '<button type="button" class="again">刷新</button>' : ''}`
+  const html = `<span>${esc(e.say)}${ids.length ? t`看 ${ids.join(t`、`)}。` : ''}</span>${again ? `<button type="button" class="again">${t`刷新`}</button>` : ''}`
   if (field) {
     field.insertAdjacentHTML('afterend', `<p class="err" id="wrong" role="alert">${html}</p>`)
     field.setAttribute('aria-invalid', 'true')
@@ -188,7 +205,7 @@ export const submit = (lead: boolean) => (INDEX.desk ? sheet(lead) : shut(lead))
 export async function sheet(lead: boolean, old?: SentPage): Promise<Html> {
   const me = await whoami()
   const paused = INDEX.desk === 'paused'
-  const closed = paused ? '现在暂停收稿' : me?.signed_in && me.suspended ? '这个账号停用了，不能交' : ''
+  const closed = paused ? t`现在暂停收稿` : me?.signed_in && me.suspended ? t`这个账号停用了，不能交` : ''
   const draft = kept(
     `atelier-${old?.id ?? (lead ? 'lead' : 'tas')}`,
     old
@@ -196,7 +213,7 @@ export async function sheet(lead: boolean, old?: SentPage): Promise<Html> {
           text: old.text ?? '',
           name: old.file?.name ?? '',
           video: old.video ?? '',
-          rooms: old.rooms.join('、'),
+          rooms: old.rooms.join(t`、`),
           gap: old.gap ?? '',
           frames: String(old.frames || ''),
           tried: old.tried?.join('\n') ?? '',
@@ -212,11 +229,11 @@ export async function sheet(lead: boolean, old?: SentPage): Promise<Html> {
     `<label for="f-${name}">${label}${hint && ` <small>${hint}</small>`}</label><input id="f-${name}" name="${name}" value="${esc(now[name])}"${more}>`
   const area = (name: string, label: string, hint = '', more = '') =>
     `<label for="f-${name}">${label}${hint && ` <small>${hint}</small>`}</label><textarea id="f-${name}" name="${name}"${more}>${esc(now[name])}</textarea>`
-  const how = (hint: string) => area('how', '一句话说清怎么省的', hint, ' required')
-  const by = input('by', '归属', '会写在条目上，比如：名字 with 模型', ' required')
-  const press = () => (ME?.signed_in ? '交上去' : '登录以后交')
+  const how = (hint: string) => area('how', t`一句话说清怎么省的`, hint, ' required')
+  const by = input('by', t`归属`, t`会写在条目上，比如：名字 with 模型`, ' required')
+  const press = () => (ME?.signed_in ? t`交上去` : t`登录以后交`)
   const end =
-    () => `<p class="sub after">通过以后会公开，连同你的账号名。这里的改动有 AI 参与，别提交到人类 TAS 仓库。</p>
+    () => `<p class="sub after">${t`通过以后会公开，连同你的账号名。这里的改动有 AI 参与，别提交到人类 TAS 仓库。`}</p>
 <p class="send"><button class="main"${closed && ' disabled'}>${closed || press()}</button><span class="err said" role="alert"></span></p>`
 
   /** Makes the form work once it is on the page. `body` puts together what is sent. */
@@ -230,14 +247,14 @@ export async function sheet(lead: boolean, old?: SentPage): Promise<Html> {
       if (!ME?.signed_in) return signIn()
       calm(form)
       button.disabled = true
-      button.textContent = '正在查…'
+      button.textContent = t`正在查…`
       try {
         const url = 'submissions' + (old ? '/' + old.id : '')
         const { id } = await ask<{ id: string }>(url, { ...body(), rev: old?.rev }, old ? 'PUT' : 'POST')
         draft.drop()
         void header()
         if (!form.isConnected) return
-        visit('#mine-' + id, '交上去了。')
+        visit('#mine-' + id, t`交上去了。`)
       } catch (x) {
         const no = x as Refused
         if (no.status === 401) await header()
@@ -251,40 +268,40 @@ export async function sheet(lead: boolean, old?: SentPage): Promise<Html> {
   const words = () => ({ how: now.how, by: now.by })
 
   const intro = paused
-    ? `<b>现在暂停收稿，过一阵再来交。</b>${lead ? '' : '可以先在你的浏览器里和官方版比。'}`
+    ? `<b>${t`现在暂停收稿，过一阵再来交。`}</b>${lead ? '' : t`可以先在你的浏览器里和官方版比。`}`
     : lead
-      ? '还没做成也能交，写清楚哪间房、怎么省，有按键就附一份 .tas。管理员看过才公开。'
-      : `先在你的浏览器里和官方版比，点了“交上去”才发出去。${
+      ? t`还没做成也能交，写清楚哪间房、怎么省，有按键就附一份 .tas。管理员看过才公开。`
+      : `${t`先在你的浏览器里和官方版比，点了“交上去”才发出去。`}${
           INDEX.at_once
-            ? '交上来当场用模拟器从头放一遍，一般几秒出结果。放通过就公开，没通过会说死在哪间、差多少，可以马上改了再交。'
-            : '交上来会自动用模拟器放一遍，一般几分钟出结果，有时要等几个小时。放通过就公开，没通过再由管理员看。'
+            ? t`交上来当场用模拟器从头放一遍，一般几秒出结果。放通过就公开，没通过会说死在哪间、差多少，可以马上改了再交。`
+            : t`交上来会自动用模拟器放一遍，一般几分钟出结果，有时要等几个小时。放通过就公开，没通过再由管理员看。`
         }`
   const head = old
-    ? `<p class="crumb"><a href="#mine-${old.id}">‹ 回到这一条</a></p><h1 tabindex="-1">改 ${old.chapter} ${esc(placeName(old.rooms))}</h1>
-<p>改好再交，${lead ? '管理员会再看一遍' : '会重新放一遍'}。</p>`
-    : `<h1 tabindex="-1">提交</h1><p>${intro}${me?.signed_in ? ' <a href="#mine">看我交的</a>' : ''}</p>`
-  const why = old?.reason ? `<p class="alert"><b>退回的原因：</b>${esc(old.reason)}</p>` : ''
+    ? `<p class="crumb"><a href="#mine-${old.id}">${t`‹ 回到这一条`}</a></p><h1 tabindex="-1">${t`改 ${old.chapter} ${esc(placeName(old.rooms))}`}</h1>
+<p>${t`改好再交，${lead ? t`管理员会再看一遍` : t`会重新放一遍`}。`}</p>`
+    : `<h1 tabindex="-1">${t`提交`}</h1><p>${intro}${me?.signed_in ? ` <a href="#mine">${t`看我交的`}</a>` : ''}</p>`
+  const why = old?.reason ? `<p class="alert"><b>${t`退回的原因：`}</b>${written(old.reason)}</p>` : ''
   const top = old ? why : tabs(lead)
-  const title = old ? '改了再交' : lead ? '提交线索' : '提交'
+  const title = old ? t`改了再交` : lead ? t`提交线索` : t`提交`
 
   if (!lead)
     return {
       title,
       head,
-      html: top + zone(old ? '' : WHOLE + '一份只放一处改动。' + TAKEN),
+      html: top + zone(old ? '' : WHOLE + t`一份只放一处改动。` + TAKEN),
       after() {
         /** `still`: it was there before, so the page stays at its top. */
         const look = (still = false) => {
           const button = $('#drop label')
-          button.textContent = '换一份 .tas'
+          button.textContent = t`换一份 .tas`
           button.classList.remove('main')
           const name = $('#drop .do .sub')
           name.classList.remove('pc')
-          name.textContent = now.name ? `现在是 ${now.name}` : '现在是贴进来的全文'
+          name.textContent = now.name ? t`现在是 ${now.name}` : t`现在是贴进来的全文`
           const fill = () => {
             $('#fill').innerHTML = closed
-              ? `<p class="note"><b>${closed}。</b>${paused ? '过一阵再来交。' : ''}</p>`
-              : `<form class="form" novalidate>${how('比如：少走 1 帧就起跳')}${by}${input('video', '录像链接', '可以不填', ' type="url"')}${end()}</form>`
+              ? `<p class="note"><b>${t`${closed}。`}</b>${paused ? t`过一阵再来交。` : ''}</p>`
+              : `<form class="form" novalidate>${how(t`比如：少走 1 帧就起跳`)}${by}${input('video', t`录像链接`, t`可以不填`, ' type="url"')}${end()}</form>`
             const form = $('#fill').querySelector('form')
             const { text, name } = now
             if (form)
@@ -322,37 +339,37 @@ export async function sheet(lead: boolean, old?: SentPage): Promise<Html> {
     const all = chapters.find((c) => c.id === now.chapter)?.rooms.map(([id]) => id.split('#')[0]) ?? []
     const several = now.rooms?.includes('、') ? [now.rooms] : []
     const names = [...new Set([...several, ...all])].filter(Boolean)
-    const first = option('', names.length ? '选一间' : '先选哪一份')
+    const first = option('', names.length ? t`选一间` : t`先选哪一份`)
     return first + names.map((r) => option(r, r, r === now.rooms)).join('')
   }
   return {
     title,
     head,
-    html: `${top}<form class="form" novalidate><fieldset${closed && ' disabled'}><legend class="vh">一条线索</legend>
-<div class="g2"><div><label for="f-chapter">哪一份</label><select id="f-chapter" name="chapter" required${old ? ' disabled' : ''}>${choices(now.chapter)}</select></div>
-<div><label for="f-rooms">哪间房</label><select id="f-rooms" name="rooms" required>${places()}</select></div></div>
-${how('比如：早 1 帧出房时人还低 0.1 像素')}
-<div class="g2"><div>${input('gap', '还差多少', '比如：高度差 0.3 像素')}</div><div>${input('frames', '可能省几 f', '可以不填', ' inputmode="numeric"')}</div></div>
-${area('tried', '试过什么', '可以不填，一行一条')}
-<p class="lb">附一份 .tas <small>可以不附。要整份文件，没做完的那几间留着原来的按键</small></p>
-<p class="do" data-field="text" tabindex="-1"><input type="file" id="f-file" class="vh" accept=".tas,.txt,text/plain"><label for="f-file" class="btn">选一份</label><button type="button" id="none">不附了</button><span class="sub" id="has" role="status"></span></p>
+    html: `${top}<form class="form" novalidate><fieldset${closed && ' disabled'}><legend class="vh">${t`一条线索`}</legend>
+<div class="g2"><div><label for="f-chapter">${t`哪一份`}</label><select id="f-chapter" name="chapter" required${old ? ' disabled' : ''}>${choices(now.chapter)}</select></div>
+<div><label for="f-rooms">${t`哪间房`}</label><select id="f-rooms" name="rooms" required>${places()}</select></div></div>
+${how(t`比如：早 1 帧出房时人还低 0.1 像素`)}
+<div class="g2"><div>${input('gap', t`还差多少`, t`比如：高度差 0.3 像素`)}</div><div>${input('frames', t`可能省几 f`, t`可以不填`, ' inputmode="numeric"')}</div></div>
+${area('tried', t`试过什么`, t`可以不填，一行一条`)}
+<p class="lb">${t`附一份 .tas <small>可以不附。要整份文件，没做完的那几间留着原来的按键</small>`}</p>
+<p class="do" data-field="text" tabindex="-1"><input type="file" id="f-file" class="vh" accept=".tas,.txt,text/plain"><label for="f-file" class="btn">${t`选一份§附`}</label><button type="button" id="none">${t`不附了`}</button><span class="sub" id="has" role="status"></span></p>
 ${by}${end()}</fieldset></form>`,
     after() {
       const form = $<HTMLFormElement>('.form')
       const file = $<HTMLInputElement>('#f-file')
       const none = $<HTMLButtonElement>('#none')
       /** What goes along. It is not played, only shown. */
-      const has = (say = now.text ? `附着 ${now.name || '一份 .tas'}` : '') => {
+      const has = (say = now.text ? t`附着 ${now.name || t`一份 .tas`}` : '') => {
         $('#has').textContent = say
         none.hidden = !now.text
-        file.nextElementSibling!.textContent = now.text ? '换一份' : '选一份'
+        file.nextElementSibling!.textContent = now.text ? t`换一份` : t`选一份§附`
       }
       has()
       file.onchange = async () => {
         const [f] = file.files!
         file.value = '' // so that the same file can be chosen again once it was put right
         if (!f) return
-        if (f.size > LIMITS.file) return has(`${f.name} 太大了，最多 ${LIMITS.file / 1000} KB`)
+        if (f.size > LIMITS.file) return has(t`${f.name} 太大了，最多 ${LIMITS.file / 1000} KB`)
         draft.put({ text: await f.text(), name: f.name })
         has()
       }
@@ -401,21 +418,21 @@ async function examine(
     if (done && !still) box.scrollIntoView({ block: 'start' })
   }
   clear()
-  show('<p class="wait">正在和官方版比…</p>', false)
+  show(`<p class="wait">${t`正在和官方版比…`}</p>`, false)
   if (fill && new Blob([text]).size > LIMITS.file)
     return show(
-      `<h2>文件太大了</h2><p>最多 ${LIMITS.file / 1000} KB。官方最长的一份也就 36 KB。换一份再试。</p>`,
+      `<h2>${t`文件太大了`}</h2><p>${t`最多 ${LIMITS.file / 1000} KB。官方最长的一份也就 36 KB。换一份再试。`}</p>`,
     )
   try {
     const { chapters } = await known()
     const lines = split(text)
-    if (isWhole(lines)) return show(`<h2>这是整局的稿子</h2><p>${WHOLE_RUN}</p>`)
+    if (isWhole(lines)) return show(`<h2>${t`这是整局的稿子`}</h2><p>${word(WHOLE_RUN)}</p>`)
     const which = whichFile(lines, chapters, file)
     const id = of.chapter || which.id
     /** What it is taken for, and the way to say that it is another one. */
     const named = (say: string) => {
       if (!of.pick) return ''
-      return `<p class="which"><label for="which">这是</label> <select id="which">${choices(id ?? '', of.chapter ? [] : which.near.slice(id ? 1 : 0))}</select> <span class="sub">${say}</span></p>`
+      return `<p class="which"><label for="which">${t`这是`}</label> <select id="which">${choices(id ?? '', of.chapter ? [] : which.near.slice(id ? 1 : 0))}</select> <span class="sub">${say}</span></p>`
     }
     const listen = () => {
       const pick = box.querySelector<HTMLSelectElement>('#which')
@@ -423,7 +440,7 @@ async function examine(
     }
     if (!id && which.near.length) {
       show(
-        `<h2>看不出是哪一份</h2>${named('选了才能比。')}<p>这几份的房间差不多，光看文件分不清：${which.near.map(called).join('、')}。</p>`,
+        `<h2>${t`看不出是哪一份`}</h2>${named(t`选了才能比。`)}<p>${t`这几份的房间差不多，光看文件分不清：${which.near.map(called).join(t`、`)}。`}</p>`,
       )
       return listen()
     }
@@ -431,12 +448,12 @@ async function examine(
     const labels = found.filter((r) => r.id).map((r) => r.id)
     if (!id) {
       const reason = !found.some((r) => r.n)
-        ? '里面没有一行按键，多半不是 .tas 文件。'
+        ? t`里面没有一行按键，多半不是 .tas 文件。`
         : !labels.length
-          ? '里面没有房间标记。官方版每间房开头都有一行，比如 <code>#lvl_a-00</code>，网站靠它认是哪一份。'
-          : `房间标记（${few(labels)}）和官方的哪一份都对不上。`
+          ? t`里面没有房间标记。官方版每间房开头都有一行，比如 <code>#lvl_a-00</code>，网站靠它认是哪一份。`
+          : t`房间标记（${few(labels)}）和官方的哪一份都对不上。`
       show(
-        `<h2>认不出这是哪一份</h2><p>${file ? `<b>${esc(file)}</b>：` : ''}${reason}</p>${named('知道是哪一份，就在这里选。') || ''}<p>不然换一份文件再试。</p>`,
+        `<h2>${t`认不出这是哪一份`}</h2><p>${file ? t`<b>${esc(file)}</b>：` : ''}${reason}</p>${named(t`知道是哪一份，就在这里选。`) || ''}<p>${t`不然换一份文件再试。`}</p>`,
       )
       return listen()
     }
@@ -446,16 +463,16 @@ async function examine(
     const uses = [official.lines, ...Object.values(official.reads)].flat().map(command)
     const odd = fill ? [] : strange(lines, [...h.commands, ...uses])
     if (odd.length) {
-      const some = odd.slice(0, 3).map(([n, t]) => `第 ${n} 行 <code>${esc(t.slice(0, 60))}</code>`)
-      show(`<h2>${id}，里面有官方版没用过的指令</h2>
-<p>${some.join('，')}${odd.length > 3 ? `，一共 ${odd.length} 行` : ''}。</p>
-<p>有的指令能让游戏执行代码，所以只认官方文件里出现过的。去掉这几行再试。</p>`)
+      const some = odd.slice(0, 3).map(([n, line]) => t`第 ${n} 行 <code>${esc(line.slice(0, 60))}</code>`)
+      show(`<h2>${t`${id}，里面有官方版没用过的指令`}</h2>
+<p>${t`${some.join(t`，`)}${odd.length > 3 ? t`，一共 ${odd.length} 行` : ''}。`}</p>
+<p>${t`有的指令能让游戏执行代码，所以只认官方文件里出现过的。去掉这几行再试。`}</p>`)
       return
     }
     const now = rooms(flat(official.lines, official.reads, official.path))
     const [html, fine] = fill ? await judge(id, text, h, now, official) : verdict(id, text, h, now, official)
     if (late()) return
-    show(named(of.chapter ? '你选的。' : '照房间和按键认出来的，不对就改。') + html)
+    show(named(of.chapter ? t`你选的。` : t`照房间和按键认出来的，不对就改。`) + html)
     listen()
     if (fine) fill!()
     const { yours, from } = check(text, { rooms: now, ...h.now }, h.history, official.reads, h.collected)
@@ -474,7 +491,7 @@ async function examine(
               {
                 ...way,
                 id: 'on',
-                name: `${nameOf(from!, h)}（${from!.frames} 帧）`,
+                name: t`${nameOf(from!, h)}（${from!.frames} 帧）`,
                 raw: r.raw,
                 first: r.line,
               },
@@ -491,12 +508,12 @@ async function examine(
             {
               ...way,
               id: 'official',
-              name: '官方版',
+              name: t`官方版`,
               raw: was.get(r.id)!.raw,
               first: was.get(r.id)!.line,
             },
             ...collected(r.id),
-            { ...way, id: 'new', name: '你这份', raw: r.raw, first: r.line },
+            { ...way, id: 'new', name: t`你这份`, raw: r.raw, first: r.line },
           ],
           against: there.has(r.id) ? 'on' : undefined,
         })),
@@ -504,7 +521,7 @@ async function examine(
       )
     }
   } catch {
-    show('<h2>没比成</h2><p>官方版的数据没取到。检查一下网络，再选一次文件。</p>')
+    show(`<h2>${t`没比成`}</h2><p>${t`官方版的数据没取到。检查一下网络，再选一次文件。`}</p>`)
   }
 }
 /** What is on the site already of what a file changes. */
@@ -519,15 +536,15 @@ function already(id: string, h: HistoryPage, yours: Room[]) {
   const near = of(id).filter((e) => e.status !== 'lead' && e.rooms.some((r) => fresh.includes(r)))
   const same = mine.length > 0 && !fresh.length
   const theSame = twins.length
-    ? `${same ? '' : '其中 '}${twins.map(([r, e]) => `${room(r)} 和已经收的 ${link(e)} 按键一模一样`).join('；')}。`
+    ? t`${same ? '' : t`其中 `}${twins.map(([r, e]) => t`${room(r)} 和已经收的 ${link(e)} 按键一模一样`).join(t`；`)}。`
     : ''
   const others = near.length
-    ? `${near.map((e) => `${link(e.id)}（-${e.frames}f）`).join('、')} 已经收过一种改法，按键和你的不一样。`
+    ? t`${near.map((e) => t`${link(e.id)}（-${e.frames}f）`).join(t`、`)} 已经收过一种改法，按键和你的不一样。`
     : ''
   return { fresh, same, know: theSame + others }
 }
 const timingOf = (h: HistoryPage) => (h.now.kind === '文件计时' ? 'FileTime' : 'ChapterTime')
-const DIFF = '<h2 class="far">你改了什么</h2><div id="cmp"></div>'
+const DIFF = `<h2 class="far">${t`你改了什么`}</h2><div id="cmp"></div>`
 
 /** What the server would say to a file, as far as this browser can tell, in the order it looks. */
 async function judge(
@@ -538,111 +555,119 @@ async function judge(
   official: TextPage,
 ): Promise<[html: string, fine: boolean]> {
   const k = check(text, { rooms: now, ...h.now }, h.history, official.reads, h.collected)
-  const { base, time: t, from } = k
+  const { base, time, from } = k
   const answer = (fine: boolean, title: string, ...say: string[]): [string, boolean] => [
-    `<h2>${id}，${title}</h2>${say.map((s) => s && `<p>${s}</p>`).join('')}${fine ? '<div id="fill"></div>' : ''}${base && k.yours.length ? DIFF : ''}`,
+    `<h2>${t`${id}，${title}§题`}</h2>${say.map((s) => s && `<p>${s}</p>`).join('')}${fine ? '<div id="fill"></div>' : ''}${base && k.yours.length ? DIFF : ''}`,
     fine,
   ]
   const no = (title: string, ...say: string[]) => answer(false, title, ...say)
-  if (!base) return no('认不出改自哪一版', '和官方的哪一版都差太多。在官方版或者收录版上改，再来交。')
+  if (!base) return no(t`认不出改自哪一版`, t`和官方的哪一版都差太多。在官方版或者收录版上改，再来交。`)
   if (!h.now.time)
     return no(
-      '官方没写计时',
-      `官方的 ${id} 没写计时，比不出省了几帧。`,
-      '先交一条<a href="#submit-lead">线索</a>，说清楚怎么省的。',
+      t`官方没写计时`,
+      t`官方的 ${id} 没写计时，比不出省了几帧。`,
+      t`先交一条<a href="#submit-lead">线索</a>，说清楚怎么省的。`,
     )
   const current = base.commit === h.now.commit
   const made = current ? official : await get<TextPage>(`text/${id.toLowerCase()}/${base.commit}.json`)
   const odd = forbidden(split(text), made, made.path)
   if (odd.length) {
     const show = ([n, line]: [number, string]) => {
-      if (HIDDEN.test(line)) return `第 ${n} 行有看不见的字符`
-      if (line.length > LIMITS.line) return `第 ${n} 行太长，一行最多 ${LIMITS.line} 个字`
-      return `第 ${n} 行${line.startsWith('***') ? '是断点' : ` <code>${esc(line.slice(0, 60))}</code>`}`
+      if (HIDDEN.test(line)) return t`第 ${n} 行有看不见的字符`
+      if (line.length > LIMITS.line) return t`第 ${n} 行太长，一行最多 ${LIMITS.line} 个字`
+      return t`第 ${n} 行${line.startsWith('***') ? t`是断点` : ` <code>${esc(line.slice(0, 60))}</code>`}`
     }
     return no(
-      '里面有不能收的行',
-      `${odd.slice(0, 3).map(show).join('，')}${odd.length > 3 ? `，一共 ${odd.length} 行` : ''}。`,
-      '删掉再来交。只收按键、注释和你改的那一版官方文件里有的指令。',
+      t`里面有不能收的行`,
+      t`${odd
+        .slice(0, 3)
+        .map(show)
+        .join(t`，`)}${odd.length > 3 ? t`，一共 ${odd.length} 行` : ''}。`,
+      t`删掉再来交。只收按键、注释和你改的那一版官方文件里有的指令。`,
     )
   }
 
   const was = from ? new Map(from.rooms) : base.rooms
-  const names = (list: string[]) => few(list.map((r) => r || '开头'), 12) // prettier-ignore
+  const names = (list: string[]) => few(list.map((r) => r || t`开头`), 12) // prettier-ignore
   const order = [...was.keys()]
   const lost = order.filter((r) => !k.rooms.some((x) => x.id === r))
   const more = k.rooms.filter((r) => !was.has(r.id)).map((r) => r.id)
   if (lost.length || k.rooms.some((r, i) => r.id !== order[i])) {
-    const what = [lost.length ? `少了 ${names(lost)}` : '', more.length ? `多了 ${names(more)}` : '']
+    const what = [lost.length ? t`少了 ${names(lost)}` : '', more.length ? t`多了 ${names(more)}` : '']
     return no(
-      `房间和${from ? '收录版' : '官方版'}对不上`,
-      `${what.filter(Boolean).join('，') || '先后次序不一样'}。要交整份文件。`,
-      '走的房间要是真的不一样，先交一条<a href="#submit-lead">线索</a>说清楚。',
+      t`房间和${the(from ? t`收录版` : t`官方版`)}对不上`,
+      t`${what.filter(Boolean).join(t`，`) || t`先后次序不一样`}。要交整份文件。`,
+      t`走的房间要是真的不一样，先交一条<a href="#submit-lead">线索</a>说清楚。`,
     )
   }
   const changed = k.rooms.filter((r) => was.get(r.id) !== r.h).map((r) => r.id)
   if (!changed.length)
     return from
-      ? no('这些已经收过了', '和收录版一模一样，一间都没改。换一份改过的再来。')
-      : no('没有改动', '按键和官方版一样，一间都没改。换一份改过的再来。')
-  const what = `改了 ${changed.length} 间：${names(changed)}。`
+      ? no(t`这些已经收过了`, t`和收录版一模一样，一间都没改。换一份改过的再来。`)
+      : no(t`没有改动`, t`按键和官方版一样，一间都没改。换一份改过的再来。`)
+  const what = t`改了 ${changed.length} 间：${names(changed)}。`
   const most = mostOf(id).rooms
   if (changed.length > most)
-    return no('改得太多了', `${what}最多 ${most} 间。一份只收一处，改了几处就分几份交。`)
+    return no(t`改得太多了`, t`${what}最多 ${most} 间。一份只收一处，改了几处就分几份交。`)
   if (isDashless(id)) {
     const fine = new Set(now.filter(dashes).map((r) => r.id))
     const pressed = k.rooms.filter((r) => changed.includes(r.id) && dashes(r) && !fine.has(r.id))
     if (pressed.length)
-      return no('这一份是无冲的', `${names(pressed.map((r) => r.id))} 里按了冲刺键，官方版这里没有。`)
+      return no(t`这一份是无冲的`, t`${names(pressed.map((r) => r.id))} 里按了冲刺键，官方版这里没有。`)
   }
 
   const timing = timingOf(h)
-  if (!t)
+  if (!time)
     return no(
-      '看不出省了几帧',
-      `${what}文件里没有 ${timing} 那一行。在 CelesteTAS 里从头跑到尾一遍，它会自己写上，再来交。`,
+      t`看不出省了几帧`,
+      t`${what}文件里没有 ${timing} 那一行。在 CelesteTAS 里从头跑到尾一遍，它会自己写上，再来交。`,
     )
   if (base.frames === null)
-    return no('看不出省了几帧', '你改的那一版官方文件没写计时。搬到现在的官方版上，再来交。')
+    return no(t`看不出省了几帧`, t`你改的那一版官方文件没写计时。搬到现在的官方版上，再来交。`)
   const before = from?.frames ?? (current ? h.now.played : undefined) ?? base.frames
-  const which = from ? nameOf(from, h) : current ? '官方版' : '你改的那一版'
-  const say = `你这份 ${t.time}（${t.frames} 帧），${which} ${clock(before)}（${before} 帧）。`
-  const saved = before - t.frames
-  if (t.time !== clock(t.frames) || saved > LIMITS.frames || saved > before / 2)
-    return no('计时那一行不对', say, `在 CelesteTAS 里重新跑一遍，让它自己写 ${timing} 那一行，再来交。`)
+  const which = from ? nameOf(from, h) : current ? t`官方版` : t`你改的那一版`
+  const say = t`你这份 ${time.time}（${time.frames} 帧），${which} ${clock(before)}（${before} 帧）。`
+  const saved = before - time.frames
+  if (time.time !== clock(time.frames) || saved > LIMITS.frames || saved > before / 2)
+    return no(t`计时那一行不对`, say, t`在 CelesteTAS 里重新跑一遍，让它自己写 ${timing} 那一行，再来交。`)
   if (saved <= 0)
     return no(
-      '没有省帧',
-      `${say}${saved < 0 ? `慢了 ${-saved} 帧。` : '一样快。'}${what}`,
-      `要是其实省了，先在 CelesteTAS 里从头跑到尾一遍，让文件末尾 ${timing} 那一行更新，再来交。`,
+      t`没有省帧`,
+      `${say}${saved < 0 ? t`慢了 ${-saved} 帧。` : t`一样快。`}${what}`,
+      t`要是其实省了，先在 CelesteTAS 里从头跑到尾一遍，让文件末尾 ${timing} 那一行更新，再来交。`,
     )
   const today = new Map(now.map((r) => [r.id, r.h]))
   if (k.yours.every((r) => today.get(r.id) === r.h))
-    return no('官方版已经有了', '现在的官方版就是这样按的，不用再交。')
+    return no(t`官方版已经有了`, t`现在的官方版就是这样按的，不用再交。`)
   const moved = changed.filter((r) => k.moved.includes(r))
   if (moved.length)
     return no(
-      '要先搬到现在的官方版上',
-      `${from ? '你改的那份收录版，底下' : '你改的'}是 ${date(base.date)} 的官方版，${names(moved)} 官方后来也改过。把你的改动搬过去，再来交。`,
+      t`要先搬到现在的官方版上`,
+      from
+        ? t`你改的那份收录版，底下是 ${date(base.date)} 的官方版，${names(moved)} 官方后来也改过。把你的改动搬过去，再来交。`
+        : t`你改的是 ${date(base.date)} 的官方版，${names(moved)} 官方后来也改过。把你的改动搬过去，再来交。`,
     )
   const { same, know } = already(id, h, k.yours)
-  if (same) return no(`这${changed.length > 1 ? '些' : '处'}已经收过了`, say + what, know)
-  const on = from ? madeOn(from, t, base, h) : ''
+  if (same) return no(changed.length > 1 ? t`这些已经收过了` : t`这处已经收过了`, say + what, know)
+  const on = from ? madeOn(from, time, base, h) : ''
   const old =
     k.moved.length && !from
-      ? `你是在 ${date(base.date)} 的官方版上改的，官方后来没动过${changed.length > 1 ? '这几间' : '这间'}，照样能交。`
+      ? changed.length > 1
+        ? t`你是在 ${date(base.date)} 的官方版上改的，官方后来没动过这几间，照样能交。`
+        : t`你是在 ${date(base.date)} 的官方版上改的，官方后来没动过这间，照样能交。`
       : ''
-  const look = isNoGlitch(id) ? '这一份放通过了还不会公开：用没用大漏洞，要管理员看过。' : ''
-  return answer(true, `快 ${saved} 帧`, say + what, on, old, know, look)
+  const look = isNoGlitch(id) ? t`这一份放通过了还不会公开：用没用大漏洞，要管理员看过。` : ''
+  return answer(true, t`快 ${saved} 帧`, say + what, on, old, know, look)
 }
 
 /** Ours can have become a better one since. */
-const nameOf = (on: Collected, h: HistoryPage) => (on.sha === h.collected[0].sha ? '收录版' : '以前的收录版')
+const nameOf = (on: Collected, h: HistoryPage) =>
+  on.sha === h.collected[0].sha ? t`收录版` : t`以前的收录版`
 /** Of a file that was made on ours only what is new counts. */
-const madeOn = (on: Collected, t: Timing, base: { frames: number | null }, h: HistoryPage) =>
-  `<b>你是在${nameOf(on, h)}（${on.frames} 帧）上改的</b>，整份 ${t.frames} 帧${base.frames === null ? '' : `，比官方版快 ${base.frames - t.frames} 帧`}。` +
-  `列出来只算你新改的这几间、新快的 ${on.frames - t.frames} 帧，收录版原来就有的不算。` +
-  (on.sha === h.collected[0].sha ? '' : `现在的收录版已经是 ${h.collected[0].frames} 帧了，照样能交。`)
+const madeOn = (on: Collected, time: Timing, base: { frames: number | null }, h: HistoryPage) =>
+  t`<b>你是在${the(nameOf(on, h))}（${on.frames} 帧）上改的</b>，整份 ${time.frames} 帧${base.frames === null ? '' : t`，比官方版快 ${base.frames - time.frames} 帧`}。` +
+  t`列出来只算你新改的这几间、新快的 ${on.frames - time.frames} 帧，收录版原来就有的不算。` +
+  (on.sha === h.collected[0].sha ? '' : t`现在的收录版已经是 ${h.collected[0].frames} 帧了，照样能交。`)
 
 /** What the comparison says while nothing is taken, in the order a person would ask. */
 function verdict(
@@ -655,50 +680,55 @@ function verdict(
   const k = check(text, { rooms: now, ...h.now }, h.history, official.reads, h.collected)
   const mine = k.yours.map((r) => r.id)
   const { fresh, same, know } = already(id, h, k.yours)
-  const t = k.time
-  if (!h.now.time) return [`<h2>${id}，官方没写计时</h2><p>比不出省了几帧。</p>${mine.length ? DIFF : ''}`]
+  const { time } = k
+  if (!h.now.time)
+    return [`<h2>${t`${id}，官方没写计时`}</h2><p>${t`比不出省了几帧。`}</p>${mine.length ? DIFF : ''}`]
   const on = k.from
-  const what = on ? nameOf(on, h) : '官方版'
+  const what = on ? nameOf(on, h) : t`官方版`
   const against = on ?? h.now
-  const saved = t && against.frames !== null ? against.frames - t.frames : 0
-  const say = t ? `你这份 ${t.time}（${t.frames} 帧），${what} ${against.time}（${against.frames} 帧）。` : ''
+  const saved = time && against.frames !== null ? against.frames - time.frames : 0
+  const say = time
+    ? t`你这份 ${time.time}（${time.frames} 帧），${what} ${against.time}（${against.frames} 帧）。`
+    : ''
   const changed = mine.length
-    ? `改了 ${mine.length} 间：${few(mine, 12)}。`
-    : `按键和${what}一样，一间都没改。`
+    ? t`改了 ${mine.length} 间：${few(mine, 12)}。`
+    : t`按键和${the(what)}一样，一间都没改。`
   const timing = timingOf(h)
   const diff = mine.length ? DIFF : ''
-  const good = '<p class="note"><b>现在不收。</b>开放以后，再写一句怎么省的、留个名字，就能交。</p>'
+  const good = `<p class="note">${t`<b>现在不收。</b>开放以后，再写一句怎么省的、留个名字，就能交。`}</p>`
   const base = k.current || on ? null : k.base
   if (base) {
-    const gain = t && base.frames ? base.frames - t.frames : 0
+    const gain = time && base.frames ? base.frames - time.frames : 0
     const clash = mine.filter((r) => k.moved.includes(r))
     const move = clash.length
-      ? `其中 ${few(clash)} 官方后来也改过，要在新版上重新对。`
-      : `${mine.length > 1 ? '这几间' : '这间'}官方后来没动过，把你的按键搬到现在的官方版就行。`
+      ? t`其中 ${few(clash)} 官方后来也改过，要在新版上重新对。`
+      : mine.length > 1
+        ? t`这几间官方后来没动过，把你的按键搬到现在的官方版就行。`
+        : t`这间官方后来没动过，把你的按键搬到现在的官方版就行。`
     return [
-      `<h2>${id}，改的不是现在的官方版</h2>
-<p>你是在 <b>${date(base.date)}</b> 的官方版上改的，现在的官方版是 <b>${date(h.now.date)}</b>，中间官方又改过 ${k.moved.length} 间：${few(k.moved, 10)}。</p>
-${mine.length ? `<p>${changed}${gain > 0 ? `比你改的那一版快 ${gain} 帧。` : ''}${move}</p>` : '<p>你自己没有改动，这就是那时候的官方版。</p>'}
+      `<h2>${t`${id}，改的不是现在的官方版`}</h2>
+<p>${t`你是在 <b>${date(base.date)}</b> 的官方版上改的，现在的官方版是 <b>${date(h.now.date)}</b>，中间官方又改过 ${k.moved.length} 间：${few(k.moved, 10)}。`}</p>
+${mine.length ? `<p>${changed}${gain > 0 ? t`比你改的那一版快 ${gain} 帧。` : ''}${move}</p>` : `<p>${t`你自己没有改动，这就是那时候的官方版。`}</p>`}
 ${know ? `<p>${know}</p>` : ''}
-${t && k.saved! < 0 ? `<p class="sub">整份 ${t.time}，比现在的官方版 ${h.now.time} 慢，是因为改的那一版旧。</p>` : ''}
+${time && k.saved! < 0 ? `<p class="sub">${t`整份 ${time.time}，比现在的官方版 ${h.now.time} 慢，是因为改的那一版旧。`}</p>` : ''}
 ${fresh.length && gain > 0 ? good : ''}${diff}`,
     ]
   }
   if (same)
     return [
-      `<h2>${id}，这${mine.length > 1 ? '些' : '处'}已经收过了</h2><p>${say}${changed}</p><p>${know}</p>${diff}`,
+      `<h2>${mine.length > 1 ? t`${id}，这些已经收过了` : t`${id}，这处已经收过了`}</h2><p>${say}${changed}</p><p>${know}</p>${diff}`,
     ]
-  if (!t)
+  if (!time)
     return [
-      `<h2>${id}，看不出省了几帧</h2><p>${changed}文件里没有 ${timing} 那一行。在 CelesteTAS 里从头跑到尾一遍，它会自己写上，再来比。</p>${diff}`,
+      `<h2>${t`${id}，看不出省了几帧`}</h2><p>${t`${changed}文件里没有 ${timing} 那一行。在 CelesteTAS 里从头跑到尾一遍，它会自己写上，再来比。`}</p>${diff}`,
     ]
   if (saved <= 0)
     return [
-      `<h2>${id}，没有省帧</h2><p>${say}${saved < 0 ? `慢了 ${-saved} 帧。` : '一样快。'}${changed}</p>
-<p>${mine.length ? `要是其实省了，先在 CelesteTAS 里从头跑到尾一遍，让文件末尾 ${timing} 那一行更新，再来比。` : '换一份改过的再来。'}</p>${diff}`,
+      `<h2>${t`${id}，没有省帧`}</h2><p>${say}${saved < 0 ? t`慢了 ${-saved} 帧。` : t`一样快。`}${changed}</p>
+<p>${mine.length ? t`要是其实省了，先在 CelesteTAS 里从头跑到尾一遍，让文件末尾 ${timing} 那一行更新，再来比。` : t`换一份改过的再来。`}</p>${diff}`,
     ]
   return [
-    `<h2>${id}，快 ${saved} 帧</h2><p>${say}${on && t ? madeOn(on, t, k.base!, h) : '改自现在的官方版。'}</p>
-<p>${changed}${k.lost.length ? `少了 ${few(k.lost)}。` : ''}${know}</p>${good}${diff}`,
+    `<h2>${t`${id}，快 ${saved} 帧`}</h2><p>${say}${on && time ? madeOn(on, time, k.base!, h) : t`改自现在的官方版。`}</p>
+<p>${changed}${k.lost.length ? t`少了 ${few(k.lost)}。` : ''}${know}</p>${good}${diff}`,
   ]
 }

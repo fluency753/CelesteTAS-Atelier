@@ -18,6 +18,7 @@ import { checkOfficial, moment, saveOfficial, type Fetch, type Official } from '
 import { Refused, type Rows } from './next-build.js'
 import { known } from './next-copy.js'
 import { hasDesk } from './next-desk.js'
+import { spoken, wanted, type readEnglish } from './next-english.js'
 
 /** The history of the official repository a new database starts with, file by file. */
 export type Seeds = { at: string; head: string; chapters: Record<string, Official> }
@@ -126,6 +127,14 @@ export async function load(db: Pool, folder?: string) {
           `select id,entry,sender,played,listed from atelier_desk.listed where kind='tas' order by id collate "C"`,
         )
       : []
+    const [{ told }] = await rows("select to_regclass('atelier_next.words') is not null as told")
+    const words = told ? await long<{ zh: string; en: string }>('words') : undefined
+    const theirs = (await hasDesk(sql))
+      ? await rows(
+          `select id,entry->>'how' as how,entry->>'gap' as gap,entry->>'sure' as sure,entry->'tried' as tried
+           from atelier_desk.listed order by id collate "C"`,
+        )
+      : []
     return {
       entries: new Map<string, Entry>(entries.map((r) => [r.brief.id, { ...r.brief, ...r.d }])),
       chapters: new Map<string, Chapter>(chapters.map((r) => [r.id, r.d])),
@@ -142,6 +151,12 @@ export async function load(db: Pool, folder?: string) {
       /** Only read here: what visitors sent in and is on the site. */
       sent: new Map<string, Entry>(sent.map((r) => [r.id, visitor<Entry>(r)])),
       came: new Map<string, string>(sent.map((r) => [r.id, moment(r.listed.toISOString())])),
+      /** English by the name of the Chinese sentence. Undefined where there is no table for it yet. */
+      words: words && new Map<string, string>(words.map((w) => [w.zh, w.en])),
+      /** What visitors say about theirs, leads too. */
+      said: theirs.map((r) => ({ ...r, tried: r.tried ?? undefined })) as Parameters<
+        typeof spoken
+      >[0][number][],
     }
   } finally {
     await sql.query('rollback').catch(() => {})
@@ -289,11 +304,35 @@ export function plan(rows: Rows, have: Stored, seeds: string[]) {
       (a, sha) => a.sha === sha,
     ),
     official: seeds,
+    words: { add: [], change: [], gone: [] },
   }
 }
 type Changes = { add: string[]; change: string[]; gone: string[] }
-export type Plan = Record<'entries' | 'chapters' | 'files' | 'zips' | 'tracks' | 'maps', Changes> & {
+export type Plan = Record<
+  'entries' | 'chapters' | 'files' | 'zips' | 'tracks' | 'maps' | 'words',
+  Changes
+> & {
   official: string[]
+}
+/** Everything that will be said on the pages once this is written, and what has to be done to the English of it.
+ *  `list`: what the folder has, or why that cannot be read: then the English of the site stays as it is. */
+export function translate(
+  p: Plan,
+  rows: Rows,
+  have: Stored,
+  list: ReturnType<typeof readEnglish>,
+  remove = false,
+) {
+  const stays = remove ? [] : p.entries.gone.map((id) => have.entries.get(id)!)
+  const all = spoken(
+    [...rows.entries.filter((e) => !e.split), ...stays, ...have.said],
+    rows.chapters.flatMap(({ id, tested }) => (tested.note ? [[id, tested.note]] : [])),
+  )
+  if (typeof list !== 'string') {
+    rows.english = wanted(all, list)
+    if (have.words) p.words = compare(new Map(rows.english), have.words, (a, b) => a === b)
+  }
+  return all
 }
 
 /** What visitors sent in and our files have now, but did not have before. */
@@ -420,6 +459,8 @@ export function describe(p: Plan, rows: Rows, have: Stored, remove = false) {
   )
   if (first.length || again.length)
     out.push(`别的种类的实机结果：新增 ${first.length} 份，改 ${again.length} 份`)
+  const told = [p.words.add, p.words.change, p.words.gone].map((list) => list.length)
+  if (told.some(Boolean)) out.push(`说明的英文：新增 ${told[0]} 句，改 ${told[1]} 句，用不着了 ${told[2]} 句`)
   if (p.official.length) out.push(`官方历史：放进 ${p.official.length} 份稿子的，以后由网站自己更新`)
   return out
 }
@@ -433,14 +474,15 @@ export function keepLeads(p: Plan, have: Stored, file: string) {
     `${file} 里少了 ${lost.length} 条线索：${those}。线索不自动删：做成了的填 done_by，走不通的写进 tried，都留着`,
   )
 }
-/** How many rows the plan would change. A .zip that another one took the place of goes without being asked for. */
+/** How many rows the plan would change. A .zip that another one took the place of goes without being asked for, and so
+ *  does English that nothing shows any more. */
 export const total = (p: Plan, remove = false) =>
   Object.values(p).reduce(
     (n, q) =>
       n +
       (Array.isArray(q)
         ? q.length
-        : q.add.length + q.change.length + (remove || q === p.zips ? q.gone.length : 0)),
+        : q.add.length + q.change.length + (remove || q === p.zips || q === p.words ? q.gone.length : 0)),
     0,
   )
 
@@ -512,6 +554,14 @@ export async function write(db: Pool, p: Plan, rows: Rows, have: Stored, seeds: 
       )
     }
     await undraw(sql)
+    const english = [...p.words.add, ...p.words.change]
+    if (english.length + p.words.gone.length) {
+      const old = [...p.words.change, ...p.words.gone]
+      await sql.query('delete from atelier_next.words where zh=any($1)', [old])
+      const is = english.map((zh) => rows.english!.get(zh))
+      const add = 'insert into atelier_next.words(zh,en) select * from unnest($1::text[],$2::text[])'
+      await sql.query(add, [english, is])
+    }
     if (remove) {
       await sql.query('delete from atelier_next.entries where id=any($1)', [p.entries.gone])
       await sql.query('delete from atelier_next.files where sha=any($1)', [p.files.gone])
@@ -529,6 +579,7 @@ export async function write(db: Pool, p: Plan, rows: Rows, have: Stored, seeds: 
       zips: p.zips.add,
       tracks: tracks.add,
       maps: m.add.length,
+      ...(english.length && { words: english.length }),
       remove,
       ...(any && { log: news }),
     }

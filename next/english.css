@@ -1,0 +1,158 @@
+/* The key to the other language, what is said about the English, and where English needs more room than Chinese. */
+#lang {
+  position: relative;
+  flex: none;
+  margin-inline-end: 16px;
+  color: #dfe5fb;
+  font-size: 15px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+#lang::after {
+  content: '';
+  position: absolute;
+  inset: -12px -8px;
+}
+#lang:hover {
+  color: #fff;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+/* Nobody translated this one yet. */
+.noen {
+  display: inline-block;
+  color: var(--sub);
+  font-size: 14px;
+  white-space: nowrap;
+}
+.hero .noen {
+  color: #dfe5fb;
+}
+
+.notice {
+  width: min(100% - 32px, 460px);
+  padding: 20px;
+  color: var(--ink);
+  background: var(--bg);
+  border: 0;
+  border-radius: 8px;
+  box-shadow: 0 3px 0 var(--line);
+}
+.notice::backdrop {
+  background: #0b0d1499;
+}
+.notice h2 {
+  margin: 0 0 8px;
+}
+.notice label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.notice input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--main);
+}
+.notice .do {
+  margin-top: 8px;
+}
+.notice .do button {
+  min-width: 96px;
+}
+
+:root:lang(en) {
+  --saves: 100px;
+  --state: 128px;
+}
+@media (min-width: 900px) {
+  :lang(en) .row .st {
+    white-space: normal;
+    align-items: baseline;
+  }
+}
+@media (min-width: 900px) and (max-width: 1099px) {
+  :root:lang(en) {
+    --state: 104px;
+  }
+  :lang(en) .chs:not(.files) .ch {
+    grid-template-columns: minmax(84px, max-content) 80px 1fr;
+  }
+  :lang(en) .ch .nil {
+    grid-column: 2 / -1;
+  }
+  :lang(en) .ch .st {
+    font-size: 14px;
+  }
+}
+/* Six names side by side */
+@media (max-width: 899px) {
+  :lang(en) nav a {
+    min-width: 0;
+    font: 500 17px/1 var(--num);
+    font-stretch: 78%;
+  }
+  :lang(en) nav a[aria-current] {
+    font-weight: 700;
+  }
+}
+@media (max-width: 699px) {
+  :lang(en) nav a {
+    font-size: 16px;
+  }
+  /* Out of sight here, but its words are longer than a phone is wide. */
+  :lang(en) :is(.recs, .stack) thead {
+    display: block;
+    width: 1px;
+    overflow: hidden;
+  }
+  /* The timing of a full run is long. */
+  :lang(en) .times span {
+    white-space: normal;
+  }
+  /* A file that has a word for a name */
+  :lang(en) .under .nm {
+    flex-wrap: wrap;
+    gap: 2px 7px;
+  }
+  :lang(en) .under .n.up {
+    margin-inline-start: 0;
+    white-space: nowrap;
+  }
+}
+@media (max-width: 399px) {
+  :lang(en) nav a {
+    padding: 0;
+    font-size: 15px;
+    font-stretch: 75%;
+  }
+}
+@media (max-width: 349px) {
+  :lang(en) nav a {
+    font-size: 13px;
+  }
+  :lang(en) .tabs a {
+    padding: 0 5px;
+    font-size: 14px;
+  }
+  :lang(en) .recs tr {
+    grid-template-columns: 30px minmax(0, 1fr) auto;
+    gap: 0 6px;
+    padding-inline: 10px;
+  }
+  :lang(en) .recs .sub {
+    font-size: 13px;
+  }
+  :lang(en) .ch {
+    padding-inline: 8px;
+  }
+  :lang(en) .ch .st {
+    gap: 4px;
+    font-size: 13px;
+  }
+}

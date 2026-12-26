@@ -3,6 +3,8 @@
 //   npm run next -- sync <folder>            has the site look at the official repository, lists what would
 //                                            change, writes nothing of it
 //   npm run next -- sync <folder> --write    writes it
+//   npm run --silent next -- english <folder> lists what the site says that has no English yet, to be filled in and
+//                                            put into 英文.json in that folder
 //   npm run next -- history <clone>          reads a clone of the official repository, needed once
 //   npm run next -- account <ref> <region>   makes this computer an account on the public site's database
 //                                            (--new: with a new password)
@@ -59,6 +61,7 @@ import {
 } from './next-online.js'
 import { judge, kept } from './next-judge.js'
 import { HOW, people } from './next-people.js'
+import { FILE, lacking, readEnglish, spoken, toFill } from './next-english.js'
 import { put, reader, take } from './next-vault.js'
 import {
   describe,
@@ -71,6 +74,7 @@ import {
   plan,
   started,
   total,
+  translate,
   write,
   type Seeds,
 } from './next-sync.js'
@@ -193,6 +197,10 @@ async function sync() {
     for (const line of rows.notes) say(line)
     const p = plan(rows, have, missing(have, seeds))
     const remove = flag('remove')
+    const list = readEnglish(resolve(folder, FILE))
+    const all = translate(p, rows, have, list, remove)
+    if (typeof list === 'string') say(`${list}，网站上的英文先不动`)
+    if (!have.words) say('库里还没有放英文的表，先不写。线上的用 tables --online 加')
     for (const line of describe(p, rows, have, remove)) say(line)
     keepLeads(p, have, extra.leadsIn ? 'leads.json' : '清单文件夹里没有 leads.json，extra.json')
     const left = p.entries.gone.length + p.files.gone.length + p.tracks.gone.length + p.maps.gone.length
@@ -203,6 +211,7 @@ async function sync() {
       await write(db, p, rows, have, seeds, remove)
       say('写好了。')
     }
+    for (const line of lacking(all, rows.english ?? have.words ?? new Map())) say(line)
     // What official.json brought into a new database can be some days old.
     if (flag('write') && !old) say(await look(db))
   } finally {
@@ -211,8 +220,32 @@ async function sync() {
   }
 }
 
+/** Only the list goes to the output, so that it can be put into a file. */
+async function english() {
+  if (!folder) throw new Refused('要写明清单在哪个文件夹')
+  const list = readEnglish(resolve(folder, FILE))
+  const { db, where, close } = await database()
+  try {
+    const have = await load(db, flag('online') ? join(extraAt, 'seen') : undefined)
+    const all = spoken(
+      [...[...have.entries.values()].filter((e) => !e.split), ...have.said],
+      [...have.chapters.values()].flatMap(({ id, tested }) => (tested?.note ? [[id, tested.note]] : [])),
+    )
+    const has = typeof list === 'string' ? new Map<string, string>() : list
+    const open = toFill(all, has)
+    say(JSON.stringify(open, null, 1))
+    console.error(`库：${where}`)
+    if (typeof list === 'string') console.error(list)
+    const spare = [...has.keys()].filter((name) => !all.has(name)).length
+    console.error(`缺英文 ${Object.keys(open).length} 句。${FILE} 里有 ${spare} 句网站上用不着了，留着没关系`)
+  } finally {
+    await close()
+  }
+}
+
 try {
   if (command === 'sync') await sync()
+  else if (command === 'english') await english()
   else if (command === 'history') {
     if (!folder) throw new Refused('要写明官方仓库的副本在哪个文件夹')
     const at = new Date().toISOString()
@@ -329,7 +362,7 @@ try {
     })
   } else
     throw new Refused(
-      '可用的命令：sync <清单文件夹>，history <官方仓库副本>，account <项目编号> <地区>，backup，' +
+      '可用的命令：sync <清单文件夹>，english <清单文件夹>，history <官方仓库副本>，account <项目编号> <地区>，backup，' +
         'restore <备份文件夹>，desk [off|paused|open]，waiting <空文件夹>，played <编号>…，count <编号> <房间> <帧数> <并之前> <照哪一份>，failed <编号> "<原因>"，' +
         'judge，tables，vault account|take|put，' +
         HOW,

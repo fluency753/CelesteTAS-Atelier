@@ -60,7 +60,7 @@ test('the account reads the old tables, writes only the new ones, and a backup c
   const sql = accountSql('secret')
   await host.query(sql)
   const seen = (await host.query(sql)) as unknown as { rows: unknown[] }[]
-  eq(seen.at(-1)!.rows, [{ old_tables: '16', can_write_old: '0', new_tables: '9' }], 'run twice')
+  eq(seen.at(-1)!.rows, [{ old_tables: '16', can_write_old: '0', new_tables: '10' }], 'run twice')
 
   const mine = at('atelier_sync', 'secret')
   const tables = Object.keys(OLD)

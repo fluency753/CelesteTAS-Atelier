@@ -55,6 +55,7 @@ import {
   type Today,
   type Track,
 } from './next-view.js'
+import { englishOf, inEnglish, type English } from './next-words.js'
 import type { DB } from './store.js'
 
 const DAY = 86400e3
@@ -116,6 +117,8 @@ type Rows = {
   others: Map<string, Other>
   today: Map<string, Today>
   people: People
+  /** Explanations in English. */
+  words: English
   /** Addresses that lead to another entry now. */
   moved: Map<string, string>
   at: Times
@@ -165,8 +168,14 @@ export function nextRoutes(
   /* ---------- what every answer needs, kept in memory until something changes ---------- */
   type Kept = { key: string; rows: Promise<Rows>; history: Map<string, Promise<Official>>; files?: Promise<Files>; rooms?: Promise<FileRooms[]>; uses?: Promise<Map<string, AlsoIn>>; scores?: Promise<Map<string, Score>> } // prettier-ignore
   let kept: Kept | undefined
+  /** A database that was not told about English has no table for it, and everything stays in Chinese. */
+  const words = () =>
+    rows<{ zh: string; en: string }>('select zh,en from atelier_next.words').catch((e) => {
+      if ((e as { code?: string }).code !== '42P01') throw e
+      return []
+    })
   async function load(mode: Mode): Promise<Rows> {
-    const [entries, chapters, official, commit, uploads, sent, went, who] = await Promise.all([
+    const [entries, chapters, official, commit, uploads, sent, went, who, english] = await Promise.all([
       rows<{ brief: Brief }>('select brief from atelier_next.entries'),
       rows<{ d: Chapter | Other }>('select d from atelier_next.chapters'),
       rows<{ chapter: string; now: Omit<Today, 'last'>; last: Today['last'] }>(
@@ -190,6 +199,7 @@ export function nextRoutes(
           ),
       mode === 'off' ? [] : rows<{ id: string; to: string | null }>(MOVED),
       mode === 'off' ? NOBODY : people(pool),
+      words(),
     ])
     const order = (e: Brief) => BASELINES.findIndex((b) => b.id === e.chapter) * 1e6 + e.order
     // Two at the same spot stay in the same order, however the database holds them.
@@ -217,6 +227,7 @@ export function nextRoutes(
       own: list.filter((e) => !CHAPTERS.includes(e.chapter)),
       moved: new Map(moved),
       people: who,
+      words: new Map(english.map((w) => [w.zh, w.en])),
       chapters: new Map(chapters.flatMap(({ d }) => ('ours' in d ? [[d.id, d]] : []))),
       others: new Map(chapters.flatMap(({ d }) => ('with' in d ? [[d.id, d as Other]] : []))),
       today: new Map(official.map((r) => [r.chapter, { ...r.now, last: r.last }])),
@@ -260,7 +271,9 @@ export function nextRoutes(
       const entries = all.entries.filter((e) => e.chapter === id)
       const done = await Promise.all(entries.map((e) => settled(e, chapter)))
       const open = entries.filter((_, i) => !done[i])
-      return chapterView(origin, chapter, all.today.get(id)!, open, all.at)
+      const seen = chapterView(origin, chapter, all.today.get(id)!, open, all.at)
+      const note_en = seen.fastest.note && englishOf(seen.fastest.note, all.words)
+      return note_en ? { ...seen, fastest: { ...seen.fastest, note_en } } : seen
     }
     /** Few look at these, so they are read when somebody does. */
     const official = () => {
@@ -390,8 +403,17 @@ export function nextRoutes(
         (r) => r.chapter,
       ),
     )
-    const top = (e: Brief) =>
-      head(origin, e, s.today.get(e.chapter)!, () => s.history(e.chapter), routed.has(e.chapter), s.at)
+    const top = async (e: Brief) => ({
+      ...(await head(
+        origin,
+        e,
+        s.today.get(e.chapter)!,
+        () => s.history(e.chapter),
+        routed.has(e.chapter),
+        s.at,
+      )),
+      ...inEnglish(e, s.words),
+    })
     keep(c, s)
     return c.json({
       about: s.mode === 'off' ? ABOUT : ABOUT + ABOUT_DESK + (cloud ? ABOUT_CLOUD : ''),
@@ -639,6 +661,7 @@ export function nextRoutes(
     const { pieces } = s.wholes.find((w) => w.id === e.id) ?? {}
     return {
       ...page(origin, top, e, o, ours, tracks, new Map(maps.map((m) => [m.room, m.sha])), others, older),
+      ...inEnglish(e, s.words),
       ...(pieces && { pieces }),
     }
   }

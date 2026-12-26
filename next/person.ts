@@ -4,9 +4,10 @@ import { again, header, signIn } from './account.js'
 import { get, type Head, type PersonPage } from './api.js'
 import { Refused, ask, whoami } from './ask.js'
 import { LIMITS, type Me, type Mine, type Sent } from './desk.js'
-import { $, INDEX, about, byId, day, empty, esc, rev, titled, type Html } from './parts.js'
+import { $, INDEX, about, byId, day, empty, esc, rev, titled, type Html, written } from './parts.js'
 import { moved, playNow, relist, unlisted } from './review.js'
 import { told } from './send.js'
+import { t } from './words.js'
 
 type SignedIn = Extract<Me, { signed_in: true }>
 /** The lists as they are on the page of a chapter. */
@@ -23,10 +24,10 @@ const NOBODY: Omit<PersonPage, 'name'> = {
 const count = (n: number, unit: string, label: string, say = '') =>
   `<div><dt>${label}</dt><dd><b class="n">${n}</b>${unit}</dd>${say && `<dd class="sub">${say}</dd>`}</div>`
 const sums = (p: Omit<PersonPage, 'name'>) => `<dl class="sums">
-${count(p.saved, 'f', '总优化', '每一处并进收录版的时候快了几帧，全加起来，后来被换掉的也算')}
-${count(p.adopted, 'f', '收录版采纳', '现在的收录版比官方版快的帧里，占了几帧')}
-${count(p.done, ' 项', '做成', p.waiting ? `另有 ${p.waiting} 项待实机` : '实机验过的改动，官方后来也有的也算')}
-${count(p.leads, ' 条', '线索', p.leads_done ? `其中 ${p.leads_done} 条做成了` : '还没做成的想法')}
+${count(p.saved, 'f', t`总优化`, t`每一处并进收录版的时候快了几帧，全加起来，后来被换掉的也算`)}
+${count(p.adopted, 'f', t`收录版采纳`, t`现在的收录版比官方版快的帧里，占了几帧`)}
+${count(p.done, t` 项`, t`做成`, p.waiting ? t`另有 ${p.waiting} 项待实机` : t`实机验过的改动，官方后来也有的也算`)}
+${count(p.leads, t` 条`, t`线索§多`, p.leads_done ? t`其中 ${p.leads_done} 条做成了` : t`还没做成的想法`)}
 </dl>`
 
 /** To what only they can open, with how much waits there. */
@@ -34,30 +35,30 @@ function ways(me: SignedIn) {
   const way = (to: string, title: string, n: number, some: string, none: string) =>
     `<a class="btn" href="${to}"><b>${title}</b><span class="sub">${n ? `<i>${n}</i> ${some}` : none}</span></a>`
   const boss = me.reviewer
-    ? way('#review', '审核', me.waiting ?? 0, '条等着审', '没有等着审的') +
+    ? way('#review', t`审核`, me.waiting ?? 0, t`条等着审`, t`没有等着审的`) +
       way(
         '#admin',
-        '管理',
+        t`管理`,
         me.asks ?? 0,
-        '份申请等着看',
-        me.keeper ? '申请、账号、报错、数据库' : '谁想当管理员',
+        t`份申请等着看`,
+        me.keeper ? t`申请、账号、报错、数据库` : t`谁想当管理员`,
       )
     : ''
-  return `<p class="ways">${boss}${way('#tokens', '令牌', 0, '', '让 AI 拿你的名义交')}${way('#me', '账号设置', 0, '', '改名、密码、退出登录')}</p>`
+  return `<p class="ways">${boss}${way('#tokens', t`令牌`, 0, '', t`让 AI 拿你的名义交`)}${way('#me', t`账号设置`, 0, '', t`改名、密码、退出登录`)}</p>`
 }
 function asking(me: SignedIn) {
   if (me.reviewer || me.suspended) return ''
   const { ask } = me
   if (ask?.stage === 'waiting')
-    return `<p class="note asked"><b>申请当管理员：在等管理员看。</b>${day(ask.at)} 交的，理由是：${esc(ask.why)}</p>`
+    return `<p class="note asked">${t`<b>申请当管理员：在等管理员看。</b>${day(ask.at)} 交的，理由是：`}${written(ask.why)}</p>`
   const no =
     ask?.stage === 'refused'
-      ? `<p class="note asked"><b>${day(ask.at)} 申请当管理员，没有同意。</b>原因：${esc(ask.answer)}。可以再申请。</p>`
+      ? `<p class="note asked">${t`<b>${day(ask.at)} 申请当管理员，没有同意。</b>原因：${written(ask.answer ?? '')}。可以再申请。`}</p>`
       : ''
-  return `${no}<details class="asking"><summary class="btn">申请当管理员</summary>
-<form class="form acc"><label for="f-why">为什么想当 <small>管理员看得到。当上以后能审稿、审线索、批别人的申请</small></label>
+  return `${no}<details class="asking"><summary class="btn">${t`申请当管理员`}</summary>
+<form class="form acc"><label for="f-why">${t`为什么想当 <small>管理员看得到。当上以后能审稿、审线索、批别人的申请</small>`}</label>
 <textarea id="f-why" name="why" rows="2" maxlength="${LIMITS.why[1]}"></textarea><p class="err" role="alert"></p>
-<p class="do"><button class="main">交上去</button></p></form></details>`
+<p class="do"><button class="main">${t`交上去`}</button></p></form></details>`
 }
 function wireAsking() {
   const form = document.querySelector<HTMLFormElement>('.asking form')
@@ -93,9 +94,9 @@ export async function person<Tab extends string>(
   const me = await whoami()
   if (name === undefined && !me?.signed_in)
     return {
-      title: '我交的',
-      head: '<h1 tabindex="-1">我交的</h1><p>登录以后才看得到。</p>',
-      html: '<p><button class="main" id="in">登录</button> <a class="btn" href="#home">回首页</a></p>',
+      title: t`我交的`,
+      head: `<h1 tabindex="-1">${t`我交的`}</h1><p>${t`登录以后才看得到。`}</p>`,
+      html: `<p><button class="main" id="in">${t`登录`}</button> <a class="btn" href="#home">${t`回首页`}</a></p>`,
       after: () => ($('#in').onclick = () => signIn()),
     }
   const own = me?.signed_in && (name ?? me.name).toLowerCase() === me.name.toLowerCase() ? me : undefined
@@ -108,9 +109,9 @@ export async function person<Tab extends string>(
   })
   if (!found && !own)
     return {
-      title: '没有这个人',
-      head: '<h1 tabindex="-1">没有这个人</h1><p>名字可能改过，或者还没有公开的东西。</p>',
-      html: '<p><a class="btn" href="#home">回首页</a></p>',
+      title: t`没有这个人`,
+      head: `<h1 tabindex="-1">${t`没有这个人`}</h1><p>${t`名字可能改过，或者还没有公开的东西。`}</p>`,
+      html: `<p><a class="btn" href="#home">${t`回首页`}</a></p>`,
     }
   const p = { ...NOBODY, ...found }
   const es = p.entries.flatMap((id) => byId(id) ?? [])
@@ -126,30 +127,30 @@ export async function person<Tab extends string>(
   const split = (INDEX.wholes ?? []).filter((e) => mine.has(e.id))
   const whole = split.map(
     (e) =>
-      `<p class="found"><a href="#mine-${esc(e.id)}">${titled(e.id)}</a> 拆成了 ${e.pieces.length} 条，分开列在下面。要撤回，到交来的那一份里撤。</p>`,
+      `<p class="found">${t`<a href="#mine-${esc(e.id)}">${titled(e.id)}</a> 拆成了 ${e.pieces.length} 条，分开列在下面。要撤回，到交来的那一份里撤。`}</p>`,
   )
   // The name in our own list, where that is another one.
   const signs = Object.entries(INDEX.people ?? {}).flatMap(([sign, name]) =>
     name === (found?.name ?? who) && sign !== name ? [sign] : [],
   )
-  const state = [back && `<b>${back} 条退回了，等你改。</b>`, waits && `${waits} 条待审。`]
+  const state = [back && `<b>${t`${back} 条退回了，等你改。`}</b>`, waits && t`${waits} 条待审。`]
     .filter(Boolean)
     .join('')
   const none = own
     ? empty(
-        '还没有公开的',
-        '改好的 .tas 能交，还没做成的线索也能交。</p><p><a class="btn main" href="#submit">去提交</a>',
+        t`还没有公开的`,
+        `${t`改好的 .tas 能交，还没做成的线索也能交。`}</p><p><a class="btn main" href="#submit">${t`去提交`}</a>`,
       )
-    : empty('没有这一种', '换个状态看看。')
+    : empty(t`没有这一种`, t`换个状态看看。`)
   return {
     title: found?.name ?? who,
     nav: '',
-    head: `<h1 class="person" tabindex="-1">${esc(found?.name ?? who)}</h1>${signs.length ? `<p>署名写作 ${signs.map(esc).join('、')}。</p>` : ''}${own ? `<p>${news}这是你的主页，别人只看得到公开的。${state}${own.suspended ? '<b>这个账号停用了，只能看。</b>' : ''}</p>` : ''}`,
+    head: `<h1 class="person" tabindex="-1">${esc(found?.name ?? who)}</h1>${signs.length ? `<p>${t`署名写作 ${signs.map(esc).join(t`、`)}。`}</p>` : ''}${own ? `<p>${t`${news}这是你的主页，别人只看得到公开的。${state}${own.suspended ? `<b>${t`这个账号停用了，只能看。`}</b>` : ''}`}</p>` : ''}`,
     html: `${own ? ways(own) : ''}${sums(p)}
-${open.length ? `<h2>还没公开的</h2>${unlisted(open)}` : ''}
-${es.length ? `${open.length ? '<h2>公开的</h2>' : ''}${tabs(es, tab, here, '/')}<p class="found">新的在前。</p>` : ''}${whole.join('')}
+${open.length ? `<h2>${t`还没公开的`}</h2>${unlisted(open)}` : ''}
+${es.length ? `${open.length ? `<h2>${t`公开的`}</h2>` : ''}${tabs(es, tab, here, '/')}<p class="found">${t`新的在前。`}</p>` : ''}${whole.join('')}
 ${hit.length ? list(hit, false, (e) => (mine.has(e.id) ? '#mine-' + e.id : '#' + e.id)) : own && open.length && !es.length ? '' : none}
-${own && es.length + open.length ? '<p class="next"><a class="btn" href="#submit">再交一份</a></p>' : ''}
+${own && es.length + open.length ? `<p class="next"><a class="btn" href="#submit">${t`再交一份`}</a></p>` : ''}
 ${own ? asking(own) : ''}`,
     after() {
       wireAsking()

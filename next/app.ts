@@ -39,6 +39,7 @@ import {
   SAY,
   TONE,
   all,
+  bare,
   byId,
   change,
   checked,
@@ -76,6 +77,7 @@ import {
   tile,
   tone,
   when,
+  written,
   zoned,
   type Html,
   type State,
@@ -85,9 +87,25 @@ import { person } from './person.js'
 import { desk } from './review.js'
 import { submit } from './send.js'
 import { tokens } from './tokens.js'
+import { notice } from './notice.js'
+import { EN, QUERY, swap, t, the, word } from './words.js'
 
 const HOUR = 3600e3
 const main = $('#main')
+{
+  // The header has the name of the other language, in that language.
+  const a = $<HTMLAnchorElement>('#lang')
+  if (EN) {
+    a.textContent = '中文'
+    a.lang = a.hreflang = 'zh-CN'
+    a.href = '/?lang=zh'
+  }
+  a.onclick = (e) => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return
+    e.preventDefault()
+    swap()
+  }
+}
 
 /* ---------- addresses of the old site ---------- */
 /** What to say on the first page to somebody who came by one of them. */
@@ -98,31 +116,33 @@ let moved = ''
   const own = /^\/(?:(?:next|index\.html)(?:\/.*)?)?$/.test(pathname)
   if (!own || /[?&](?:view|map|room|category|baseline_id|q)=/.test(search)) {
     const id = /^\/[co]\/([co]_[\w-]+)\/?$/.exec(pathname)?.[1]
-    moved = `<p class="note">旧版已经关闭，旧内容在<a href="#archive${id ? '-' + id : ''}">归档</a>。</p>`
+    moved = `<p class="note">${t`旧版已经关闭，旧内容在<a href="#archive${id ? '-' + id : ''}">归档</a>。`}</p>`
   }
-  if (pathname + search !== '/') history.replaceState(null, '', '/' + hash)
+  if (pathname + search !== '/' + QUERY) history.replaceState(null, '', '/' + QUERY + hash)
 }
 
 /* ---------- lists ---------- */
 const TABS = [
-  ['all', '全部'],
-  ['real', '实机验过', 'verified'],
-  ['wait', '待实机', 'unverified'],
-  ['lead', '线索', 'lead'],
+  ['all', t`全部`],
+  ['real', t`实机验过§筛选`, 'verified'],
+  ['wait', t`待实机§筛选`, 'unverified'],
+  ['lead', t`线索§多`, 'lead'],
 ]
 type Tab = 'all' | 'real' | 'wait' | 'lead'
 const isIn = (e: Head, tab: string) =>
   tab === 'all' || (tab === 'lead' ? isOpen(e) : e.status === TABS.find((t) => t[0] === tab)![2])
 const tabs = (es: Head[], now: Tab, to: string, between = '-') =>
-  `<ul class="tabs" aria-label="按状态筛选">${TABS.map(([k, text]) => {
+  `<ul class="tabs" aria-label="${t`按状态筛选`}">${TABS.map(([k, text]) => {
     const at = k === now ? ' aria-current="true"' : ''
     const n = es.filter((e) => isIn(e, k)).length
     return `<li><a href="${esc(to)}${k === 'all' ? '' : between + k}"${at}>${text}<i>${n}</i></a></li>`
   }).join('')}</ul>`
-const HEAD = ['房间', '省几帧', '状态', '怎么省的', '谁', '上传时间'].map((t) => `<span>${t}</span>`).join('')
+const HEAD = [t`房间`, t`省几帧`, t`状态`, t`怎么省的`, t`谁`, t`上传时间`]
+  .map((t) => `<span>${t}</span>`)
+  .join('')
 function line(e: Head, inChapter: boolean, to: string) {
-  const first = e.done_by ? `已做成，见 ${titled(e.done_by)}` : e.gap && esc(e.gap)
-  const gap = first ? `<b>${first}。</b>` : ''
+  const first = e.done_by ? t`已做成，见 ${titled(e.done_by)}` : e.gap && bare(e.gap, e.gap_en)
+  const gap = first ? `<b>${t`${first}。`}</b>` : ''
   return `<li><div class="row" data-s="${tone(e)}"><a class="rm to" href="${to}">${inChapter ? '' : `<b>${short(e.chapter)}</b> `}${placeList(e.rooms)}${partOf(e)}</a>${saves(e)}
 <span class="how">${gap}${how(e)}</span><span class="meta">
 <span class="stc">${status(e.status, e.plays_through)}${marked(e.official)}</span>
@@ -141,7 +161,7 @@ const order = (a: Head, b: Head) =>
   rank(a) - rank(b) ||
   (a.status === 'lead' ? far(a) - far(b) : b.frames - a.frames)
 const sorted = (tab: Tab) =>
-  `<p class="found">${tab === 'lead' ? '差得最少的在前，不按像素算的排最后。' : '新的在前。'}</p>`
+  `<p class="found">${tab === 'lead' ? t`差得最少的在前，不按像素算的排最后。` : t`新的在前。`}</p>`
 
 /* ---------- home: the chapters, and the few files that stand with them. The changes are listed once one is opened ---------- */
 function home(): Html {
@@ -159,14 +179,14 @@ function home(): Html {
       .join('')}</li>`
   const leads = all().filter(isOpen).length
   return {
-    title: '优化点',
-    head: `<h1>《蔚蓝》TAS 优化点</h1>
-<p>这里记的是探索时发现的、还能省帧的地方：有的已经做成，有的只差一点。人和 AI 都可以查，拿去整合。官方版在 ${ext(REPOSITORY, 'CelesteTAS 官方仓库')}。</p>`,
+    title: t`优化点`,
+    head: `<h1>${t`《蔚蓝》TAS 优化点`}</h1>
+<p>${t`这里记的是探索时发现的、还能省帧的地方：有的已经做成，有的只差一点。人和 AI 都可以查，拿去整合。官方版在 ${ext(REPOSITORY, t`CelesteTAS 官方仓库`)}。`}</p>`,
     html: `${moved}${kinds('side')}
 ${key(SAY)}
-<ol class="chs"><li class="side" aria-hidden="true"><span>A 面</span><span>B 面</span><span>C 面</span></li>${[...'123456789'].map(row).join('')}</ol>
+<ol class="chs"><li class="side" aria-hidden="true"><span>${t`A 面`}</span><span>${t`B 面`}</span><span>${t`C 面`}</span></li>${[...'123456789'].map(row).join('')}</ol>
 ${rest()}
-<p class="found">不分章看：<a href="#all">全部 ${all().length} 处</a>，<a href="#all-lead">只看线索 ${leads} 条</a></p>`,
+<p class="found">${t`不分章看：<a href="#all">全部 ${all().length} 处</a>，<a href="#all-lead">只看线索 ${leads} 条</a>`}</p>`,
     after: () => void fill(),
   }
 }
@@ -175,34 +195,38 @@ function everything(tab: Tab): Html {
     .filter((e) => isIn(e, tab))
     .sort(order)
   return {
-    title: '全部优化点',
+    title: t`全部优化点`,
     nav: 'home',
-    head: `<p class="crumb"><a href="#home">‹ 全部章节</a></p>
-<h1 tabindex="-1">${tab === 'lead' ? '还没做成的线索' : '全部优化点'}</h1>`,
+    head: `<p class="crumb"><a href="#home">${t`‹ 全部章节`}</a></p>
+<h1 tabindex="-1">${tab === 'lead' ? t`还没做成的线索` : t`全部优化点`}</h1>`,
     html: `${tabs(all(), tab, '#all')}
-${hit.length ? sorted(tab) + list(hit) : empty('没有等实机的', '做成的改动，都已经在真实游戏里跑过。')}`,
+${hit.length ? sorted(tab) + list(hit) : empty(t`没有等实机的`, t`做成的改动，都已经在真实游戏里跑过。`)}`,
   }
 }
 
 /* ---------- one chapter ---------- */
-const why = (c: ChapterView) =>
-  c.fastest.note ?? { pass: '', fail: '跑过，没对上', unknown: '这一版还没跑' }[c.fastest.game_check]
+const why = ({ fastest: f }: ChapterView) =>
+  (f.note && written(f.note, f.note_en)) ??
+  { pass: '', fail: t`跑过，没对上`, unknown: t`这一版还没跑` }[f.game_check]
 /** What to know about the fastest version, beyond its time. */
 function remarks(c: ChapterView, updates?: ChapterPage['updates']) {
   const out: string[] = []
   if (c.behind) {
     const u = updates?.at(-1)
     const what = u
-      ? `${u.who ? '，' + signed(u.who) : ''}，动了 ${u.rooms.slice(0, 4).map(esc).join('、')}`
+      ? t`${u.who ? t`，` + signed(u.who) : ''}，动了 ${u.rooms
+          .slice(0, 4)
+          .map(esc)
+          .join(t`、`)}`
       : ''
     out.push(
       updates
-        ? `官方版有新改动，还没合进来（${day(u?.date ?? c.official.updated)}${what}）。合起来会不会更快，还没试。`
-        : `官方版 ${day(c.official.updated)} 有新改动，还没合进来`,
+        ? t`官方版有新改动，还没合进来（${day(u?.date ?? c.official.updated)}${what}）。合起来会不会更快，还没试。`
+        : t`官方版 ${day(c.official.updated)} 有新改动，还没合进来`,
     )
   }
-  for (const w of c.waiting) out.push(`另有一份 ${w.time}（${w.frames} 帧）只过了模拟器，待实机，不算。`)
-  for (const w of c.overtaken) out.push(`收录版 ${w.time}（${w.frames} 帧）已经被官方版追上，留作记录。`)
+  for (const w of c.waiting) out.push(t`另有一份 ${w.time}（${w.frames} 帧）只过了模拟器，待实机，不算。`)
+  for (const w of c.overtaken) out.push(t`收录版 ${w.time}（${w.frames} 帧）已经被官方版追上，留作记录。`)
   return out
 }
 async function chapter(id: string, tab: Tab, whole: boolean): Promise<Html> {
@@ -214,27 +238,27 @@ async function chapter(id: string, tab: Tab, whole: boolean): Promise<Html> {
   const es = of(id).sort((a, b) => rank(a) - rank(b) || order(a, b))
   const hit = es.filter((e) => isIn(e, tab))
   const line = (title: string, v: { time: string; frames: number }, tail: string, file: string, s = '') =>
-    `<div${s && ` data-s="${s}"`}><dt>${title}</dt><dd><span class="n">${v.time}</span><span class="sub">${v.frames} 帧</span></dd><p>${tail}</p><dd>${file}</dd></div>`
-  const official = ext(o.url, `去看 ${id}.tas`)
+    `<div${s && ` data-s="${s}"`}><dt>${title}</dt><dd><span class="n">${v.time}</span><span class="sub">${t`${v.frames} 帧`}</span></dd><p>${tail}</p><dd>${file}</dd></div>`
+  const official = ext(o.url, t`去看 ${id}.tas`)
   const nothing = () => {
-    if (!es.length) return empty(`${id} 暂无线索`, '也还没有做成的改动。')
+    if (!es.length) return empty(t`${id} 暂无线索`, t`也还没有做成的改动。`)
     if (tab === 'wait')
       return empty(
-        '没有等实机的',
-        es.some((e) => e.status !== 'lead') ? '做成的改动，都已经在真实游戏里跑过。' : '换个状态看看。',
+        t`没有等实机的`,
+        es.some((e) => e.status !== 'lead') ? t`做成的改动，都已经在真实游戏里跑过。` : t`换个状态看看。`,
       )
-    return empty(`${id} ${tab === 'lead' ? '暂无线索' : '还没有做成的'}`, '换个状态看看。')
+    return empty(tab === 'lead' ? t`${id} 暂无线索` : t`${id} 还没有做成的`, t`换个状态看看。`)
   }
   const missing = c.rooms_without_route
   const scale = scaled(whole, c.steps, c.versions)
   return {
-    title: `${id} 的优化点`,
+    title: t`${id} 的优化点`,
     nav: 'home',
-    head: `<p class="crumb"><a href="${parent}">‹ ${parent === '#records' ? '各章记录' : '全部章节'}</a></p>
+    head: `<p class="crumb"><a href="${parent}">‹ ${parent === '#records' ? t`各章记录` : t`全部章节`}</a></p>
 <div class="chead"><h1 class="n chn" data-s="${state(id)}" tabindex="-1">${id}</h1>
-<p class="times"><span>目前最快<b class="n">${best.time}</b><small>${ours ? '收录版' : '官方版'}</small></span>${
+<p class="times"><span>${t`目前最快<b class="n">${best.time}</b><small>${ours ? t`收录版` : t`官方版`}</small>`}</span>${
       ours
-        ? `<span>官方版<b class="n">${o.time}</b></span><span class="n up">-${c.faster_by}f<span class="vh">，收录版比官方版快 ${c.faster_by} 帧</span></span>`
+        ? `<span>${t`官方版<b class="n">${o.time}</b>`}</span><span class="n up">-${c.faster_by}f<span class="vh">${t`，收录版比官方版快 ${c.faster_by} 帧`}</span></span>`
         : ''
     }</p></div>`,
     html: `${remarks(c, c.updates)
@@ -244,43 +268,45 @@ ${es.length ? tabs(es, tab, '#c-' + id.toLowerCase()) : ''}
 ${hit.length ? (tab === 'lead' ? sorted(tab) : '<div class="gap-s"></div>') + list(hit, true) : nothing()}
 ${
   missing === null
-    ? '<p class="sub after">官方现在这一版的路线还没导出，对比时先只比按键。</p>'
+    ? `<p class="sub after">${t`官方现在这一版的路线还没导出，对比时先只比按键。`}</p>`
     : missing.length
-      ? `<p class="sub after">这几间没有路线，只能比按键：${few(missing, 8)}。</p>`
+      ? `<p class="sub after">${t`这几间没有路线，只能比按键：${few(missing, 8)}。`}</p>`
       : ''
 }
-<h2>计时和整份下载</h2>
+<h2>${t`计时和整份下载`}</h2>
 <dl class="vs">${line(
-      '目前最快',
+      t`目前最快`,
       best,
-      `来自${ours ? '收录版' : '官方版'}，最近更新 ${when(moment(best.date), best.by, ours ? id : '')}。<br>实机验证结果 ${checked(best.game_check)} ${why(c)}`,
-      ours ? `<a class="btn main" href="${esc(here(best.file))}" download>下载 ${id}.tas</a>` : official,
+      t`来自${the(ours ? t`收录版` : t`官方版`)}，最近更新 ${when(moment(best.date), best.by, ours ? id : '')}。<br>实机验证结果 ${checked(best.game_check)} ${why(c)}`,
+      ours
+        ? `<a class="btn main" href="${esc(here(best.file))}" download>${t`下载 ${id}.tas`}</a>`
+        : official,
       state(id),
     )}${
       ours
         ? line(
-            '官方版',
+            t`官方版`,
             o,
-            `最近更新 ${when(moment(o.date), o.by)}。${o.updated !== o.date ? `${date(o.updated)} 又改过一次，计时没变。` : ''}`,
+            `${t`最近更新 ${when(moment(o.date), o.by)}。`}${o.updated !== o.date ? t`${date(o.updated)} 又改过一次，计时没变。` : ''}`,
             official,
           )
         : ''
     }</dl>
-<p class="sub">都是${o.timing}。${
+<p class="sub">${t`都是${word(o.timing)}。`}${
       ours
-        ? `收录版是官方版（${date(best.made_on.date)} 的）加上上面做成的改动${best.needs.length ? `，要和官方的 ${best.needs.join('、')} 放在一起` : ''}。`
+        ? t`收录版是官方版（${date(best.made_on.date)} 的）加上上面做成的改动${best.needs.length ? t`，要和官方的 ${best.needs.join(t`、`)} 放在一起` : ''}。`
         : ''
     }</p>
 ${others(id)}
-${updates(c.steps, whole, scale, o.history, '提交里没写是谁省的，就写提交的人。')}
+${updates(c.steps, whole, scale, o.history, t`提交里没写是谁省的，就写提交的人。`)}
 ${ourUpdates(c.versions, whole, scale)}`,
   }
 }
 
 /* ---------- every chapter's time ---------- */
 const lookedAt = () =>
-  `${INDEX.maybe_outdated ? '<b>可能已经过时。</b>' : ''}上次查官方仓库：${stamp(INDEX.official_checked)}`
-const footer = () => `${lookedAt()}。${zoned()}。`
+  `${t`${INDEX.maybe_outdated ? `<b>${t`可能已经过时。`}</b>` : ''}上次查官方仓库：`}${stamp(INDEX.official_checked)}`
+const footer = () => t`${lookedAt()}。${zoned()}。`
 function records(): Html {
   const row = (id: string) => {
     const c = INDEX.chapters[id]
@@ -289,12 +315,12 @@ function records(): Html {
     const say = remarks(c)
     return `<tr data-s="${state(id)}">
 <th scope="row"><a class="n" href="#c-${id.toLowerCase()}">${id}</a></th>
-<td class="a"><span class="n">${best.time}</span> <span class="sub r">${best.frames} 帧</span></td>
-<td class="b">${ours ? '<b>收录版</b>' : '<span class="sub">官方版</span>'}</td>
-<td class="c${ours ? '' : ' same'}" data-l="官方版">${ours ? `<span class="n">${c.official.time}</span>` : '<span class="sub">同左</span>'}</td>
-<td class="d" data-l="最近更新">${when(date(best.date), best.by, ours ? id : '')}${say.length ? `<br><span class="why">${say.join('<br>')}</span>` : ''}</td>
-<td class="e" data-l="实机验证结果">${checked(best.game_check)}${why(c) ? ` <span class="why">${why(c)}</span>` : ''}</td>
-<td class="f">${ours ? `<a href="${esc(here(best.file))}" download aria-label="下载 ${id}.tas">下载</a>` : ext(c.official.url, '官方文件')}</td></tr>`
+<td class="a"><span class="n">${best.time}</span> <span class="sub r">${t`${best.frames} 帧`}</span></td>
+<td class="b">${ours ? `<b>${t`收录版`}</b>` : `<span class="sub">${t`官方版`}</span>`}</td>
+<td class="c${ours ? '' : ' same'}" data-l="${t`官方版`}">${ours ? `<span class="n">${c.official.time}</span>` : `<span class="sub">${t`同左`}</span>`}</td>
+<td class="d" data-l="${t`最近更新`}">${when(date(best.date), best.by, ours ? id : '')}${say.length ? `<br><span class="why">${say.join('<br>')}</span>` : ''}</td>
+<td class="e" data-l="${t`实机验证结果`}">${checked(best.game_check)}${why(c) ? ` <span class="why">${why(c)}</span>` : ''}</td>
+<td class="f">${ours ? t`<a href="${esc(here(best.file))}" download aria-label="下载 ${id}.tas">下载</a>` : ext(c.official.url, t`官方文件`)}</td></tr>`
   }
   const groups = [...'123456789'].map((n) =>
     CHAPTERS.filter((id) => id[0] === n)
@@ -302,15 +328,15 @@ function records(): Html {
       .join(''),
   )
   const byFile = CHAPTERS.filter((id) => INDEX.chapters[id].official.timing === '文件计时')
-  const titles = ['章', '目前最快', '来自', '官方版', '最近更新', '实机验证结果', '文件']
+  const titles = [t`章`, t`目前最快`, t`来自`, t`官方版`, t`最近更新`, t`实机验证结果`, t`文件`]
   return {
-    title: '各章记录',
-    head: `<h1>各章记录</h1>
-<p>每一章目前最快的一份。收录版是官方版加上这里收的改动。只算在真实游戏里从头跑到尾、计时对得上的，两边一样快时写官方版。</p>`,
-    html: `<p class="${INDEX.maybe_outdated ? 'alert' : 'sub'}">${lookedAt()}。有人打开网站时会顺手查，一小时最多查一次。</p>
+    title: t`各章记录`,
+    head: `<h1>${t`各章记录`}</h1>
+<p>${t`每一章目前最快的一份。收录版是官方版加上这里收的改动。只算在真实游戏里从头跑到尾、计时对得上的，两边一样快时写官方版。`}</p>`,
+    html: `<p class="${INDEX.maybe_outdated ? 'alert' : 'sub'}">${t`${lookedAt()}。有人打开网站时会顺手查，一小时最多查一次。`}</p>
 <p class="ckkey">${(['pass', 'fail', 'unknown'] as const).map((k) => `<span>${checked(k)} ${CHECK[k][2]}</span>`).join('')}</p>
 <table class="tt recs"><thead><tr>${titles.map((t) => `<th scope="col">${t}</th>`).join('')}</tr></thead>${groups.map((g) => `<tbody>${g}</tbody>`).join('')}</table>
-<p class="sub after">${byFile.join('、')} 的官方文件写的是 FileTime（存档的总计时），其余写的是 ChapterTime（本章计时），两种不能互相比。1 帧是 0.017 秒。最近更新：官方版写的是计时上一次变了的日期和人，收录版写的是这份传上来的日期和人。</p>`,
+<p class="sub after">${t`${byFile.join(t`、`)} 的官方文件写的是 FileTime（存档的总计时），其余写的是 ChapterTime（本章计时），两种不能互相比。1 帧是 0.017 秒。最近更新：官方版写的是计时上一次变了的日期和人，收录版写的是这份传上来的日期和人。`}</p>`,
   }
 }
 
@@ -322,7 +348,7 @@ const page = (id: string, name = id) => `<a href="#c-${id.toLowerCase()}">${name
 const times = ({ was, now }: { was: Timing; now: Timing }) =>
   (was.frames === now.frames ? [now] : [was, now]).map((t) => `${t.time}(${t.frames})`).join(' -> ')
 const lost = (f: { was: Timing; now: Timing }) => f.now.frames - f.was.frames
-const total = (frames: number) => `<p class="sum">总 ${change(frames)}</p>`
+const total = (frames: number) => `<p class="sum">${t`总 ${change(frames)}`}</p>`
 const box = (at: string, left: string, right: string) =>
   `<section class="batch"><div><h2>${moment(at)}</h2>${left}</div><div class="came">${right}</div></section>`
 
@@ -330,7 +356,7 @@ const box = (at: string, left: string, right: string) =>
 function batch(b: Batch) {
   const lead = (e: Spot) => e.status === 'lead'
   const at = (e: Spot) => {
-    const spot = e.flag ? ', ' + e.flag.replace('～', '~') : e.part ? ' ' + e.part : ''
+    const spot = e.flag ? ', ' + word(e.flag).replace('～', '~') : e.part ? ' ' + word(e.part) : ''
     // Many rooms take more than one line on a phone. It breaks between two of them, and not at the hyphen of one.
     const rooms = placeName(e.rooms, ', ', ', ').split(', ')
     const text = `[${rooms.map((r) => `<span class="r">${esc(r)}</span>`).join(', ')}${esc(spot)}]`
@@ -347,7 +373,7 @@ function batch(b: Batch) {
   /** Who found it, when that is not who uploaded it. */
   const who = (e: Spot) => {
     const by = e.by.join(', ')
-    const more = e.apart ? ' (官方已有)' : e.status === 'unverified' ? ' (待实机)' : ''
+    const more = e.apart ? t` (官方已有)` : e.status === 'unverified' ? t` (待实机)` : ''
     return `${more}${by === b.by ? '' : ` <small>${credit(e, e.by, ', ')}</small>`}`
   }
   const spots: Spot[] = [...b.add, ...b.change, ...b.gone]
@@ -357,9 +383,9 @@ function batch(b: Batch) {
     const of = <T extends { chapter: string }>(list: T[]) => list.filter((e) => e.chapter === c)
     const places = [
       each(of(done), (e) => `${saves(e.frames)} ${at(e)}${who(e)}`),
-      each(of(better), (e) => `${saves(e.frames)} ${at(e)} (原来 -${(e as (typeof better)[0]).was}f)`),
-      each(of(b.gone), (e) => `去掉 ${at(e)} (-${e.frames}f)`),
-      of(same).length ? `<li>化简按键, 帧数不变: ${of(same).map(at).join(' ')}</li>` : '',
+      each(of(better), (e) => t`${saves(e.frames)} ${at(e)} (原来 -${(e as (typeof better)[0]).was}f)`),
+      each(of(b.gone), (e) => t`去掉 ${at(e)} (-${e.frames}f)`),
+      of(same).length ? `<li>${t`化简按键, 帧数不变: ${of(same).map(at).join(' ')}`}</li>` : '',
     ].join('')
     const [f] = of(b.files)
     // One a visitor sent in has the colour it has in its chapter by now.
@@ -369,12 +395,12 @@ function batch(b: Batch) {
   const open = all
     .map((c) => {
       const text = (e: Spot) =>
-        `${b.sent ? '线索 ' : ''}${e.frames ? `可能省 ${e.frames}f ` : ''}${at(e)}${again.includes(e) ? ' (改过)' : ''}${who(e)}`
+        `${b.sent ? t`线索 ` : ''}${e.frames ? t`可能省 ${e.frames}f ` : ''}${at(e)}${again.includes(e) ? t` (改过)` : ''}${who(e)}`
       const mine = [...found, ...again].filter((e) => e.chapter === c)
       return mine.length ? came('lead', page(c, short(c)), each(mine, text)) : ''
     })
     .join('')
-  const count = [found.length && `新增 ${found.length} 条`, again.length && `改 ${again.length} 条`]
+  const count = [found.length && t`新增 ${found.length} 条`, again.length && t`改 ${again.length} 条`]
   // One a visitor sent in changes no time before it goes into our file, so there is nothing to add up.
   // Neither does a batch that brought nothing but leads. Only the chapters are added up.
   const inChapters = (e: { chapter: string }) => CHAPTERS.includes(e.chapter)
@@ -384,9 +410,9 @@ function batch(b: Batch) {
   const told =
     b.sent || !open
       ? open
-      : `<details><summary>线索${count.filter(Boolean).join(', ')}</summary>${open}</details>`
+      : `<details><summary>${t`线索${count.filter(Boolean).join(', ')}`}</summary>${open}</details>`
   const uploader = b.sent ? byId(spots[0].id)?.person : behind(b.by)
-  return box(b.at, `${sum}<p>上传者 ${named(b.by, uploader)}</p>`, news.join('') + told)
+  return box(b.at, `${sum}<p>${t`上传者 ${named(b.by, uploader)}`}</p>`, news.join('') + told)
 }
 /** What the official version did itself is green, like a chapter where it is the fastest. */
 function official(b: Updates['official'][number]) {
@@ -395,7 +421,7 @@ function official(b: Updates['official'][number]) {
   const after = b.files.filter((f) => !own.includes(f))
   const rows = own.map((f) => {
     const places = f.rooms.map((r) => `<li>[${esc(r)}]</li>`)
-    const more = places.length > 12 ? `<li>等 ${places.length} 间</li>` : ''
+    const more = places.length > 12 ? `<li>${t`等 ${places.length} 间`}</li>` : ''
     return came(
       'none',
       `${change(lost(f))} ${page(f.id, f.name)} ${times(f)}`,
@@ -404,23 +430,23 @@ function official(b: Updates['official'][number]) {
   })
   if (after.length) {
     const each = after.map((f) => `<li>${change(lost(f))} ${page(f.id, f.name)}</li>`)
-    rows.push(came('none', `跟着更新 ${after.length} 份`, each.join('')))
+    rows.push(came('none', t`跟着更新 ${after.length} 份`, each.join('')))
   }
-  const by = b.by ? ` 作者 ${esc(b.by.replaceAll('、', ', '))}` : ''
+  const by = b.by ? t` 作者 ${esc(b.by.replaceAll('、', ', '))}` : ''
   const sum = own.length === 1 ? total(lost(own[0])) : ''
-  return box(b.at, `${sum}<p>${ext(b.url, '官方更新')}${by}</p>`, rows.join(''))
+  return box(b.at, `${sum}<p>${ext(b.url, t`官方更新`)}${by}</p>`, rows.join(''))
 }
 async function news(): Promise<Html> {
   const { batches, official: theirs } = await get<Updates>('updates.json' + rev())
   const all = [...batches.map((b) => [b.at, batch(b)]), ...theirs.map((b) => [b.at, official(b)])]
   return {
-    title: '更新记录',
-    head: `<h1>更新记录</h1><p>每一批的时间和内容。绿色是官方更新。${zoned().replace('，', ' ')}。</p>`,
+    title: t`更新记录`,
+    head: `<h1>${t`更新记录`}</h1><p>${t`每一批的时间和内容。绿色是官方更新。${zoned().replace('，', ' ')}。`}</p>`,
     html:
       all
         .sort(([a], [b]) => b.localeCompare(a))
         .map(([, html]) => html)
-        .join('') || empty('还没有记录', '下一批传上来以后，这里会写。'),
+        .join('') || empty(t`还没有记录`, t`下一批传上来以后，这里会写。`),
   }
 }
 
@@ -431,34 +457,34 @@ function forAI(): Html {
   // Any finished change will do as the example.
   const e = all().find((x) => x.status === 'verified') ?? all()[0]
   const rows = [
-    ['全部优化点，各章目前最快的一份', url('index.json')],
+    [t`全部优化点，各章目前最快的一份`, url('index.json')],
     [
-      '一处的全部内容：怎么省的、换哪几行、新旧按键、能不能单独用、要和谁一起、差多少、试过什么',
+      t`一处的全部内容：怎么省的、换哪几行、新旧按键、能不能单独用、要和谁一起、差多少、试过什么`,
       url(`${e.id}.json`),
     ],
-    ['一章：官方版每次变快、整份 .tas 的下载网址', url(`chapters/${e.chapter.toLowerCase()}.json`)],
-    ['每一批是什么时候传上来的，带来了什么，这段时间官方更新了什么', url('updates.json')],
-    ['官方仓库里各种类的稿子：无冲、收集、金草莓、整局，各要多久', url('official.json')],
-    ['旧版网站的四千多份局部改法，只读', url('archive/index.json')],
+    [t`一章：官方版每次变快、整份 .tas 的下载网址`, url(`chapters/${e.chapter.toLowerCase()}.json`)],
+    [t`每一批是什么时候传上来的，带来了什么，这段时间官方更新了什么`, url('updates.json')],
+    [t`官方仓库里各种类的稿子：无冲、收集、金草莓、整局，各要多久`, url('official.json')],
+    [t`旧版网站的四千多份局部改法，只读`, url('archive/index.json')],
   ]
-  const sending = `<h2>让 AI 交</h2>
-<p>AI 也能交，算在你名下，一样要模拟器放通过，或者管理员看过。先<a href="#tokens">建一个令牌</a>给它。令牌只显示一次，别放到公开的地方。</p>
+  const sending = `<h2>${t`让 AI 交`}</h2>
+<p>${t`AI 也能交，算在你名下，一样要模拟器放通过，或者管理员看过。先<a href="#tokens">建一个令牌</a>给它。令牌只显示一次，别放到公开的地方。`}</p>
 <pre class="code">${esc(`POST ${api}submissions
-Authorization: Bearer <令牌>
+${t`Authorization: Bearer <令牌>`}
 Content-Type: application/json
 
-{"kind": "tas", "text": "整份 .tas", "how": "怎么省的，一句话", "by": "归属，比如 某某 with 某模型"}
+${t`{"kind": "tas", "text": "整份 .tas", "how": "怎么省的，一句话", "by": "归属，比如 某某 with 某模型"}`}
 
-{"kind": "lead", "chapter": "${e.chapter}", "rooms": ["${e.rooms[0]}"], "how": "怎么省的", "by": "归属", "gap": "还差多少", "frames": 1, "tried": ["试过什么"], "text": "整份 .tas，可以不附"}`)}</pre>
-<p class="after">不收的时候，回答里的 <code>error.details.say</code> 写着为什么。交过的用同一个令牌取 <code>submissions.json</code>，一条的全部内容在 <code>submissions/编号.json</code>，模拟器放得怎样写在 <code>simulated</code> 里。${INDEX.at_once ? '交上来当场就放，一般几秒。要等结果，交完再 POST 一次 <code>submissions/编号/judge</code>，放完它才答。' : ''}退回来的改好以后，用 PUT 交到 <code>submissions/编号</code>，带上看到的 <code>rev</code>。</p>`
+${t`{"kind": "lead", "chapter": "${e.chapter}", "rooms": ["${e.rooms[0]}"], "how": "怎么省的", "by": "归属", "gap": "还差多少", "frames": 1, "tried": ["试过什么"], "text": "整份 .tas，可以不附"}`}`)}</pre>
+<p class="after">${t`不收的时候，回答里的 <code>error.details.say</code> 写着为什么。交过的用同一个令牌取 <code>submissions.json</code>，一条的全部内容在 <code>submissions/编号.json</code>，模拟器放得怎样写在 <code>simulated</code> 里。${INDEX.at_once ? t`交上来当场就放，一般几秒。要等结果，交完再 POST 一次 <code>submissions/编号/judge</code>，放完它才答。` : ''}退回来的改好以后，用 PUT 交到 <code>submissions/编号</code>，带上看到的 <code>rev</code>。`}</p>`
   return {
-    title: '给 AI',
-    head: `<h1>给 AI</h1><p>页面上看得到的，都有一份同样内容的 JSON。不用登录，直接取。里面的时间都是 UTC。</p>`,
-    html: `<table class="tt stack"><thead><tr><th scope="col">要什么</th><th scope="col">网址</th></tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>
-<p class="after">写给它的完整说明在 <a href="/join.zh.txt">join.zh.txt</a>，每个网址收什么、答什么在 <a href="/openapi.json">openapi.json</a>。</p>
-<h2>给 AI 的一句话</h2><p>可以直接把这句发给它：</p>
-<pre class="code" id="prompt">打开 ${api}index.json，找出 ${e.chapter} 里 status 是 verified、official.state 是 unchanged 的条目，再逐个打开它们的 json 网址，按 changes 把 ${e.chapter}.tas 改好。</pre>
-<p class="after"><button data-copytext="#prompt">复制这句</button> <span class="sub" role="status" id="did"></span></p>
+    title: t`给 AI`,
+    head: `<h1>${t`给 AI`}</h1><p>${t`页面上看得到的，都有一份同样内容的 JSON。不用登录，直接取。里面的时间都是 UTC。`}</p>`,
+    html: `<table class="tt stack"><thead><tr><th scope="col">${t`要什么`}</th><th scope="col">${t`网址`}</th></tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>
+<p class="after">${t`写给它的完整说明在 <a href="/join.zh.txt">join.zh.txt</a>，每个网址收什么、答什么在 <a href="/openapi.json">openapi.json</a>。`}</p>
+<h2>${t`给 AI 的一句话`}</h2><p>${t`可以直接把这句发给它：`}</p>
+<pre class="code" id="prompt">${t`打开 ${api}index.json，找出 ${e.chapter} 里 status 是 verified、official.state 是 unchanged 的条目，再逐个打开它们的 json 网址，按 changes 把 ${e.chapter}.tas 改好。`}</pre>
+<p class="after"><button data-copytext="#prompt">${t`复制这句`}</button> <span class="sub" role="status" id="did"></span></p>
 ${INDEX.desk === 'open' ? sending : ''}`,
   }
 }
@@ -483,8 +509,8 @@ function back(e: Head) {
 function backTo(e: Head) {
   const to = back(e)
   if (to.startsWith('#c-'))
-    return '返回 ' + (baseline(to.slice(3))?.short ?? to.slice(3).split('-')[0].toUpperCase())
-  return to.startsWith('#all') || lastList.startsWith('#u-') ? '返回列表' : '全部章节'
+    return t`返回 ` + (baseline(to.slice(3))?.short ?? to.slice(3).split('-')[0].toUpperCase())
+  return to.startsWith('#all') || lastList.startsWith('#u-') ? t`返回列表` : t`全部章节`
 }
 /** Another pair of versions was picked on the page of a place: the address says which. */
 const pick = (to: string) => {
@@ -546,9 +572,9 @@ function where(): Where {
     page: 'lost',
     nav: '',
     make: () => ({
-      title: '没有这一页',
-      head: `<h1 tabindex="-1">没有这一页</h1><p>网址可能抄漏了，或者这一条已经撤掉。</p>`,
-      html: `<p><a class="btn" href="#home">回首页</a></p>`,
+      title: t`没有这一页`,
+      head: `<h1 tabindex="-1">${t`没有这一页`}</h1><p>${t`网址可能抄漏了，或者这一条已经撤掉。`}</p>`,
+      html: `<p><a class="btn" href="#home">${t`回首页`}</a></p>`,
     }),
   }
 }
@@ -575,16 +601,17 @@ async function show(keep = false) {
   if (page === 'home' || page === 'all' || page === 'chapter' || page === 'person') lastList = h
   passing(h)
   const slow = setTimeout(() => {
-    if (mine === turn && !keep) main.innerHTML = paint('', '<p class="wait" role="status">正在取数据…</p>')
+    if (mine === turn && !keep)
+      main.innerHTML = paint('', `<p class="wait" role="status">${t`正在取数据…`}</p>`)
   }, 150)
   let q: Html
   try {
     q = await make()
   } catch {
     q = {
-      title: '没取到',
-      head: `<h1 tabindex="-1">数据没取到</h1><p>检查一下网络，再点重试。</p>`,
-      html: `<p><button class="main" data-act="retry">重试</button> <a class="btn" href="#home">回首页</a></p>`,
+      title: t`没取到`,
+      head: `<h1 tabindex="-1">${t`数据没取到`}</h1><p>${t`检查一下网络，再点重试。`}</p>`,
+      html: `<p><button class="main" data-act="retry">${t`重试`}</button> <a class="btn" href="#home">${t`回首页`}</a></p>`,
     }
   }
   clearTimeout(slow)
@@ -593,7 +620,7 @@ async function show(keep = false) {
   main.dataset.page = page
   main.innerHTML = paint(q.head, q.html)
   main.setAttribute('aria-busy', 'false')
-  document.title = `${q.title}，CelesteTAS Atelier`
+  document.title = t`${q.title}，CelesteTAS Atelier`
   for (const a of document.querySelectorAll('nav a'))
     if (a.getAttribute('href') === '#' + (nav ?? page)) a.setAttribute('aria-current', 'page')
     else a.removeAttribute('aria-current')
@@ -655,15 +682,17 @@ document.addEventListener('click', async (e) => {
     const text = copies[+n]
     const ok = await copy(text)
     did(
-      ok ? `已复制 ${text.trim().split('\n').length} 行，去粘贴就行。` : '浏览器没让复制，可以在下面手动选。',
+      ok
+        ? t`已复制 ${text.trim().split('\n').length} 行，去粘贴就行。`
+        : t`浏览器没让复制，可以在下面手动选。`,
     )
     if (!ok) return
     const label = b.textContent
-    b.textContent = '已复制'
+    b.textContent = t`已复制`
     setTimeout(() => b.isConnected && (b.textContent = label), 1600)
   } else if (copytext) {
     const ok = await copy($(copytext).textContent!)
-    did(ok ? '已复制' : '浏览器没让复制，请手动选。')
+    did(ok ? t`已复制` : t`浏览器没让复制，请手动选。`)
   } else if (act === 'more') {
     whole.add(address)
     void show(true)
@@ -677,8 +706,8 @@ async function start() {
     setIndex(await index())
   } catch {
     main.innerHTML = paint(
-      '<h1 tabindex="-1">列表没取到</h1><p>检查一下网络，再点重试。</p>',
-      '<p><button class="main" data-act="retry">重试</button></p>',
+      `<h1 tabindex="-1">${t`列表没取到`}</h1><p>${t`检查一下网络，再点重试。`}</p>`,
+      `<p><button class="main" data-act="retry">${t`重试`}</button></p>`,
     )
     return
   }
@@ -697,4 +726,5 @@ async function start() {
   INDEX.maybe_outdated = Date.now() - Date.parse(INDEX.official_checked) > 24 * HOUR
   $('#checked').innerHTML = footer()
 }
+notice()
 void start()

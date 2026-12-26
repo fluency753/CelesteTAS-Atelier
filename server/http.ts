@@ -8,6 +8,7 @@ import { DiscordFailure, discordOAuth } from './discord.js'
 import { passwordAuth } from './login.js'
 import { cloudOf, type Later } from './next-cloud.js'
 import { closed, guide, openapi } from './next-docs.js'
+import { alsoInEnglish } from './next-words.js'
 import { nextRoutes } from './next.js'
 import { markSignedIn, requestBody, source, whoIs } from './session.js'
 import type { Fetch } from './next-official.js'
@@ -104,7 +105,7 @@ export function makeApp(
         error: {
           code: err.code,
           message: err.message,
-          details: err.details,
+          details: { ...err.details, ...alsoInEnglish(err.details.say) },
           retryable: err instanceof DiscordFailure ? err.retryable : err.status === 429 || err.status >= 500,
         },
         request_id,

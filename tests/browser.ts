@@ -11,6 +11,7 @@ import { flat, frames, split } from '../next/core.js'
 import { hash, uid } from '../server/core.js'
 import { makeApp } from '../server/http.js'
 import type { Page as Entry } from '../next/api.js'
+import { english } from './browser-english.js'
 import { cloud, drawnBy } from './next-cloud.js'
 import { ROOMS, change as edit } from './next-world.js'
 import { fill } from './next-site.js'
@@ -1048,6 +1049,8 @@ try {
     await r.context().close()
   }
   console.log('Leads with their keys: OK')
+
+  await english({ browser, origin, db: env.db, person, faster, errors })
   // The browser itself writes down every answer that is a refusal. Those were asked for here.
   eq(
     errors.filter((e) => !/Failed to load resource.*(?:40[0149]|422)/.test(e)),

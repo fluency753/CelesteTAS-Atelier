@@ -50,6 +50,7 @@ import {
   type Files,
 } from '../server/next-diff.js'
 import { cut, kept, mapOf, type RoomMap, type Track } from '../server/next-routes.js'
+import { WORDS, inOurWords } from '../server/next-words.js'
 import { baseline } from '../next/baselines.js'
 import { comments, forbidden, mostOf } from '../next/desk.js'
 import { KEYS, inside, readLeads, type Lead } from './next-leads.js'
@@ -61,12 +62,6 @@ import { wholeRuns } from './next-whole.js'
 const CUTTER = 4
 /** How many files of a chapter that were ours are known, for somebody who went on with one of them. */
 const KEPT = 8
-/** Words of the list for which the site has its own. */
-const WORDS: [theirs: RegExp, ours: string][] = [
-  [/照[搬抄](?:官方版?)?/g, '接续官方版'],
-  [/果冻块?/g, '梦境块'],
-]
-const inOurWords = (text: string) => WORDS.reduce((s, [theirs, ours]) => s.replace(theirs, ours), text)
 const leadInOurWords = ({ how, gap, tried, sure, ...lead }: Lead): Lead => ({
   ...lead,
   how: inOurWords(how),
@@ -146,6 +141,8 @@ export type Rows = {
   keeps: string[]
   /** What to tell whoever runs the command. */
   notes: string[]
+  /** What the pages show of the list of English, by the name of the Chinese sentence. */
+  english?: ReadonlyMap<string, string>
 }
 export class Refused extends Error {}
 function must(ok: unknown, message: string): asserts ok {

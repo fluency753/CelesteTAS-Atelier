@@ -14,8 +14,9 @@ export type Baseline = {
   of?: string
   /** What the official repository calls it. This is what lists show. */
   short: string
-  /** In Chinese, for its own page. */
+  /** For its own page. */
   name: string
+  name_en: string
   /** Where one trip into the chapter is not enough to have everything: which one this is, "1/3". */
   trip?: string
 }
@@ -118,6 +119,40 @@ const WHOLE: [...Row, file: string][] = [
   ['epilogue-fast', '尾声，快的一版', 'EpilogueFast'],
 ]
 
+const ENGLISH: Record<string, string> = {
+  '不用大漏洞（NMG）': 'No Major Glitches (NMG)',
+  无冲: 'Dashless',
+  '无冲 金草莓': 'Dashless Golden',
+  金草莓: 'Golden',
+  草莓: 'Berries',
+  全草莓: 'All Berries',
+  心: 'Heart',
+  磁带: 'Cassette',
+  只拿磁带: 'Cassette Only',
+  全收集: 'Full Clear',
+  月莓: 'Moon Berry',
+  '202 草莓用': 'for 202 Berries',
+}
+/** 1A 草莓＋心，第 1 趟 is 1A Berries + Heart, visit 1. */
+const english = (name: string) =>
+  name
+    .split('，')
+    .map((part) => {
+      if (ENGLISH[part]) return ENGLISH[part]
+      const [, of, what] = /^(\w+) (.+)$/.exec(part.replace(/^第 (\d) 趟$/, 'visit $1')) ?? ['', part, '']
+      return [
+        of,
+        ...(what
+          ? [
+              what
+                .split('＋')
+                .map((w) => ENGLISH[w] ?? w)
+                .join(' + '),
+            ]
+          : []),
+      ].join(' ')
+    })
+    .join(', ')
 /** 3HC and 3BG belong to 3A and 3B, and the chapter with no sides is 9. */
 const chapterOf = (id: string) => (id[0] === '9' ? '9' : id[0] + (/^.([BC])/.exec(id)?.[1] ?? 'A'))
 /** How many trips it takes to have every strawberry. */
@@ -129,7 +164,8 @@ function inChapter(kind: Category) {
   return ([id, name]: Row): Baseline => {
     const of = chapterOf(id)
     const trip = /第 (\d) 趟/.exec(name)?.[1]
-    const file = { id, path: `${folderOf(kind, id)}${id}.tas`, kind, of, short: id, name }
+    const names = { short: id, name, name_en: english(name) }
+    const file = { id, path: `${folderOf(kind, id)}${id}.tas`, kind, of, ...names }
     return trip ? { ...file, trip: `${trip}/${TRIPS[of]}` } : file
   }
 }
@@ -141,7 +177,7 @@ export const BASELINES: Baseline[] = [
   ...GOLDEN.map(inChapter('golden')),
   ...WHOLE.map(([id, name, file]): Baseline => {
     const kind = /logue/.test(file) ? 'other' : 'full'
-    return { id, path: `0 - ${file}.tas`, kind, short: file, name }
+    return { id, path: `0 - ${file}.tas`, kind, short: file, name, name_en: file }
   }),
 ]
 /** What somebody can send something in for: files that play one chapter by themselves. The others are put together

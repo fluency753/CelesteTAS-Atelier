@@ -2,6 +2,7 @@
 import type { Piece } from './api.js'
 import { AUTO, action, book, type Book } from './keys.js'
 import type { Line } from './core.js'
+import { only, t, word } from './words.js'
 
 /** Row r of the picture shows what was pressed on frame r - 1. */
 export const LAG = 1
@@ -67,24 +68,24 @@ export function last<T extends [number, ...unknown[]]>(runs: T[], row: number): 
 }
 
 const STATE: Record<string, string> = {
-  Normal: '普通',
-  Dash: '冲刺',
-  Climb: '攀爬',
-  Swim: '游泳',
-  Boost: '泡泡',
-  RedDash: '红泡泡',
-  Launch: '弹飞',
-  Pickup: '拾取',
-  DreamDash: '梦境冲刺',
-  StarFly: '羽毛',
-  SummitLaunch: '山顶弹射',
-  Attract: '被吸住',
-  Dummy: '剧情',
-  HitSquash: '撞扁',
-  IntroJump: '跳进房间',
-  IntroRespawn: '重生',
-  IntroWakeUp: '醒来',
-  none: '没有人物',
+  Normal: only`普通`,
+  Dash: only`冲刺`,
+  Climb: only`攀爬`,
+  Swim: only`游泳`,
+  Boost: only`泡泡`,
+  RedDash: only`红泡泡`,
+  Launch: only`弹飞`,
+  Pickup: only`拾取`,
+  DreamDash: only`梦境冲刺`,
+  StarFly: only`羽毛`,
+  SummitLaunch: only`山顶弹射`,
+  Attract: only`被吸住`,
+  Dummy: only`剧情`,
+  HitSquash: only`撞扁`,
+  IntroJump: only`跳进房间`,
+  IntroRespawn: only`重生`,
+  IntroWakeUp: only`醒来`,
+  none: only`没有人物`,
 }
 type Runs = [row: number, value: any][]
 /** A count of frames written as one character. */
@@ -101,19 +102,19 @@ export type Cell = string | { faint: string }
 /** Items, order and rounding follow the panel of Celeste Studio (CelesteTAS 3.47.1). */
 export const PANEL: [name: string, what: string, cell: ((v: Route, r: number) => Cell) | null][] = [
   [
-    '按键',
+    t`按键`,
     '',
     (v, r) => {
       const keys = v.keys.typed[r - LAG] ?? ''
-      return !keys ? '不按' : keys === AUTO ? action(keys) : `${keys}　${action(keys)}`
+      return !keys ? t`不按` : keys === AUTO ? action(keys) : `${keys}　${action(keys)}`
     },
   ],
-  ['Pos', '位置', (v, r) => `${v.x[r].toFixed(8)}\n${v.y[r].toFixed(8)}`],
-  ['亚像素', '', null],
-  ['Speed', '速度', (v, r) => `${two(v.vx[r])}, ${two(v.vy[r])}`],
+  ['Pos', only`位置`, (v, r) => `${v.x[r].toFixed(8)}\n${v.y[r].toFixed(8)}`],
+  [t`亚像素`, '', null],
+  ['Speed', only`速度`, (v, r) => `${two(v.vx[r])}, ${two(v.vy[r])}`],
   [
     'Vel',
-    '实际移动',
+    only`实际移动`,
     (v, r) => {
       const [x, y] = r ? [v.x[r - 1], v.y[r - 1]] : v.x0
       return `${two((v.x[r] - x) * 60)}, ${two((v.y[r] - y) * 60)}`
@@ -121,56 +122,57 @@ export const PANEL: [name: string, what: string, cell: ((v: Route, r: number) =>
   ],
   [
     'Retained',
-    '保留速度',
+    only`保留速度`,
     (v, r) => {
       const n = frames(v, 'r', r)
-      return n ? `${n}，${two(value(v, 'rv', r))}` : ''
+      return n ? t`${n}，${two(value(v, 'rv', r))}` : ''
     },
   ],
   [
     'LiftBoost',
-    '平台速度',
+    only`平台速度`,
     (v, r) => {
       const n = frames(v, 'l', r)
-      return n ? `${n}，${[value(v, 'lb', r)].flat().map(two).join(', ')}` : ''
+      return n ? t`${n}，${[value(v, 'lb', r)].flat().map(two).join(', ')}` : ''
     },
   ],
-  ['Stamina', '体力', (v, r) => two(value(v, 's', r))],
+  ['Stamina', only`体力`, (v, r) => two(value(v, 's', r))],
   [
     'Wall',
-    '能蹬的墙',
-    (v, r) => [v.pn.wr[r] === '1' ? 'R 右' : '', v.pn.wl[r] === '1' ? 'L 左' : ''].filter(Boolean).join('，'),
+    only`能蹬的墙`,
+    (v, r) =>
+      [v.pn.wr[r] === '1' ? t`R 右` : '', v.pn.wl[r] === '1' ? t`L 左` : ''].filter(Boolean).join(t`，`),
   ],
-  ['状态', '', (v, r) => `St${v.states[r]} ${STATE[v.states[r]] || ''}`],
-  ['Frozen', '冻结', (v, r) => left(frames(v, 'z', r))],
-  ['CanDash', '能冲刺', (v, r) => (v.pn.cd[r] === '1' ? '能' : '')],
-  ['DashCD', '冲刺冷却', (v, r) => left(frames(v, 'd', r))],
-  ['剩余冲刺', '', (v, r) => v.d[r]],
-  ['Coyote', '狼跳', (v, r) => left(frames(v, 'c', r))],
+  [t`状态§面板`, '', (v, r) => `St${v.states[r]} ${STATE[v.states[r]] || ''}`],
+  ['Frozen', only`冻结`, (v, r) => left(frames(v, 'z', r))],
+  ['CanDash', only`能冲刺`, (v, r) => (v.pn.cd[r] === '1' ? t`能` : '')],
+  ['DashCD', only`冲刺冷却`, (v, r) => left(frames(v, 'd', r))],
+  [t`剩余冲刺`, '', (v, r) => v.d[r]],
+  ['Coyote', only`狼跳`, (v, r) => left(frames(v, 'c', r))],
   [
-    '起跳',
+    t`起跳§面板`,
     '',
     (v, r) => {
       const now = v.jumpOn.get(r)
-      if (now) return now
+      if (now) return word(now)
       const before = frames(v, 'j', r) ? last(v.pn.jk, r) : undefined
-      return before ? { faint: `${before[1]}，${r - before[0]} 帧前` } : ''
+      return before ? { faint: t`${word(before[1])}，${r - before[0]} 帧前` } : ''
     },
   ],
-  ['Jump', '按住跳', (v, r) => left(frames(v, 'j', r))],
+  ['Jump', only`按住跳`, (v, r) => left(frames(v, 'j', r))],
   [
     'MaxFall',
-    '下落上限',
+    only`下落上限`,
     (v, r) => (v.states[r] === 'Normal' && v.vy[r] > 0 ? String(+value(v, 'mf', r)) : ''),
   ],
   [
     'ForceMove',
-    '强制走动',
+    only`强制走动`,
     (v, r) => {
       const n = frames(v, 'm', r)
       const way = value(v, 'mv', r)
-      return n ? `${way > 0 ? 'R 右' : way < 0 ? 'L 左' : 'N 不动'}，${n}` : ''
+      return n ? t`${way > 0 ? t`R 右` : way < 0 ? t`L 左` : t`N 不动`}，${n}` : ''
     },
   ],
-  ['计时', '进房起', (v, r) => String(v.timed[r])],
+  [t`计时`, only`进房起`, (v, r) => String(v.timed[r])],
 ]

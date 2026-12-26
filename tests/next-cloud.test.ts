@@ -572,7 +572,9 @@ test('no simulator can tell whether the big glitch is in it: it holds, and an ad
   const [one, two] = [await send(less('9NMG', 2)), await send(less('9NMG', 1), Kai)]
   const said = await played(one)
   const reason = '放得到底，快 2 帧；用没用大漏洞要管理员看'
-  eq([said.stage, said.simulated], ['waiting', { is: 'unsure', reason, sim: 'cloud-paper' }])
+  const reason_en =
+    'it plays to the end, 2 frames faster; an administrator has to see whether it uses the big glitch'
+  eq([said.stage, said.simulated], ['waiting', { is: 'unsure', reason, reason_en, sim: 'cloud-paper' }])
   eq([await steps(one), await isPublic(one)], [['sent', 'tried'], false])
   // The other simulator leaves that one alone, and says the same about one that it plays itself.
   const lines: string[] = []
@@ -649,22 +651,37 @@ test('ours became another file while it was played', async () => {
 /* ---------- it does not hold ---------- */
 test('what is wrong with a file is told at once, and it can be put right at once', async () => {
   const wrong = {
-    'die r-02 7': ['failed', '死在 r-02，进房后第 7 帧'],
-    'done r-02': ['failed', '按键放完了，没到结尾，停在 r-02'],
-    leave: ['unsure', '保存并退出的次数比官方版多，社区不收这样省的帧，要管理员看'],
-    'unsupported r-02': ['unsure', '放到 r-02，后面的内容模拟器还放不了'],
+    'die r-02 7': ['failed', '死在 r-02，进房后第 7 帧', 'dies in r-02, on frame 7 of the room'],
+    'done r-02': [
+      'failed',
+      '按键放完了，没到结尾，停在 r-02',
+      'the inputs are used up before the end, in r-02',
+    ],
+    leave: [
+      'unsure',
+      '保存并退出的次数比官方版多，社区不收这样省的帧，要管理员看',
+      'it saves and quits more often than the official version. The community does not take frames saved that way, so an administrator has to look',
+    ],
+    'unsupported r-02': [
+      'unsure',
+      '放到 r-02，后面的内容模拟器还放不了',
+      'it plays up to r-02, the simulator cannot play what comes after that yet',
+    ],
   }
   let id = ''
-  for (const [paper, [is, reason]] of Object.entries(wrong)) {
+  for (const [paper, [is, reason, reason_en]] of Object.entries(wrong)) {
     await db.query('delete from atelier_desk.submissions')
     id = await send(faster(official('2B'), 'r-02', 2, { paper }))
     const said = await played(id)
-    eq([said.stage, said.simulated], ['waiting', { is, reason, sim: 'cloud-paper' }], paper)
+    eq([said.stage, said.simulated], ['waiting', { is, reason, reason_en, sim: 'cloud-paper' }], paper)
     eq([await steps(id), (await row(id)).rev, await isPublic(id)], [['sent', 'tried'], 1, false])
   }
   await db.query('delete from atelier_desk.submissions')
   id = await send(faster(official('2B'), 'r-02', 2, { claim: 3 }))
-  const off = { is: 'failed', reason: '文件里写的是快 3 帧，放出来快 2 帧', sim: 'cloud-paper' }
+  const off = {
+    ...{ is: 'failed', reason: '文件里写的是快 3 帧，放出来快 2 帧', sim: 'cloud-paper' },
+    reason_en: 'the file says 3 frames faster, but played it is 2 frames faster',
+  }
   eq((await played(id)).simulated, off)
   // Asked again it says the same. The other simulator leaves it alone too.
   const n = sky.asked.length

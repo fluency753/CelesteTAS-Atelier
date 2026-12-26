@@ -1,5 +1,6 @@
 // Talks to the server about what only the person who is signed in may see. Unlike `get`, nothing is kept.
 import type { Me } from './desk.js'
+import { EN, t } from './words.js'
 
 /** What the server has against it, as a sentence for the person. */
 export class Refused extends Error {
@@ -17,20 +18,20 @@ export class Refused extends Error {
 }
 /** The sign-in of the old site answers with a code only. */
 const SAY: Record<string, string> = {
-  BAD_CREDENTIALS: '用户名、密码或者恢复码不对。',
-  INVALID_CREDENTIAL_FORMAT: '用户名要 3 到 32 个字，只能用文字、数字、_ 和 -；密码不能空着，最长 256 位。',
-  LOGIN_UNAVAILABLE: '这个用户名有人用了，换一个。',
-  ALREADY_SIGNED_IN: '已经登录了，刷新一下页面。',
-  AUTH_CHANGED: '账号刚刚在别处改过，再试一次。',
-  AUTH_REQUIRED: '登录过期了，重新登录一下。',
-  TOKEN_REVOKED: '登录过期了，重新登录一下。',
-  NAME_TAKEN: '这个名字有人用了，或者太像别人的名字，换一个。',
-  SCOPE_DENIED: '这个账号不能做这件事。',
-  NOT_FOUND: '没有这一条，可能已经撤了。',
-  LIMIT_EXCEEDED: '太长了，短一点再试。',
+  BAD_CREDENTIALS: t`用户名、密码或者恢复码不对。`,
+  INVALID_CREDENTIAL_FORMAT: t`用户名要 3 到 32 个字，只能用文字、数字、_ 和 -；密码不能空着，最长 256 位。`,
+  LOGIN_UNAVAILABLE: t`这个用户名有人用了，换一个。`,
+  ALREADY_SIGNED_IN: t`已经登录了，刷新一下页面。`,
+  AUTH_CHANGED: t`账号刚刚在别处改过，再试一次。`,
+  AUTH_REQUIRED: t`登录过期了，重新登录一下。`,
+  TOKEN_REVOKED: t`登录过期了，重新登录一下。`,
+  NAME_TAKEN: t`这个名字有人用了，或者太像别人的名字，换一个。`,
+  SCOPE_DENIED: t`这个账号不能做这件事。`,
+  NOT_FOUND: t`没有这一条，可能已经撤了。`,
+  LIMIT_EXCEEDED: t`太长了，短一点再试。`,
 }
 const minutes = (seconds: number) =>
-  seconds > 5400 ? `${Math.ceil(seconds / 3600)} 小时` : `${Math.max(1, Math.ceil(seconds / 60))} 分钟`
+  seconds > 5400 ? t`${Math.ceil(seconds / 3600)} 小时` : t`${Math.max(1, Math.ceil(seconds / 60))} 分钟`
 
 export async function ask<T>(url: string, body?: unknown, method = body === undefined ? 'GET' : 'POST') {
   const res = await fetch(url[0] === '/' ? url : '/api/next/' + url, {
@@ -41,13 +42,14 @@ export async function ask<T>(url: string, body?: unknown, method = body === unde
       body: JSON.stringify(body),
     }),
   }).catch(() => {
-    throw new Refused('没连上。检查一下网络，再试一次。', 'OFFLINE')
+    throw new Refused(t`没连上。检查一下网络，再试一次。`, 'OFFLINE')
   })
   const answer = await res.json().catch(() => null)
   if (res.ok) return answer as T
   const { code = '', details = {} } = answer?.error ?? {}
-  const wait = code === 'RATE_LIMITED' ? `试得太勤了，等 ${minutes(details.retry_after ?? 60)}再来。` : ''
-  const say = details.say || wait || SAY[code] || '网站这会儿有点问题，过一会儿再试。'
+  const wait = code === 'RATE_LIMITED' ? t`试得太勤了，等 ${minutes(details.retry_after ?? 60)}再来。` : ''
+  const say =
+    (EN && details.say_en) || details.say || wait || SAY[code] || t`网站这会儿有点问题，过一会儿再试。`
   throw new Refused(say, code, res.status, details.field, details.ids)
 }
 

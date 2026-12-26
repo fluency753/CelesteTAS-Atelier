@@ -156,7 +156,7 @@ export function ownerUrl(folder: string, none: string): string {
 /** As the administrator, for the little that the account of this computer may not do. */
 export const asOwner = (folder: string, none: string) => byUrl(ownerUrl(folder, none), 1, trusted(folder)).db
 /** These came after the move. Each of them only adds what is not there yet. */
-export const SINCE = ['005-people.sql', '006-drawn.sql']
+export const SINCE = ['005-people.sql', '006-drawn.sql', '007-words.sql']
 /** Makes the tables of a migration that came after the move, as the administrator, whose address the move left
  *  here. Whoever has no such file lets the migration run elsewhere. */
 export async function addTables(folder: string, migration: string) {
@@ -221,6 +221,7 @@ export const NEW = {
     track_rooms: '路线，按房间',
     maps: '房间图',
     syncs: '同步记录',
+    words: '说明的英文',
   } as Record<string, string>,
   desk: {
     state: '总开关',
@@ -350,8 +351,8 @@ export const countOn = (sql: pg.PoolClient) =>
 export async function putBack(db: pg.Pool, dir: string, part: Part = 'next', isNew = false) {
   const { first } = checked(dir)
   // A table that came later than the backup is not in there, and stays as it is. The first format does not say
-  // what it has: those are the only three that can be missing.
-  const later = ['names', 'keepers', 'asks']
+  // what it has: those are the only ones that can be missing.
+  const later = ['names', 'keepers', 'asks', 'words']
   const all = Object.keys(NEW[part])
     .filter((table) => existsSync(fileOf(dir, part, table)) || (first && !later.includes(table)))
     .map((table) => ({ table, rows: linesIn(fileOf(dir, part, table)) }))

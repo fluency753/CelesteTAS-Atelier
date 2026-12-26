@@ -57,6 +57,7 @@ import { IS_DRAWN, canDraw, drawing, undraw } from './next-drawn.js'
 import { visitor, type Brief, type Detail } from './next-data.js'
 import { moment, type Fetch } from './next-official.js'
 import { tried } from './next-verdict.js'
+import { told } from './next-words.js'
 import { requestBody, source, whoIs } from './session.js'
 import type { DB } from './store.js'
 
@@ -414,7 +415,7 @@ export function deskRoutes(
       sent: time(r.sent),
       listed: r.listed ? time(r.listed) : undefined,
       reason: back?.reason,
-      simulated: r.stage === 'withdrawn' ? undefined : simulatedOf(r.log),
+      simulated: r.stage === 'withdrawn' ? undefined : told(simulatedOf(r.log)),
       replaced_by: replacedBy(r.log),
     }
   }

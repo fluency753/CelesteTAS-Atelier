@@ -23,6 +23,8 @@
 | `server/next-desk.ts`                                      | 交稿和审稿的接口，谁能看、谁能做什么都在这里查                                                                                        |
 | `server/accounts.ts`、`server/login.ts`、`server/names.ts` | 账号、登录凭证和令牌，只读只锁要用的那几行；用户名登录、注册、合并；两个名字看着像不像                                                |
 | `server/next-people.ts`                                    | 哪一条是谁的，每个人的那几个总数                                                                                                      |
+| `next/words.ts`、`next/en.ts`、`next/fill.ts`              | 中文还是英文；界面每一句的英文；怎么把数字和名字填进去，和说明里的固定写法。`notice.ts` 是看英文时的弹窗                              |
+| `server/next-words.ts`、`server/en.ts`                     | 说明的英文怎么找；服务端说的每一句的英文                                                                                              |
 | `server/next-account.ts`、`server/next-archive.ts`         | 令牌、账号管理、申请当管理员、注销的接口；把归档发出去                                                                                |
 | `server/next-docs.ts`                                      | 给程序看的 `join.txt`、`join.zh.txt`、`openapi.json`，和旧接口现在答的话。改了接口要一起改，测试会比                                  |
 | `server/next-check.ts`、`server/next-diff.ts`              | 交来的文件在服务端从头查一遍；一份文件改了哪几行                                                                                      |
@@ -36,11 +38,13 @@
 | `scripts/move.ts`、`scripts/next-move.ts`                  | 搬到另一家的空库：双击打开的窗口，和它做的事                                                                                          |
 | `scripts/next-desk.ts`                                     | 别人交来的东西：总开关、给实机测试的文件、过没过                                                                                      |
 | `scripts/next-people.ts`                                   | 署名是谁的账号，哪几个号是站长                                                                                                        |
+| `scripts/next-english.ts`                                  | 读 `英文.json`，数还缺哪几句                                                                                                          |
 | `migrations/002-next.sql`                                  | 新表，在 `atelier_next` 里，可以重复执行                                                                                              |
 | `migrations/003-desk.sql`                                  | 别人交来的东西和总开关，在 `atelier_desk` 里，可以重复执行                                                                            |
 | `migrations/004-archive.sql`                               | 归档的文件，在 `atelier_archive` 里，可以重复执行                                                                                     |
 | `migrations/005-people.sql`                                | 署名、站长、当管理员的申请，三张表，也在 `atelier_desk` 里，可以重复执行                                                              |
 | `migrations/006-drawn.sql`                                 | 交来的稿子当场做的画面，一张表，也在 `atelier_desk` 里，可以重复执行                                                                  |
+| `migrations/007-words.sql`                                 | 说明的英文，一张表，在 `atelier_next` 里，可以重复执行                                                                                |
 | `server/next-cloud.ts`                                     | 交来的 `.tas` 当场问云端的模拟器：怎么问，并进收录版快几帧，见“自动审核”那一节                                                        |
 | `server/next-verdict.ts`                                   | 怎么算通过，写给人看的那几句话，并进去以后那一条怎么记。云端和这台电脑上的共用                                                        |
 | `server/next-routes.ts`、`server/next-drawn.ts`            | 把一份逐帧路线切成一间一间；交来的稿子当场做的画面，见“当场出画面”                                                                    |
@@ -118,8 +122,27 @@ npm run next -- sync <清单文件夹> --write    # 看过没问题，真写
   - 线索能带一份 `.tas`，放在 `leads.json` 旁边的 `leads/` 里，`file` 写文件名，`on` 写照哪一份改的：`ours` 是收录版，`official` 是官方版。整章的写法，只换线索那几间，死在中间也行。是哪一版收录版、哪一版官方，程序照按键自己认：以前的收录版也认，还有线索照着它，那一版就一直留着。放得到底、总计时不变的写 `"plays_through": true`，页面标 `-0f`，文件里的计时要和改自的那一份一样。页面和做成的一样，有按键、下载，导了路线就有画面，写明“线索，没做成，没核过”。不进合计，不进收录版，别人做成了交上来也不算和它重。
   - 带的文件找不到、一间都没改、改的全是线索没写的房间、差出 12 间以上、多了官方没有的指令、注释里有外面看不懂的话，都算这一条写得不对。
   - 哪一条写得不对，就说清楚是哪一条、哪一栏，那一条网站上原来怎样还是怎样，别的照常。文件正写到一半，线索就全都先不动。写着路径、程序名和内部代号的也不收：这些字谁都看得到。
-- 说明里有几个词网站另有写法，同步时自动换，比如“照搬”写成“接续官方版”，见 `scripts/next-build.ts` 的 `WORDS`。
+- 说明里有几个词网站另有写法，同步时自动换，比如“照搬”写成“接续官方版”，见 `server/next-words.ts` 的 `WORDS`。
 - 官方的历史在 `.local/next/official.json`，由 `npm run next -- history <官方仓库的本地副本>` 做出来，一两分钟。同步时库里没有哪一份的历史，就把哪一份放进去，已经有的不动，以后由网站自己更新。新库第一次同步、`next/baselines.ts` 里加了新的一行，都要先做一次，做之前先 `git fetch` 那份副本：历史记到哪个提交，要和库里查到的那个一样，不一样同步命令不写，因为网站只看那个提交以后的更新，中间的补不上。
+
+## 中文和英文
+
+用哪一种，先看网址里的 `?lang=en`、`?lang=zh`，再看这台设备上选过的，最后看浏览器的语言，不是中文的都看英文。`?lang=` 写在 `#` 前面，点页头那个切换才带上，不带的网址谁打开就照谁的来。换语言是整页重新载入。
+
+- **界面**：代码里只写中文，前面加 `t`，比如 `` t`省了 ${n} 帧` ``；英文在 `next/en.ts`，`'省了 {} 帧': 'saves {1|frame}'`，`{1}` 是第一个值，`{1|frame}` 自己分单复数。同一句中文要两种英文的，后面加 `§` 和一个记号，中文界面上看不到它。加一句、改一句中文，英文要跟着改，少一句、多一句测试都不过。英文只有看英文的人才下载。
+- **服务端说的话**（报错、自动审核的结果）照旧用中文拼，发出去的时候 `server/next-words.ts` 照 `server/en.ts` 的模板找出英文，放在旁边的 `say_en`、`reason_en`。库里以前存的也认得。管理员手写的，写哪种就是哪种。
+- **说明**（怎么省的、试过什么这些）的英文写在清单文件夹的 `英文.json` 里，`{"中文原句": "English sentence."}`，一整栏算一条，`tried` 一行算一条。同步时按中文原句找，放进 `atelier_next.words`，自己的和别人交来的一样办。只有头尾的空格、最后的句号、`WORDS` 里那几个词可以不一样。
+- “横向差 0.25 像素”“两间要一起套，整章快 4 帧”这样有固定写法的，由 `next/fill.ts` 拼，不用写进去。
+- 缺英文不停。同步最后固定有一行“缺英文 N 句”，页面上先显示中文，旁边写 No English yet。没人用的句子，下一次同步从库里拿掉。`英文.json` 没有或者读不了，库里的不动。
+- 接口里原来的栏都不变，有英文的多一栏，名字后面加 `_en`。
+- 中文界面不受这些影响。看英文的人第一次会看到弹窗，说英文是 AI 翻的。
+
+```sh
+npm run --silent next -- english <清单文件夹> --online > 缺的.json    # 只列缺的，英文留空，填好并进 英文.json
+```
+
+- 网站没有那张表也照常，只是没有说明的英文。先建表，再推代码：`npm run next -- tables --online --write`。以前的备份里没有这张表，恢复时不碰它。
+- 要去掉：先换回以前的代码，再执行 `drop table atelier_next.words`。
 
 ## 写线上库
 
@@ -326,7 +349,7 @@ npm run next -- judge --hold --write   # 放通过的先不公开，等 count �
 npm run next -- people                                  # 现在的署名、站长，和还不知道是谁的署名
 npm run next -- people sign <名字> <账号的公开名字>      # 这个署名算那个账号的；unsign <名字> 取消
 npm run next -- people keep <账号的公开名字>             # 设成站长，先要是管理员；unkeep 取消
-npm run next -- tables --online --write                 # 线上的库里建这三张表和 drawn，建过的不动，再跑也没事
+npm run next -- tables --online --write                 # 线上的库里建这三张表、drawn 和 words，建过的不动，再跑也没事
 ```
 
 - 和别的命令一样，线上的加 `--online`，真写加 `--write`。写线上用 `.local/next/db.json` 里的管理账号。账号编号不显示，也不进网址。

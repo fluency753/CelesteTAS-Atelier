@@ -38,6 +38,9 @@
   --sans: system-ui, 'PingFang SC', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
   --num: Archivo, 'Arial Narrow', system-ui, 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
   --mono: ui-monospace, Consolas, Menlo, monospace;
+  /* Columns of a list: how many frames, and how far it is */
+  --saves: 92px;
+  --state: 100px;
   /* Height of the bar at the top. The sky reaches up behind it. */
   --bar: 58px;
 }
@@ -619,7 +622,7 @@ footer p {
   .lh,
   .row {
     display: grid;
-    grid-template-columns: 156px 92px 100px minmax(0, 1fr) 182px 74px;
+    grid-template-columns: 156px var(--saves) var(--state) minmax(0, 1fr) 182px 74px;
     gap: 0 16px;
     align-items: baseline;
   }
@@ -666,7 +669,7 @@ footer p {
   }
   .nochap .row,
   .nochap .lh {
-    grid-template-columns: 112px 92px 100px minmax(0, 1fr) 182px 74px;
+    grid-template-columns: 112px var(--saves) var(--state) minmax(0, 1fr) 182px 74px;
   }
 }
 .empty {

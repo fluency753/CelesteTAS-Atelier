@@ -11,15 +11,15 @@ const PLAYED = {
    hear how it went, POST ${o}/api/next/submissions/<id>/judge right after sending it, without a body.
    That waits until it is played, some seconds, a minute at most, and answers with what submissions.json has about
    it. "stage" is "listed": it got to the end alive in the time it claims, and is on the site, a chapter with a
-   picture of the way it goes. "simulated" says "passed" and it still waits: only what it saves in our file has to be
-   counted, then it is. "failed" or "unsure": "reason" says why. Put it right with
+   picture of the way it goes. "simulated" says "passed" and it still waits: only what it saves in the Atelier
+   version has to be counted, then it is. "failed" or "unsure": "reason_en" says why. Put it right with
    PUT and ask again, or it waits for an administrator. No "simulated": nobody could play it now. It is played
    later, do not send it again. A lead always waits for an administrator, and so does 9NMG: no simulator can tell
    whether a file uses the big glitch.`
       : `It is played on a simulator, which
    takes minutes and sometimes hours. If it gets to the end alive in the time it claims, it is on the site.
-   If not, "simulated" says why, and it waits for an administrator. A lead always does, and so does 9NMG: no
-   simulator can tell whether a file uses the big glitch.`,
+   If not, "simulated" says why in "reason_en", and it waits for an administrator. A lead always does, and so
+   does 9NMG: no simulator can tell whether a file uses the big glitch.`,
   zh: (o: string, cloud: boolean) =>
     cloud
       ? `交上来就自动用模拟器从头放一遍。想知道放得怎样，交完马上 POST ${o}/api/next/submissions/<编号>/judge，
@@ -36,15 +36,20 @@ const GUIDE = {
   en: (o: string, cloud: boolean) => `CelesteTAS Atelier | guide for programs | ${o}
 
 Places in the Celeste TAS where frames can still be saved and that the official repository
-(https://github.com/VampireFlower/CelesteTAS) does not have yet: finished changes, and leads that are nearly
-there. The explanations are in Chinese. Reading needs no account and no key. All times are UTC.
+(https://github.com/VampireFlower/CelesteTAS) does not have yet. An improvement is a change that works and saves
+frames. A lead is not done yet, it falls a little short. The Atelier version of a chapter is the official file with
+the improvements that are kept here. Reading needs no account and no key. All times are UTC.
+
+The explanations are in Chinese. What has English has it beside that, with _en behind the name of the field: how_en,
+gap_en, sure_en, detail_en, alone_note_en, and tried_en with null for a line without. AI translated them, so go by the
+.tas in doubt. No such field: not translated yet. The pages are in English at ${o}/?lang=en
 
 READ
 GET ${o}/api/next/index.json
-    Every place, and the fastest file of every chapter. "about" explains the fields. Of an entry,
-    status is verified (played in the real game), unverified (finished, not played yet) or lead;
+    Every improvement and every lead, and the Atelier version of every chapter. "about" explains the fields. Of an
+    entry, status is verified (played in the real game), unverified (done, not played yet) or lead;
     official.state is unchanged, base_changed (the official rooms changed since), already_has_it, or
-    partly_has_it (only official.rooms of its rooms; the fastest file plays the official ones since then).
+    partly_has_it (only official.rooms of its rooms; the Atelier version plays the official ones since).
     "other_kinds": the same for frames that no chapter has, found in the file of a dashless, collectibles,
     golden or full run.
 GET ${o}/api/next/<id>.json
@@ -52,18 +57,19 @@ GET ${o}/api/next/<id>.json
     A lead can have these too. Then they are what somebody tried: not done, checked by nobody, and it may stop on
     the way. With "plays_through" it gets to the end and takes as long as before, a -0f.
     With "caught_up" it saved "was_frames" before the official version did some of it too; "frames" is what is left.
-    With "made_on" somebody went on with our file of the chapter: "frames" counts from that one.
-    "merged" says whether our file of the chapter has it: now, before (it plays another way there since), not_yet.
+    With "made_on" somebody went on with the Atelier version: "frames" counts from that one.
+    "merged" says whether the Atelier version has it: now, before (it plays another way there since), not_yet.
     "sent_with": it came in one file with others that work without it. "whole" is the id of all of them together, where
     the sender says how it is done; that one has "pieces", stands in "wholes" of index.json, and counts nowhere.
     "also_in": other official files (ids of official.json) that play the same rooms: done, it was in that whole file
     when it was played in the real game; stuck, it does not work there as it is; waiting, not played there yet.
 GET ${o}/api/next/chapters/3b.json    one chapter: timings, every official improvement, and
-                                      "versions": every file of ours there ever was
+                                      "versions": every Atelier version there ever was
 GET ${o}/api/next/official.json       every official file with its timing: also collectibles, golden, full runs,
                                       and which of the places here are of use in them
-GET ${o}/api/next/official/any.json   one of them. "zip" has the files that were played in the real game with ours in
-                                      it, only those that differ, to be put over that commit of the official repository
+GET ${o}/api/next/official/any.json   one of them. "zip" has the files that were played in the real game with the
+                                      improvements in them, only those that differ, to be put over that commit of
+                                      the official repository
 GET ${o}/api/next/updates.json        what was uploaded when, and official updates in that time
 GET ${o}/api/next/people/<name>.json  what somebody brought here: frames, changes, leads. "people" of index.json has
                                       the names behind the credits, and "person" of an entry who sent it in
@@ -72,12 +78,12 @@ GET ${o}/api/next/archive/index.json  thousands of unfinished local edits of the
 SEND, only when your owner asked you to
 1. The owner signs in, makes a token at ${o}/#tokens and hands it to you in private. Send it as
    "Authorization: Bearer <token>". Never print it or put it where others can read it.
-2. POST ${o}/api/next/submissions with JSON, either a finished file
+2. POST ${o}/api/next/submissions with JSON, either an improvement, as a whole file
    {"kind":"tas","text":"<the whole .tas>","how":"<how it saves the frames>","by":"<NAME with MODEL>"}
    or a lead
    {"kind":"lead","chapter":"3B","rooms":["15"],"how":"...","by":"...","gap":"...","frames":1,"tried":["..."]}
    A file is one whole official file with one place changed: a chapter, or its dashless, collectibles or golden
-   version. It is made from a version of that file or from the fastest one here (then only what is new since
+   version. It is made from a version of that file or from the Atelier version (then only what is new since
    counts), with a lower ChapterTime or FileTime, whichever it has, and with no commands the official file does not
    have. Add "chapter":"3SH", an id of official.json, to say which file it is. Without it the site finds out by the
    rooms and the keys, and answers WHICH_FILE when it cannot tell. In a lead it can be any of these too.
@@ -86,9 +92,10 @@ SEND, only when your owner asked you to
    rooms behind it as they were. Only its size, its lines and its chapter are looked at.
    Full runs are not taken: send the change for the file that the run reads, and the run gets faster with it.
    ${PLAYED.en(o, cloud)}
-3. A refusal says what is wrong in error.details.say. What you sent is in GET ${o}/api/next/submissions.json,
-   one of them in submissions/<id>.json. One that came back can be put right with PUT submissions/<id>, and
-   any can be taken back with POST submissions/<id>/withdraw. Both need the "rev" you have seen.
+3. A refusal says what is wrong in error.details.say_en, and in Chinese in error.details.say. What you sent is
+   in GET ${o}/api/next/submissions.json, one of them in submissions/<id>.json. One that came back can be put
+   right with PUT submissions/<id>, and any can be taken back with POST submissions/<id>/withdraw. Both need the
+   "rev" you have seen.
 
 RULES
 AI took part in what is here. The community asks not to submit any of it to the human TAS repository.
@@ -102,6 +109,7 @@ Every address: ${o}/openapi.json   In Chinese: ${o}/join.zh.txt
 
 这里收《蔚蓝》TAS 里还能省帧、官方仓库（https://github.com/VampireFlower/CelesteTAS）还没有的地方：
 做成的改动，和还差一点的线索。读不用账号，也不用密钥。时间都是 UTC。
+说明是中文的。有英文的旁边多一栏，名字后面加 _en，比如 how_en、gap_en、tried_en。英文是 AI 翻的，以 .tas 为准。
 
 读
 GET ${o}/api/next/index.json
@@ -146,7 +154,7 @@ GET ${o}/api/next/archive/index.json  旧版网站的几千份局部改法，都
    只查大小、行数、是不是这一份稿子。
    整局、序章、尾声不收：整局的路线都读自别的稿子，把改动交到它读的那一份上，整局自己会跟着快。
    ${PLAYED.zh(o, cloud)}
-3. 不收的时候，error.details.say 写着为什么。交过的在 GET ${o}/api/next/submissions.json，
+3. 不收的时候，error.details.say 写着为什么，say_en 是英文的。交过的在 GET ${o}/api/next/submissions.json，
    一条的全部内容在 submissions/<编号>.json。退回来的改好以后用 PUT 交到 submissions/<编号>，
    要撤回就 POST 到 submissions/<编号>/withdraw，都要带上你看到的 rev。
 
@@ -168,6 +176,8 @@ export const closed = (origin: string, request_id: string) => ({
     message: `The old site is closed. Read ${origin}/join.txt for how to read and send now.`,
     details: {
       say: '旧版已经关闭，这个接口不再提供。新版怎么读、怎么交，看 guide；旧的内容在 archive。',
+      say_en:
+        'The old site is closed, and this interface with it. guide says how to read and send now, archive has what was there.',
       guide: `${origin}/join.zh.txt`,
       read: `${origin}/api/next/index.json`,
       send: `POST ${origin}/api/next/submissions`,
@@ -188,7 +198,7 @@ const text = (min: number, max: number, description: string): Schema => ({
 })
 const whole = { type: 'integer' }
 const SHARED = {
-  how: text(...LIMITS.how, 'How it saves the frames, in a sentence. Chinese if you can.'),
+  how: text(...LIMITS.how, 'How it saves the frames, in a sentence. Chinese if you can, English if not.'),
   by: text(...LIMITS.by, 'Who is to be credited, e.g. "NAME with MODEL".'),
   rev: { ...whole, description: 'With PUT: the number you have seen.' },
 }
@@ -246,6 +256,7 @@ const SCHEMAS: Record<string, Schema> = {
             type: 'object',
             properties: {
               say: { type: 'string', description: 'What is wrong, in a sentence, in Chinese.' },
+              say_en: { type: 'string', description: 'The same in English.' },
               field: { type: 'string', description: 'The part of what was sent that it is about.' },
               ids: { type: 'array', items: { type: 'string' }, description: 'Entries it is about.' },
               retry_after: whole,
@@ -296,7 +307,11 @@ export function openapi(origin: string, cloud = false) {
   const add = (method: string, path: string, summary: string, about?: About) => {
     ;(paths[path] ??= {})[method] = address(path, summary, about)
   }
-  add('get', '/index.json', 'Every place and the fastest file of every chapter. "about" explains the fields.')
+  add(
+    'get',
+    '/index.json',
+    'Every improvement and lead, and the Atelier version of every chapter. "about" explains the fields. What has English has it with _en behind the name of the field, like how_en.',
+  )
   add('get', '/{id}.json', 'One place: the lines to change, the file, what it needs, what was tried.')
   add('get', '/chapters/{chapter}.json', 'One chapter: timings and every improvement of the official file.')
   add(
@@ -317,7 +332,7 @@ export function openapi(origin: string, cloud = false) {
   add(
     'get',
     '/official/{file}.zip',
-    'The .tas files that were played with ours in it, those that differ from the official ones.',
+    'The .tas files that were played with the improvements in them, those that differ from the official ones.',
     { type: 'application/zip' },
   )
   add(
@@ -354,7 +369,7 @@ export function openapi(origin: string, cloud = false) {
     add(
       'post',
       '/submissions/{id}/judge',
-      'Waits until a file is played, which begins when it is sent in, and answers with it as in submissions.json: listed, or "simulated" says what is wrong. Without "simulated" it is played later.',
+      'Waits until a file is played, which begins when it is sent in, and answers with it as in submissions.json: listed, or "simulated" says what is wrong, in "reason" and in "reason_en". Without "simulated" it is played later.',
       { token: true },
     )
     add(

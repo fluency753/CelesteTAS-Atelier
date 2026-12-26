@@ -38,7 +38,7 @@ body {
 }
 @media (min-width: 900px) {
   .nowho :is(.row, .lh) {
-    grid-template-columns: 156px 92px 100px minmax(0, 1fr) 74px;
+    grid-template-columns: 156px var(--saves) var(--state) minmax(0, 1fr) 74px;
   }
 }
 

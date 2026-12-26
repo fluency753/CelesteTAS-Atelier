@@ -32,6 +32,8 @@ export type Head = {
   frames: number
   status: Status
   how: string
+  /** English beside what is said in Chinese. Not there as long as nobody translated it. */
+  how_en?: string
   by: string[]
   /** The account that sent it in, when it came from a visitor and not from the list of our own. */
   sender?: string
@@ -47,6 +49,7 @@ export type Head = {
   alone?: boolean | null
   with?: string[]
   gap?: string
+  gap_en?: string
   gap_size?: number
   /** For a lead that came true: the entry that did it. */
   done_by?: string
@@ -124,6 +127,7 @@ export type Page = Head & {
     frames: number | null
   }
   detail?: string
+  detail_en?: string
   /** The numbered flag it is near, in the rooms of the summit that have several. */
   flag?: string
   compare: RoomWays[]
@@ -131,11 +135,15 @@ export type Page = Head & {
   video?: string
   /** For a lead. */
   tried?: string[]
+  /** As long as `tried`, with null for those that nobody translated yet. */
+  tried_en?: (string | null)[]
   sure?: string
+  sure_en?: string
   official_lines?: { room: string; file: string; from: number; to: number }[]
   /** For a change, and `changes`, `download` and `apply` for a lead with a file as well: nobody checked that one, and
    *  it may stop on the way. */
   alone_note?: string
+  alone_note_en?: string
   checked_with?: string[]
   /** Files of other kinds that it is of use in, by their ids: the same three as in `ours` of each, but not the file
    *  that it was found in. */
@@ -171,6 +179,7 @@ export type ChapterView = {
     /** Played from start to finish in the real game, with the time it claims. */
     game_check: 'pass' | 'fail' | 'unknown'
     note: string | null
+    note_en?: string
   }
   official: OfficialFile
   /** The official file changed after ours was made. */

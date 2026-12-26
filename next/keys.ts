@@ -1,29 +1,30 @@
 // Keys: what a line of a .tas file does, which frames each line covers, and how two versions line up.
 import { INP, norm } from './core.js'
+import { EN, t } from './words.js'
 
 /* The keys as CelesteTAS writes them. Two letters for one action are two keys bound to it. */
 const ACT: Record<string, string> = {
-  J: '跳1',
-  K: '跳2',
-  X: '冲刺1',
-  C: '冲刺2',
-  Z: '蹲冲1',
-  V: '蹲冲2',
-  G: '抓1',
-  H: '抓2',
-  S: '暂停',
-  Q: '快速重来',
-  N: '日志',
-  O: '确认',
+  J: t`跳1`,
+  K: t`跳2`,
+  X: t`冲刺1`,
+  C: t`冲刺2`,
+  Z: t`蹲冲1`,
+  V: t`蹲冲2`,
+  G: t`抓1`,
+  H: t`抓2`,
+  S: t`暂停`,
+  Q: t`快速重来`,
+  N: t`日志`,
+  O: t`确认`,
 }
-const DIR: Record<string, string> = { L: '左', R: '右', U: '上', D: '下' }
+const DIR: Record<string, string> = { L: t`左`, R: t`右`, U: t`上`, D: t`下` }
 /** A frame the pause command adds by itself. */
 export const AUTO = '*'
 
 /** `R,X` in words: 右，冲刺1. */
 export function action(keys: string) {
-  if (!keys) return '不按'
-  if (keys === AUTO) return 'StunPause 自动补的暂停'
+  if (!keys) return t`不按`
+  if (keys === AUTO) return t`StunPause 自动补的暂停`
   const out: string[] = []
   const held: string[] = []
   const p = keys.split(',').map((x) => x.trim().toUpperCase())
@@ -31,21 +32,17 @@ export function action(keys: string) {
     const c = p[i]
     if (DIR[c]) held.push(c)
     else if (c === 'F') {
-      out.push(`摇杆 ${p[++i] ?? ''} 度`)
+      out.push(t`摇杆 ${p[++i] ?? ''} 度`)
       if (p[i + 1] && !isNaN(+p[i + 1])) i++
     } else if (/^[AM][LRUD]+$/.test(c)) {
-      const way = [...c.slice(1)].map((x) => DIR[x]).join('')
-      out.push((c[0] === 'A' ? '只管冲刺方向：' : '只管走动方向：') + way)
+      const way = [...c.slice(1)].map((x) => DIR[x]).join(EN ? ' ' : '')
+      out.push((c[0] === 'A' ? t`只管冲刺方向：` : t`只管走动方向：`) + way)
     } else out.push(ACT[c] || c)
   }
-  const pick = (s: string) =>
-    held
-      .filter((c) => s.includes(c))
-      .map((c) => DIR[c])
-      .join('')
-  const way = pick('LR') + pick('UD')
+  const pick = (s: string) => held.filter((c) => s.includes(c)).map((c) => DIR[c])
+  const way = [...pick('LR'), ...pick('UD')].join(EN ? ' ' : '')
   if (way) out.unshift(way)
-  return out.join('，')
+  return out.join(t`，`)
 }
 /** Frame counts are padded, as Celeste Studio does. */
 export const pad = (line: string) => line.replace(/^\d+/, (n) => n.padStart(4))
@@ -203,7 +200,7 @@ export function list(
     }
     let k = i
     while (k < side.rows.length && !near(k)) k++
-    add('', `… 相同 ${k - i} 行`, false, '')
+    add('', t`… 相同 ${k - i} 行`, false, '')
     i = k
   }
   el.classList.toggle('nonum', !numbers)

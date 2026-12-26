@@ -86,8 +86,10 @@ export const again = (made: FromFile, was: Brief & Detail): Brief & Detail => ({
 const no = (code: string, say: string, more: Record<string, unknown> = {}): never => {
   throw new Problem(code, 422, { field: 'text', say, ...more })
 }
-const few = (list: string[], n = 6) =>
-  list.slice(0, n).join('、') + (list.length > n ? ` 等 ${list.length} 间` : '')
+const few = (list: string[], n = 6) => {
+  const some = list.slice(0, n).join('、')
+  return list.length > n ? `${some} 等 ${list.length} 间` : some
+}
 
 /** Entries that already have these keys in these rooms, or null when some room is played in a new way. A lead does
  *  not have them: it is not done, and whoever gets it done may play a room the very same way. */
@@ -302,9 +304,10 @@ function refuseLines(odd: [line: number, text: string][]): never {
     return t.startsWith('***') ? '是断点' : `“${t.slice(0, 40)}”`
   }
   const show = ([n, t]: [number, string]) => `第 ${n} 行${what(t)}`
+  const some = odd.slice(0, 3).map(show).join('，')
   return no(
     'LINE_NOT_ALLOWED',
-    `${odd.slice(0, 3).map(show).join('，')}${odd.length > 3 ? `，一共 ${odd.length} 行` : ''}。这样的行不收，删掉再交。只收按键、注释和你改的那一版官方文件里有的指令。`,
+    `${odd.length > 3 ? `${some}，一共 ${odd.length} 行` : some}。这样的行不收，删掉再交。只收按键、注释和你改的那一版官方文件里有的指令。`,
     { lines: odd.slice(0, 20) },
   )
 }

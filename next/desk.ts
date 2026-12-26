@@ -86,6 +86,7 @@ export type Simulated = {
   /** `unsure`: it could not be played, or nobody can compare it. That says nothing against the file. */
   is: 'passed' | 'failed' | 'unsure'
   reason?: string
+  reason_en?: string
   /** The version of the simulator. */
   sim: string
 }

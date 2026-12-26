@@ -99,7 +99,7 @@ test('what visitors sent in: the commands, their account and the backup', async 
   await accounts(new DB(host))
   await host.query(accountSql('secret'))
   const seen = (await host.query(accountSql('secret'))) as unknown as { rows: unknown[] }[]
-  eq(seen.at(-1)!.rows, [{ old_tables: '16', can_write_old: '0', new_tables: '9' }], 'run twice')
+  eq(seen.at(-1)!.rows, [{ old_tables: '16', can_write_old: '0', new_tables: '10' }], 'run twice')
 
   /* ---------- looking at the tables ---------- */
   /** Something was changed by hand. */
@@ -1198,7 +1198,7 @@ test('what visitors sent in: the commands, their account and the backup', async 
     const wereOthers = await others()
     const dir = await keep(mine, empty(), (s) => said.push(s), 55722)
     eq(said.filter((s) => s.includes('✗')), []) // prettier-ignore
-    eq(said.slice(said.indexOf('新表：') + 10, -3), [
+    eq(said.slice(said.indexOf('新表：') + 11, -3), [
       '  ✓ 总开关：线上 1，备份 1，恢复后 1',
       '  ✓ 交来的东西：线上 7，备份 7，恢复后 7',
       '  ✓ 署名是谁的：线上 1，备份 1，恢复后 1',

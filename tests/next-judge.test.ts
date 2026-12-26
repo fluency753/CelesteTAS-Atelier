@@ -20,6 +20,7 @@ import { accountSql } from '../scripts/next-online.js'
 import { hash } from '../server/core.js'
 import { makeApp } from '../server/http.js'
 import { CHAPTERS, saveOfficial } from '../server/next-official.js'
+import { said as inEnglish } from '../server/next-words.js'
 import { told, verdict, type Ran, type Verdict } from '../server/next-verdict.js'
 import { DB, pool } from '../server/store.js'
 import { at, change, world } from './next-world.js'
@@ -448,7 +449,12 @@ test('files that wait', async (t) => {
       eq(simulatedOf(log), { is, reason, sim: 'paper-1' }, id)
       const who = id === uncut ? 'Kai' : 'Lin'
       for (const reader of [who, 'Admin'])
-        eq((await page(id, reader)).simulated, { is, reason, sim: 'paper-1' })
+        eq((await page(id, reader)).simulated, {
+          is,
+          reason,
+          reason_en: inEnglish(reason as string),
+          sim: 'paper-1',
+        })
       eq((await ask(who === 'Lin' ? 'Kai' : 'Lin', `submissions/${id}.json`)).status, 404)
       eq((await ask('', id + '.json')).status, 404)
     }

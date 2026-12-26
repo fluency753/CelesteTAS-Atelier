@@ -16,8 +16,9 @@ import { entity } from './entities.js'
 import { copy, fromText, list, match, pad, type Book, type Match } from './keys.js'
 import { ahead, moments } from './lead.js'
 import { LAG, PANEL, last, unpack, type Route } from './route.js'
-import { recent, roomName } from './parts.js'
+import { dated, recent, roomName } from './parts.js'
 import { here } from './time.js'
+import { t, word } from './words.js'
 
 /** A room to compare. A file that was just dropped in brings its own lines and has no route. */
 export type Compared = Omit<RoomWays, 'versions'> & {
@@ -62,57 +63,60 @@ const COLOURS = [
 ] as const
 
 const HTML = `
-<div class="seg rooms" id="rms" role="group" aria-label="房间" hidden></div>
+<div class="seg rooms" id="rms" role="group" aria-label="${t`房间`}" hidden></div>
 <div class="pick" id="pick">
-<label><i></i>甲<select id="pa"></select></label><label><i></i>乙<select id="pb"></select></label></div>
-<p class="sub" id="what" hidden></p><p class="ctl" id="solo" hidden><button>和官方旧版比</button></p>
+<label><i></i>${t`甲`}<select id="pa"></select></label><label><i></i>${t`乙`}<select id="pb"></select></label></div>
+<p class="sub" id="what" hidden></p><p class="ctl" id="solo" hidden><button>${t`和官方旧版比`}</button></p>
 <p class="note" id="nort" role="status" hidden></p>
 <div class="work" id="work" hidden>
-<div class="top"><div class="scr" id="scr"><canvas id="stage" role="img" aria-label="房间里两条路线的位置"></canvas></div>
-<div class="ctl"><button id="bk" aria-label="退一帧">‹</button><button id="play">播放</button>
-<button id="fw" aria-label="进一帧">›</button><span id="lead" role="status"></span></div></div>
+<div class="top"><div class="scr" id="scr"><canvas id="stage" role="img" aria-label="${t`房间里两条路线的位置`}"></canvas></div>
+<div class="ctl"><button id="bk" aria-label="${t`退一帧`}">‹</button><button id="play">${t`播放`}</button>
+<button id="fw" aria-label="${t`进一帧`}">›</button><span id="lead" role="status"></span></div></div>
 <div class="more" id="more">
-<canvas id="map" tabindex="0" role="img" aria-label="整间房的缩略图，点哪里跳到哪里"></canvas>
-<div class="ctl"><button id="jump">跳到不同处</button><button id="nj">下一次起跳</button><button id="nd">下一次冲刺</button>
-<div class="seg" id="spd" role="group" aria-label="速度"><button data-v="1">原速</button><button data-v=".5">½</button><button data-v=".25">¼</button><button data-v=".1">⅒</button></div>
-<div class="seg" id="zm" role="group" aria-label="放大"><button data-v="1">整屏</button><button data-v="2">2×</button><button data-v="4">4×</button><button data-v="8">8×</button></div></div>
-<ul class="key"><li><i></i>碰撞箱</li><li><i class="h"></i>伤害箱</li><li><i class="t"></i>触发范围</li><li><i class="c"></i>能拿的</li>
-<li id="kz" hidden><i class="z"></i>淡的刺球这一帧还没醒，碰到不会死</li>
-<li><i class="p"></i>角色坐标 Pos，含亚像素，8× 看得最清楚</li><li><i class="j"></i>起跳</li>
-<li>方格 8×8 像素，数字是坐标</li>
-<li id="k8" hidden><i class="b"></i>中心是整数坐标，也就是碰撞箱底边正中；点出了框，箱子就挪一个像素</li></ul>
+<canvas id="map" tabindex="0" role="img" aria-label="${t`整间房的缩略图，点哪里跳到哪里`}"></canvas>
+<div class="ctl"><button id="jump">${t`跳到不同处`}</button><button id="nj">${t`下一次起跳`}</button><button id="nd">${t`下一次冲刺`}</button>
+<div class="seg" id="spd" role="group" aria-label="${t`速度`}"><button data-v="1">${t`原速`}</button><button data-v=".5">½</button><button data-v=".25">¼</button><button data-v=".1">⅒</button></div>
+<div class="seg" id="zm" role="group" aria-label="${t`放大`}"><button data-v="1">${t`整屏`}</button><button data-v="2">2×</button><button data-v="4">4×</button><button data-v="8">8×</button></div></div>
+<ul class="key"><li><i></i>${t`碰撞箱`}</li><li><i class="h"></i>${t`伤害箱`}</li><li><i class="t"></i>${t`触发范围`}</li><li><i class="c"></i>${t`能拿的`}</li>
+<li id="kz" hidden><i class="z"></i>${t`淡的刺球这一帧还没醒，碰到不会死`}</li>
+<li><i class="p"></i>${t`角色坐标 Pos，含亚像素，8× 看得最清楚`}</li><li><i class="j"></i>${t`起跳`}</li>
+<li>${t`方格 8×8 像素，数字是坐标`}</li>
+<li id="k8" hidden><i class="b"></i>${t`中心是整数坐标，也就是碰撞箱底边正中；点出了框，箱子就挪一个像素`}</li></ul>
 </div>
-<section class="panel" aria-label="状态面板"><table><colgroup><col><col><col></colgroup>
-<thead><tr><th></th><th>甲</th><th>乙</th></tr></thead><tbody id="pn"></tbody></table>
-<p class="sub">项目和算法照 Celeste Studio 的面板（CelesteTAS 3.47.1），数字是还剩几帧，不显示就是没有。一步是游戏里的一帧，冻结帧也走。甲乙按章节计时同步：一边冻结时计时不走，另一边停着等。早几帧，是乙现在的位置，甲还要几帧才到。</p></section>
+<section class="panel" aria-label="${t`状态面板`}"><table><colgroup><col><col><col></colgroup>
+<thead><tr><th></th><th>${t`甲`}</th><th>${t`乙`}</th></tr></thead><tbody id="pn"></tbody></table>
+<p class="sub">${t`项目和算法照 Celeste Studio 的面板（CelesteTAS 3.47.1），数字是还剩几帧，不显示就是没有。一步是游戏里的一帧，冻结帧也走。甲乙按章节计时同步：一边冻结时计时不走，另一边停着等。早几帧，是乙现在的位置，甲还要几帧才到。`}</p></section>
 </div>
 <div id="keys" hidden>
-<h2 id="hd">按键差在哪</h2>
-<p class="sub" id="cap">一行是一份按键，从左到右是整间房。灰的两边一样，上色的不一样<span id="hs">，上沿的短线是起跳。点一下跳过去</span>。</p>
-<canvas id="strip" role="img" aria-label="两份按键的对照条"></canvas>
-<div class="two" id="two"><div><h3 id="na"></h3><pre id="ta" tabindex="0" aria-label="甲的按键"></pre></div>
-<div><h3 id="nb"></h3><pre id="tb" tabindex="0" aria-label="乙的按键"></pre></div></div>
-<div class="ctl"><button id="cp">复制乙这间房的全部按键</button><span id="cps" class="sub" role="status"></span></div></div>`
+<h2 id="hd">${t`按键差在哪`}</h2>
+<p class="sub" id="cap">${t`一行是一份按键，从左到右是整间房。灰的两边一样，上色的不一样`}<span id="hs">${t`，上沿的短线是起跳。点一下跳过去`}</span>${t`。`}</p>
+<canvas id="strip" role="img" aria-label="${t`两份按键的对照条`}"></canvas>
+<div class="two" id="two"><div><h3 id="na"></h3><pre id="ta" tabindex="0" aria-label="${t`甲的按键`}"></pre></div>
+<div><h3 id="nb"></h3><pre id="tb" tabindex="0" aria-label="${t`乙的按键`}"></pre></div></div>
+<div class="ctl"><button id="cp">${t`复制乙这间房的全部按键`}</button><span id="cps" class="sub" role="status"></span></div></div>`
 
 /** What each version is called, in full and behind 甲 or 乙, with days by the calendar of this computer. */
 function called(ways: Compared['versions'], base?: string) {
   const all = ways.filter((v) => v.id[0] === 'y').map((v) => here(v.date!).join(' '))
   const alone = (when: string) => all.filter((x) => x.startsWith(when)).length === 1
-  return ways.map((v) => {
+  return ways.map((way) => {
+    // Whether it is our file is known by its name, which is Chinese in every answer.
+    const v = { ...way, name: word(way.name), ours: way.name === '收录版' }
     if (v.id === 'base') {
-      const short = `官方版 ${here(base!)[0]}`
-      return { ...v, name: short + '（底稿）', short }
+      const short = t`官方版 ${dated(here(base!)[0])}`
+      return { ...v, name: short + t`（底稿）`, short }
     }
     if (v.id === 'prev') {
       const [day, time] = v.date!.length > 10 ? here(v.date!) : [v.date!]
       const when = recent(day) + (time ? ' ' + time.slice(0, 5) : '')
-      return { ...v, name: `上一版 ${when}`, short: '上一版' }
+      return { ...v, name: t`上一版 ${when}`, short: t`上一版` }
     }
-    if (v.id[0] !== 'y') return { ...v, short: v.id === 'official' ? '官方版' : v.name }
+    if (v.id[0] !== 'y') return { ...v, short: v.id === 'official' ? t`官方版` : v.name }
     const [day, time] = here(v.date!)
     // The month will do for the only one in it, and the day for the only one of that day.
-    const when = [day.slice(0, 7), day].find(alone) ?? `${day} ${time}`
-    return { ...v, name: `旧版 ${when}`, short: `${when} 旧版` }
+    const one = [day.slice(0, 7), day].find(alone)
+    const when = one ? dated(one) : `${dated(day)} ${time}`
+    return { ...v, name: t`旧版 ${when}`, short: t`${when} 旧版` }
   })
 }
 type Named = ReturnType<typeof called>[number]
@@ -659,7 +663,7 @@ export function mount(el: HTMLElement, compared: Compared[], o: Options) {
           const dot = c.querySelector('circle')!
           dot.setAttribute('cx', String(v.sx[r]))
           dot.setAttribute('cy', String(v.sy[r]))
-          const text = `左 ${(v.sx[r] + 0.5).toFixed(8)}\n上 ${(v.sy[r] + 0.5).toFixed(8)}`
+          const text = t`左 ${(v.sx[r] + 0.5).toFixed(8)}\n上 ${(v.sy[r] + 0.5).toFixed(8)}`
           c.lastElementChild!.textContent = text
           return
         }
@@ -783,7 +787,18 @@ export function mount(el: HTMLElement, compared: Compared[], o: Options) {
         g.fillStyle = colour.edge
         if (i) g.fillRect(wide - d / 2, 0, d, h)
         if (two)
-          write(g, d, '甲乙'[i], (i + 1) * wide - 8 * d, h - 6 * d, one.ink, 15, 'right', 'bottom', true)
+          write(
+            g,
+            d,
+            [t`甲`, t`乙`][i],
+            (i + 1) * wide - 8 * d,
+            h - 6 * d,
+            one.ink,
+            15,
+            'right',
+            'bottom',
+            true,
+          )
       })
       return
     }
@@ -826,31 +841,34 @@ export function mount(el: HTMLElement, compared: Compared[], o: Options) {
   }
   /** How a route ends that does not get out of the room. */
   const ending = ({ over, timed, rows }: Route) =>
-    over === 'died' ? `死在第 ${timed[rows - 1]} 帧` : `只到第 ${timed[rows - 1]} 帧，没走出这间房`
+    over === 'died' ? t`死在第 ${timed[rows - 1]} 帧` : t`只到第 ${timed[rows - 1]} 帧，没走出这间房`
   /** Which frame this is, and how far ahead the second one is. */
   function words(rows: [number, number], two: boolean) {
     const box = $('lead')
     const people = routes!.flatMap((v, k) => (v ? [{ v, r: rows[k] }] : []))
     const frozen = people.some(({ v, r }) => r && v.timed[r] === v.timed[r - 1])
-    box.textContent = `进房第 ${Math.max(...people.map(({ v, r }) => v.timed[r]))} 帧${frozen ? '，冻结中' : ''}`
+    box.textContent = t`进房第 ${Math.max(...people.map(({ v, r }) => v.timed[r]))} 帧${frozen ? t`，冻结中` : ''}`
     const add = (text: string, bold = false) => {
       const e = document.createElement(bold ? 'b' : 'span')
-      e.textContent = '，' + text
+      e.textContent = t`，` + text
       box.append(e)
     }
     // One that does not get out of the room is ahead of nobody any more.
     const over = people.findIndex(({ v, r }) => v.over && r === v.rows - 1)
-    if (over >= 0) return add((two ? '甲乙'[over] : '') + ending(people[over].v), true)
+    if (over >= 0) {
+      const how = ending(people[over].v)
+      return add(!two ? how : over ? t`乙${how}` : t`甲${how}`, true)
+    }
     if (!two) return
     const [a, b] = drawn()
     if (people.some(({ v, r }) => r === v.rows - 1)) {
       const lead = a.timer - b.timer
-      return add(lead ? `乙出房${lead > 0 ? '早' : '晚'} ${Math.abs(lead)} 帧` : '两边计时相同', true)
+      return add(lead ? t`乙出房${lead > 0 ? t`早` : t`晚`} ${Math.abs(lead)} 帧` : t`两边计时相同`, true)
     }
     const lead = early[b.timed[rows[1]]]
-    if (lead === null) add('两边走法不同')
-    else if (lead) add(`乙已经${lead > 0 ? '早' : '晚'} ${Math.abs(lead)} 帧`, true)
-    else add('到这里一样快')
+    if (lead === null) add(t`两边走法不同`)
+    else if (lead) add(t`乙已经${lead > 0 ? t`早` : t`晚`} ${Math.abs(lead)} 帧`, true)
+    else add(t`到这里一样快`)
   }
 
   /* ---------- moving through the frames ---------- */
@@ -901,7 +919,7 @@ export function mount(el: HTMLElement, compared: Compared[], o: Options) {
   }
   function stop() {
     playing = false
-    $('play').textContent = '播放'
+    $('play').textContent = t`播放`
   }
   function play() {
     if (playing) return stop()
@@ -909,7 +927,7 @@ export function mount(el: HTMLElement, compared: Compared[], o: Options) {
     playing = true
     owed = 0
     before = performance.now()
-    $('play').textContent = '暂停'
+    $('play').textContent = t`暂停`
     requestAnimationFrame(tick)
   }
 
@@ -945,13 +963,13 @@ export function mount(el: HTMLElement, compared: Compared[], o: Options) {
   const find = (id: string) => place.versions.find((v) => v.id === id)
   /** Why there is no picture. */
   function missing() {
-    if (o.fresh) return '刚选的文件还没有路线，先只比按键。'
+    if (o.fresh) return t`刚选的文件还没有路线，先只比按键。`
     if (routes) {
       const [none, shown] = A.route ? [B, A] : [A, B]
-      return `${none.short}${none.unreached ? '没走到这间房' : '还没导出路线'}，图里只有${shown.short}。按键照样能比。`
+      return t`${none.short}${none.unreached ? t`没走到这间房` : t`还没导出路线`}，图里只有${shown.short}。按键照样能比。`
     }
-    if (place.never) return '这间房没有路线，只能看按键。'
-    return solo ? '官方现在这一版的路线还没导出，先只看按键。' : '选的这两版的路线还没导出，先只比按键。'
+    if (place.never) return t`这间房没有路线，只能看按键。`
+    return solo ? t`官方现在这一版的路线还没导出，先只看按键。` : t`选的这两版的路线还没导出，先只比按键。`
   }
   async function choose(quiet = false) {
     stop()
@@ -965,7 +983,7 @@ export function mount(el: HTMLElement, compared: Compared[], o: Options) {
     const note = $('nort')
     const slow = setTimeout(() => {
       if (mine !== turn) return
-      note.textContent = '正在取这间房…'
+      note.textContent = t`正在取这间房…`
       note.hidden = false
     }, 150)
     let ground: RoomMap | null
@@ -980,7 +998,7 @@ export function mount(el: HTMLElement, compared: Compared[], o: Options) {
     } catch {
       clearTimeout(slow)
       if (mine !== turn) return
-      note.innerHTML = '这间房没取到。<button id="again">再取一次</button>'
+      note.innerHTML = `${t`这间房没取到。`}<button id="again">${t`再取一次`}</button>`
       note.hidden = false
       $('again').onclick = () => void choose(true)
       el.setAttribute('aria-busy', 'false')
@@ -1014,22 +1032,22 @@ export function mount(el: HTMLElement, compared: Compared[], o: Options) {
     const official = find('official')
     const lead = both() && !one && start() ? early[B.route!.timed[start()]] : 0
     const what = [
-      official?.date && !find('base') ? `官方版在这间房从 ${here(official.date)[0]} 起没变过。` : '',
-      find('new')?.name === '收录版' ? '收录版是官方版加上这里收的改动。' : '',
-      lead && lead > 0 ? `到这一处时乙已经早 ${lead} 帧，是这间房前面那处省的。` : '',
-      B.route?.over ? `乙${ending(B.route)}。` : '',
+      official?.date && !find('base') ? t`官方版在这间房从 ${dated(here(official.date)[0])} 起没变过。` : '',
+      find('new')?.ours ? t`收录版是官方版加上这里收的改动。` : '',
+      lead && lead > 0 ? t`到这一处时乙已经早 ${lead} 帧，是这间房前面那处省的。` : '',
+      B.route?.over ? t`乙${ending(B.route)}。` : '',
     ].join('')
     $('what').textContent = what
     $('what').hidden = !what || solo
-    $('na').textContent = one ? A.name : `甲，${A.short}`
-    $('nb').textContent = `乙，${B.short}`
+    $('na').textContent = one ? A.name : t`甲，${A.short}`
+    $('nb').textContent = t`乙，${B.short}`
     $('two').classList.toggle('one', one)
-    $('ta').setAttribute('aria-label', one ? '按键' : '甲的按键')
+    $('ta').setAttribute('aria-label', one ? t`按键` : t`甲的按键`)
     list($('ta'), a, b, m.a, A.numbers, one)
     list($('tb'), b, a, m.b, B.numbers, false)
     $('cps').textContent = ''
-    $('hd').textContent = one ? '这间房的按键' : '按键差在哪'
-    $('cp').textContent = `复制${one ? '' : '乙'}整间 ${place.room} 的按键`
+    $('hd').textContent = one ? t`这间房的按键` : t`按键差在哪`
+    $('cp').textContent = one ? t`复制整间 ${place.room} 的按键` : t`复制乙整间 ${place.room} 的按键`
     layout()
     // A little into it, unless they only part at the very end.
     const from = fork()
@@ -1058,7 +1076,7 @@ export function mount(el: HTMLElement, compared: Compared[], o: Options) {
     for (const id of ['pa', 'pb'])
       $(id).replaceChildren(
         ...(routed.length
-          ? [...group('能看路线', routed), ...group('只有按键', plain)]
+          ? [...group(t`能看路线`, routed), ...group(t`只有按键`, plain)]
           : plain.map((v) => new Option(v.name, v.id))),
       )
     for (const x of $('rms').children)
@@ -1188,7 +1206,7 @@ export function mount(el: HTMLElement, compared: Compared[], o: Options) {
     const { rows } = books()[1]
     const lines = rows.map((r) => pad(r.text)).join('\n')
     const ok = await copy(`#lvl_${place.room.split('#')[0]}\n${lines}\n`)
-    $('cps').textContent = ok ? `已复制 ${rows.length} 行` : '浏览器没让复制，请手动选上面的文字'
+    $('cps').textContent = ok ? t`已复制 ${rows.length} 行` : t`浏览器没让复制，请手动选上面的文字`
   })
   const resized = new ResizeObserver(() => {
     layout()
