@@ -775,6 +775,24 @@ test('what visitors sent in: the commands, their account and the backup', async 
     ])
     eq((await Promise.all([...ids, '9nmg-n-04'].map(page))).map((p) => [p.made_on!.frames, p.merged!.state]), [[total - 3, 'now'], [total - 3, 'now'], [total - 6, 'now']]) // prettier-ignore
 
+    // The file of the last one is the whole file, letter by letter. Each of the two has the name of its own.
+    const { file: newest, versions } = (await ask<FilePage>('Kai', 'official/9nmg.json')).answer
+    const alone = (await page('9nmg-n-04')).download!
+    eq([newest!.name, alone.name], ['9NMG.tas', '9NMG_n-04_1f.tas'])
+    const called = async (url: string) => {
+      const res = await app.request(new URL(url).pathname)
+      eq([await res.text(), res.status], [last.single, 200], url)
+      return /filename="(.*)"/.exec(res.headers.get('content-disposition')!)![1]
+    }
+    eq(await called(newest!.url), '9NMG.tas')
+    eq(await called(versions!.at(-1)!.file), '9NMG.tas')
+    eq(await called(alone.url), '9NMG_n-04_1f.tas')
+    const odd = (name: string) => called(alone.url.replace(/[^/]+$/, encodeURIComponent(name)))
+    eq(await odd('x"; y.tas'), 'x__ y.tas')
+    for (const name of ['x.exe', '.tas', 'x\r\ny.tas', 'x'.repeat(200) + '.tas'])
+      eq(await odd(name), '9NMG_n-04_1f.tas', name)
+    eq((await host.query("select count(*)::int as n from atelier_next.files where sha=$1", [hash(last.single!)])).rows, [{ n: 1 }]) // prettier-ignore
+
     // What does not fit holds up only this file: the site keeps what it has.
     const off = async (more: Partial<Own>, why: RegExp) => {
       const said: string[] = []

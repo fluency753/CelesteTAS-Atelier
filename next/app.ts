@@ -60,6 +60,8 @@ import {
   named,
   titled,
   of,
+  onPage,
+  order,
   paint,
   partOf,
   place as opened,
@@ -151,15 +153,6 @@ function line(e: Head, inChapter: boolean, to: string) {
 const list = (es: Head[], inChapter = false, to = (e: Head) => '#' + e.id) =>
   `<div class="${inChapter ? 'nochap' : ''}"><div class="list"><div class="lh" aria-hidden="true">${HEAD}</div></div>
 <ul class="list more">${es.map((e) => line(e, inChapter, to(e))).join('')}</ul></div>`
-/** Nobody measured how far off it is: behind those where somebody did. */
-const far = (e: Head) => e.gap_size ?? 1e9
-/** What is done, then leads, then those that came true. */
-const rank = (e: Head) => (e.status !== 'lead' ? 0 : isOpen(e) ? 1 : 2)
-/** Newest first. Then what is done, most frames first, then leads, the closest first. */
-const order = (a: Head, b: Head) =>
-  b.uploaded.localeCompare(a.uploaded) ||
-  rank(a) - rank(b) ||
-  (a.status === 'lead' ? far(a) - far(b) : b.frames - a.frames)
 const sorted = (tab: Tab) =>
   `<p class="found">${tab === 'lead' ? t`差得最少的在前，不按像素算的排最后。` : t`新的在前。`}</p>`
 
@@ -234,8 +227,7 @@ async function chapter(id: string, tab: Tab, whole: boolean): Promise<Html> {
   const best = c.fastest
   const o = c.official
   const ours = best.from === 'atelier'
-  // What is done comes before the leads, however new those are.
-  const es = of(id).sort((a, b) => rank(a) - rank(b) || order(a, b))
+  const es = of(id).sort(onPage)
   const hit = es.filter((e) => isIn(e, tab))
   const line = (title: string, v: { time: string; frames: number }, tail: string, file: string, s = '') =>
     `<div${s && ` data-s="${s}"`}><dt>${title}</dt><dd><span class="n">${v.time}</span><span class="sub">${t`${v.frames} 帧`}</span></dd><p>${tail}</p><dd>${file}</dd></div>`

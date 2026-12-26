@@ -26,6 +26,7 @@ import {
   minute,
   moment,
   named,
+  onPage,
   rev,
   placeList,
   signed,
@@ -245,9 +246,9 @@ export async function file(b: Baseline, whole: boolean, list: (es: Head[]) => st
   }
   const { state, faster_by, run, official = f, done, waiting, stuck, leads } = f.ours!
   const scale = scaled(whole, f.steps, f.versions ?? [])
-  /** Those of one sort. Many of them wait behind a line, so that the rest of the page can be reached. */
-  const found = (title: string, unit: string, ids: string[], about = '') => {
-    const es = ids.flatMap((id) => byId(id) ?? [])
+  /** Those of one sort, group by group, the newest first in each. Many of them wait behind a line, so that the rest of the page can be reached. */
+  const found = (title: string, unit: string, groups: string[][], about = '') => {
+    const es = groups.flatMap((ids) => ids.flatMap((id) => byId(id) ?? []).sort(onPage))
     const head = `<h2>${title} ${es.length} ${unit}</h2>`
     const body = (about && `<p class="sub">${about}</p>`) + list(es)
     if (!es.length) return ''
@@ -315,9 +316,9 @@ export async function file(b: Baseline, whole: boolean, list: (es: Head[]) => st
     html: `<p class="note">${about.join('')} ${ext(f.url, t`去看 ${esc(b.path)}`)}</p>
 ${passed ? `<p class="note">${passed}</p>` : ''}${download}
 ${others(b.id)}
-${found(t`做成`, t`处`, done)}
-${found(t`待实机`, t`处`, [...ownWaiting, ...waiting.filter((id) => !ownWaiting.includes(id))], untried)}
-${found(t`线索§多`, t`条`, [...stuck, ...leads], stuck.length ? t`前 ${stuck.length} 条在单章里做成了，直接换进这一份走不通，要重新接。` : '')}
+${found(t`做成`, t`处`, [done])}
+${found(t`待实机`, t`处`, [ownWaiting, waiting.filter((id) => !ownWaiting.includes(id))], untried)}
+${found(t`线索§多`, t`条`, [stuck, leads], stuck.length ? t`前 ${stuck.length} 条在单章里做成了，直接换进这一份走不通，要重新接。` : '')}
 ${f.parts?.length ? `<h2>${t`由这些拼成`}</h2><ol class="pieces">${f.parts.map(part).join('')}</ol>` : ''}
 ${f.steps.length ? updates(f.steps, whole, scale, f.history, note) : `<p class="after">${ext(f.history, t`在官方仓库看每次改动`)}</p>`}
 ${ourUpdates(f.versions, whole, scale)}`,

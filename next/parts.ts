@@ -133,6 +133,17 @@ export const name = (e: Head) =>
   `${short(e.chapter)} ${placeName(e.rooms)}${e.part ? ' ' + word(e.part) : ''}`
 /** A lead that nobody made come true yet. */
 export const isOpen = (e: Head) => e.status === 'lead' && !e.done_by
+/** Nobody measured how far off it is: behind those where somebody did. */
+const far = (e: Head) => e.gap_size ?? 1e9
+/** What is done, then leads, then those that came true. */
+const rank = (e: Head) => (e.status !== 'lead' ? 0 : isOpen(e) ? 1 : 2)
+/** Newest first. Then what is done, most frames first, then leads, the closest first. */
+export const order = (a: Head, b: Head) =>
+  b.uploaded.localeCompare(a.uploaded) ||
+  rank(a) - rank(b) ||
+  (a.status === 'lead' ? far(a) - far(b) : b.frames - a.frames)
+/** On the page of a chapter or a file: what is done comes before the leads, however new those are. */
+export const onPage = (a: Head, b: Head) => rank(a) - rank(b) || order(a, b)
 export const titled = (id: string) => esc(byId(id) ? name(byId(id)!) : id)
 export const link = (id: string) => {
   const e = byId(id)

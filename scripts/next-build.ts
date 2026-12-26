@@ -290,10 +290,12 @@ export async function build(
   const { name: words, lines: said } = sentences(folder)
   const used = new Set<(typeof said)[number]>()
   const files = new Map<string, Rows['files'][number]>()
+  /** The same file can stand for two things, one place and the whole: it is kept once, and each calls it by its own
+   *  name. The site hands it out under the name in the address. */
   const keep = (chapter: string, name: string, body: Buffer) => {
     const sha = hash(body)
     if (!files.has(sha)) files.set(sha, { sha, chapter, name, body })
-    return { sha, name: files.get(sha)!.name }
+    return { sha, name }
   }
   const signed = (finder: string) => {
     const found = finder.split(/[；;、]/).map((part) => {

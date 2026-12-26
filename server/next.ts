@@ -616,7 +616,10 @@ export function nextRoutes(
     if (ours) forever(c)
     else shortly(c)
     c.header('Content-Type', 'text/plain; charset=utf-8')
-    c.header('Content-Disposition', `attachment; filename="${file.name.replace(/[^\w .-]/g, '_')}"`)
+    // One file can be the whole one and that of its last change. It is called what the address calls it.
+    const asked = c.req.param('name')
+    const name = /^.{1,80}\.tas$/i.test(asked) ? asked : file.name
+    c.header('Content-Disposition', `attachment; filename="${name.replace(/[^\w .-]/g, '_')}"`)
     c.header('X-SHA256', file.sha)
     return c.body(new Uint8Array(file.body))
   })

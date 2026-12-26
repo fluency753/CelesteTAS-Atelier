@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 import { chromium, firefox, webkit, type Locator, type Page } from 'playwright'
 import { local } from '../scripts/local.js'
 import { people } from '../scripts/next-people.js'
-import type { Archive, ArchivePart } from '../next/api.js'
+import type { Archive, ArchivePart, Index } from '../next/api.js'
 import { flat, frames, split } from '../next/core.js'
 import { hash, uid } from '../server/core.js'
 import { makeApp } from '../server/http.js'
@@ -299,6 +299,23 @@ try {
     const played = (n: number) => p.locator('.note').nth(n).innerText()
     assert.match(await played(1), /^把单章里做成的改动换进去，.*快 3 帧。.*下面每一处都能点进去看。$/)
     await fits(p, 'one that was played')
+    // The newest first, as on the page of the chapter. These two came at the same time: the one with more frames.
+    const listed = async (page: string) => {
+      await go(p, '/#' + page)
+      const all = await p.locator('main .list.more .rm').allInnerTexts()
+      return all.map((s) => s.replace(/^2B /, '')).slice(0, 2)
+    }
+    for (const page of ['c-2b', 'c-2bg']) eq(await listed(page), ['r-02', 'r-01'], page)
+    const at = '**/api/next/index.json*'
+    await p.route(at, async (route) => {
+      const response = await route.fetch()
+      const json = (await response.json()) as Index
+      json.entries.find((e) => e.id === '2b-r-01')!.uploaded = '2040-01-01T00:00:00Z'
+      await route.fulfill({ response, json })
+    })
+    for (const page of ['c-2b', 'c-2bg']) eq(await listed(page), ['r-01', 'r-02'], page)
+    await p.unroute(at)
+    await go(p, '/#c-2bg')
     // What was played can be downloaded, only what is not official.
     const all = p.getByRole('link', { name: /^下载换好的 1 份（\d+ KB）$/ })
     const [pack] = await Promise.all([p.waitForEvent('download'), all.click()])
