@@ -32,7 +32,8 @@ export const setIndex = (index: Index) => {
 export const all = () => INDEX.entries
 const every = () => [...all(), ...(INDEX.other_kinds ?? [])]
 export const of = (chapter: string) => every().filter((e) => e.chapter === chapter)
-export const byId = (id: string) => every().find((e) => e.id === id)
+/** Also what was sent in at once and stands in the lists in pieces: it still has its page. */
+export const byId = (id: string) => [...every(), ...(INDEX.wholes ?? [])].find((e) => e.id === id)
 /** What else a file needs. Those of the golden runs are in a folder, and read from the one above it. */
 export const besides = (path: string, needs: string[]) =>
   !needs.length

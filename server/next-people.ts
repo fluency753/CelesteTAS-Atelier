@@ -5,6 +5,7 @@ import type { PersonPage } from '../next/api.js'
 import type { Sql } from './accounts.js'
 import type { Brief, Chapter, OurVersion } from './next-data.js'
 import { SENDERS } from './next-desk.js'
+import { sentAs } from './next-split.js'
 import type { Times, Today } from './next-view.js'
 
 export type People = {
@@ -37,8 +38,9 @@ export async function people(sql: Sql): Promise<People> {
   }
 }
 /** The accounts behind an entry. */
-export const personsOf = (p: People, e: Pick<Brief, 'id' | 'by' | 'sender'>) => {
-  const all = e.sender || p.sent.has(e.id) ? [p.sent.get(e.id)] : e.by.map((by) => p.signs.get(signed(by)))
+export const personsOf = (p: People, e: Pick<Brief, 'id' | 'by' | 'sender' | 'split'>) => {
+  const all =
+    e.sender || p.sent.has(e.id) ? [p.sent.get(sentAs(e))] : e.by.map((by) => p.signs.get(signed(by)))
   return [...new Set(all.filter((name) => name !== undefined))]
 }
 /** The public names of those who are written down for one of our files. */
@@ -78,7 +80,7 @@ export async function scores(all: All): Promise<Map<string, Score>> {
     const [ours] = all.chapters.get(e.chapter)?.ours ?? []
     if (e.status !== 'verified' || !ours?.game || ours.frames >= all.today.get(e.chapter)!.frames!)
       return false
-    if (e.sender ? !ours.sent?.includes(e.id) : e.taken) return false
+    if (e.sender ? !ours.sent?.includes(sentAs(e)) : e.taken) return false
     return !/^(already|partly)_has_it$/.test(await all.state(e))
   }
   const list = [...all.entries, ...all.own]

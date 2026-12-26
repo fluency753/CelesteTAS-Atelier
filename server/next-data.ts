@@ -37,6 +37,9 @@ export type Brief = {
   /** Of what a visitor sent in: our file before this was put into it. `rooms` and `frames` are how the two differ,
    *  as the simulator had it, and nobody works them out here. Without a checksum it is the official file. */
   into?: { sha?: string; frames: number }
+  /** One of several changes that somebody sent in at once: what it was sent in as, which one it is, and of how many.
+   *  `file`: that of the whole, which is not stored here, but looked up when it is read. See next-split.ts. */
+  split?: { of: string; nth: number; all: number; file?: string }
   /** The rooms it changes: their keys on the official version, and ours. A lead has the rooms it is about here, and
    *  `after` only when there is a file with its keys. */
   before: Fingerprint[]
@@ -177,6 +180,8 @@ export type Other = {
   with: string[]
   /** Entries that were left out of it, because it did not work with them. */
   not: string[]
+  /** Entries that something newer took the place of, in every room of theirs that it plays. */
+  gone?: string[]
   /** Every file that was ever ours, the first one first. The site keeps them all. */
   versions?: OurVersion[]
 }

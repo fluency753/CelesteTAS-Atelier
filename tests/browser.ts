@@ -556,6 +556,33 @@ try {
     )
     const row = p.locator('.row').filter({ hasText: 'r-03' }).first() // behind it is the lead
     eq(await row.locator('.fr').innerText(), '-1f')
+    // Two changes in one file: each is on the list, and what was sent in still has its page.
+    await set(`played=true,d=jsonb_set(jsonb_set(d,'{entry,rooms}','["r-02","r-03"]'),'{entry,frames}','3')`)
+    await env.db.pool.query(
+      `insert into atelier_next.entries(id,chapter,status,brief,d)
+       select id||'-'||n,chapter,'verified',entry||jsonb_build_object('id',id||'-'||n,'status','verified','how','',
+         'by','[]'::jsonb,'frames',n,'rooms',jsonb_build_array('r-0'||n+1),
+         'split',jsonb_build_object('of',id,'nth',n,'all',2)),entry-'{rooms,frames,how,by,status,into}'::text[]
+       from atelier_desk.listed,generate_series(1,2) n where id=$1`,
+      [id],
+    )
+    await env.db.pool.query('update atelier_next.state set rev=rev+1')
+    await go(p, '/#' + id)
+    await p.getByRole('heading', { name: '拆成了 2 条' }).waitFor()
+    eq(await p.locator('.pieces li').allInnerTexts().then((all) => all.map((s) => s.replace(/\s+/g, ''))), ['r-02-1f', 'r-03-2f']) // prettier-ignore
+    await fits(p, 'what was sent in and is two changes')
+    await p.locator('.pieces a').last().click()
+    await p.getByText('和另外 1 条一起交的，说明在总的那一页。').waitFor()
+    eq([await h1(p), p.url()], ['2B r-03-2f', `${origin}/#${id}-2`])
+    await ready(p)
+    assert.match(await words(p.locator('.facts')), /一起交的第2条，一共2条，总的那一页/)
+    await fits(p, 'one of two changes')
+    await go(p, '/#c-2b')
+    eq(await p.locator(`.row a[href^="#${id}"]`).evaluateAll((all) => all.map((a) => a.getAttribute('href')).sort()), [`#${id}-1`, `#${id}-2`]) // prettier-ignore
+    await go(p, '/#mine')
+    await p.getByText('拆成了 2 条，分开列在下面。').waitFor()
+    await env.db.pool.query("delete from atelier_next.entries where brief ? 'split'")
+    await set('played=false')
     await set("stage='withdrawn',listed=null")
     await env.db.pool.query('update atelier_next.state set rev=rev+1')
     await p.context().close()

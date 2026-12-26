@@ -37,6 +37,7 @@ import {
 import { hash } from './core.js'
 import type { Block } from './next-diff.js'
 import type { Brief, Chapter, Detail, Older, OurVersion, Ours, TrackInfo } from './next-data.js'
+import { sentAs } from './next-split.js'
 
 export const GITHUB = 'https://github.com/' + REPOSITORY
 /** Today's official version, with the last change of its timing. */
@@ -213,6 +214,7 @@ export async function head(
     how: e.how,
     by: e.by,
     ...(e.sender && { sender: e.sender, ...(e.person && { person: e.person }) }),
+    ...(e.split && { sent_with: { whole: e.split.of, nth: e.split.nth, of: e.split.all } }),
     uploaded: at.upload(e.id),
     ...(e.status === 'lead'
       ? { gap: e.gap, gap_size: e.gap_size, done_by: e.done_by, plays_through: e.plays_through }
@@ -350,7 +352,7 @@ function fate(e: Brief, room: string, ours: Ours | undefined, others: Brief[]): 
   const all = others.filter((x) => x.after && x.status !== 'lead')
   /** Theirs is in ours, and was made from the official file. A room that they left alone, or put back, is the official
    *  one there. */
-  const whole = all.filter((x) => x.sender && !x.on && ours!.sent?.includes(x.id))
+  const whole = all.filter((x) => x.sender && !x.on && ours!.sent?.includes(sentAs(x)))
   const [label, was] = [room.split('#')[0], keyIn(e.before, room)]
   const plays = (x: Brief) => keyIn(x.after, room) ?? (x.rooms.includes(label) ? was : undefined)
   // From the way it is today back to the one before, as often as somebody went on from another one.
@@ -374,12 +376,13 @@ function merged(e: Brief & Detail, ours: Ours | undefined, older: Older[], other
     const keys = new Map(rooms)
     return e.after!.every(([room, h]) => keys.get(room) === h)
   }
-  const now = !!ours && !gone && (!!ours.sent?.includes(e.id) || has(ours.rooms))
+  const now = !!ours && !gone && (!!ours.sent?.includes(sentAs(e)) || has(ours.rooms))
   const once = gone || older.some((f) => (was === undefined || f.frames < was) && has(f.keys ?? f.rooms))
   return {
     state: now ? 'now' : once ? 'before' : 'not_yet',
     ours: ours?.frames,
-    ...(was !== undefined && { frames: was - e.frames, was }),
+    // One of several went in together with the others, and no file of ours has it alone.
+    ...(was !== undefined && !e.split && { frames: was - e.frames, was }),
   }
 }
 /** Every way one room was ever played: the official version today, ours, and older official ones. */
@@ -447,17 +450,13 @@ export function ways(
     const never = lead && tracks.some((t) => t.sha === own && t.without.includes(room))
     const its = () => {
       if (!own || after === undefined) return
-      // When nobody drew its own file, one of ours that had the very same keys there may have been drawn.
-      const drawn = older.find((f) => {
-        const h = new Map(f.keys ?? f.rooms).get(room)
-        return h === after && routeOf(f.sha.slice(0, 12))
-      })
-      add(
-        'new',
-        lead ? '这条线索' : '这处的改法',
-        routeOf(own) || !drawn ? own : drawn.sha.slice(0, 12),
-        after,
-      )
+      // When nobody drew its own file, one of ours that had the very same keys there may have been drawn, or the one
+      // that it was sent in with.
+      const drawn = [
+        ...older.filter((f) => new Map(f.keys ?? f.rooms).get(room) === after).map((f) => f.sha),
+        ...(e.split?.file ? [e.split.file] : []),
+      ].find((sha) => routeOf(sha.slice(0, 12)))
+      add('new', lead ? '这条线索' : '这处的改法', routeOf(own) || !drawn ? own : drawn.slice(0, 12), after)
       if (never) out.at(-1)!.unreached = true
     }
     if (lead || ((e.sender || left) && !(kept && mine === after))) {

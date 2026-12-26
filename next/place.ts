@@ -173,10 +173,13 @@ function use(e: Place, own: boolean) {
     const saved = (on ?? e.base).frames - file.frames
     const own =
       e.alone_note && !/^.+间要一起套，整章快 \d+ 帧$/.test(e.alone_note) ? esc(e.alone_note) + '。' : ''
+    const put = e.pieces
+      ? `这 ${e.pieces.length} 条一起套在${base}上`
+      : n > 1
+        ? `${'零一两三四五六七八九'[n] ?? n}间要一起套在${base}上`
+        : `单独套在${base}上就行`
     return (
-      `${n > 1 ? `${'零一两三四五六七八九'[n] ?? n}间要一起套在${base}上` : `单独套在${base}上就行`}，${all}快 ${saved} 帧。` +
-      (saved === e.frames ? '' : `并进收录版快 ${e.frames} 帧。`) +
-      own
+      `${put}，${all}快 ${saved} 帧。` + (saved === e.frames ? '' : `并进收录版快 ${e.frames} 帧。`) + own
     )
   }
   const [do_, steps] = keysOf(e, true)
@@ -185,8 +188,13 @@ function use(e: Place, own: boolean) {
     : e.sender
       ? '计时是交的人写的'
       : '还没跑过，时间是照算的'
+  const has = e.pieces
+    ? `里 ${e.pieces.length} 条都套好了`
+    : others.length
+      ? `里 ${others.length + 1} 处都套好了`
+      : '只改了这一处'
   const what = [
-    `下载的${on ? '是交来的整份，别的房间都和那份收录版一样' : `整份${others.length ? `里 ${others.length + 1} 处都套好了` : '只改了这一处'}`}，${ran}：${file.time}（${file.frames} 帧）。`,
+    `下载的${on ? '是交来的整份，别的房间都和那份收录版一样' : `整份${has}`}，${ran}：${file.time}（${file.frames} 帧）。`,
     e.base.current ? '' : `用的是 ${day(e.base.date)} 的官方版，没有官方后来的改动。`,
     besides(e.base.file, file.needs),
   ].join('')
@@ -220,6 +228,14 @@ function card(
     ['状态', status(e.status, e.plays_through) + (!lead ? '' : e.done_by ? '，已经做成' : '，还没做成')],
     ['谁', e.by.map((by) => named(by, e.sender ? e.person : behind(by))).join('、')],
     ...(e.sender && e.sender !== e.by[0] ? [['交的人', named(e.sender, e.person)]] : []),
+    ...(e.sent_with
+      ? [
+          [
+            '一起交的',
+            `第 ${e.sent_with.nth} 条，一共 ${e.sent_with.of} 条，<a href="#${esc(e.sent_with.whole)}">总的那一页</a>`,
+          ],
+        ]
+      : []),
     ...(own ? [] : [['上传时间', moment(e.uploaded)]]),
     ...(e.made_on
       ? [['改自', `<a href="${esc(here(e.made_on.file))}" download>收录版</a>，${e.made_on.frames} 帧`]]
@@ -250,6 +266,16 @@ function alsoIn({ done, stuck, waiting }: NonNullable<Page['also_in']>) {
     ids.length ? `<div><dt>${label}</dt><dd>${ids.map(fileLink).join(' ')}</dd></div>` : ''
   return `<h2>放进别的种类</h2>
 ${done.length ? '<p class="sub">用上了的，整份都在真实游戏里从头跑到尾过。</p>' : ''}<dl class="kinds">${row('用上了', done)}${row('换进去走不通', stuck)}${row('还没整份放过', waiting)}</dl>`
+}
+/** What was sent in at once and turned out to be several changes, each of which works without the others. */
+function inPieces(ids: string[]) {
+  const row = (id: string) => {
+    const e = byId(id)
+    return e ? `<li><a href="#${e.id}">${placeList(e.rooms)}</a>${saves(e)}</li>` : ''
+  }
+  return `<h2>拆成了 ${ids.length} 条</h2>
+<p class="sub">每一条单独套也走得完，各有自己的按键和下载，列表里放的是这几条。下面是交来的整份。</p>
+<ol class="pieces split">${ids.map(row).join('')}</ol>`
 }
 type View = { a?: string; b?: string; at?: string; pick?: (address: string) => void }
 export const place = async (id: string, crumb: string, view: View) =>
@@ -303,12 +329,15 @@ export function placeOf(e: Place, crumb: string, view: View = {}, top?: string):
   const also = apart
     ? `${where.trimStart()}还收过别的改法：${near}。`
     : `收录版在${where}还有${others.length > 1 ? '几' : '另一'}处改动：${near}。下面的收录版里都有，画面从这一处开始放。`
+  const say = e.sent_with
+    ? `和另外 ${e.sent_with.of - 1} 条<a href="#${esc(e.sent_with.whole)}">一起交的</a>，说明在总的那一页。`
+    : `${how(e)}${/[！？!?]$/.test(e.how) ? '' : '。'}`
   return {
     title: name(e),
     head: `${crumb}
 <h1 class="place" tabindex="-1"><b>${short(e.chapter)}</b> ${placeList(e.rooms)}${partOf(e)}${saves(e)}</h1>
-<p class="say">${how(e)}${/[！？!?]$/.test(e.how) ? '' : '。'}</p>`,
-    html: `<article>${top ?? ''}${alertOf(e)}${lead ? missing() : use(e, own)}
+<p class="say">${say}</p>`,
+    html: `<article>${top ?? ''}${e.pieces ? inPieces(e.pieces) : ''}${alertOf(e)}${lead ? missing() : use(e, own)}
 ${e.also_in ? alsoIn(e.also_in) : ''}
 ${e.tried?.length ? `<h2>试过什么</h2><ul class="tried">${e.tried.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
 <h2>${lead && !e.changes ? '官方版现在怎么走' : drawn ? '两条路线' : '新旧按键'}</h2>

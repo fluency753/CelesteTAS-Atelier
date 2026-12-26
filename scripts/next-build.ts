@@ -54,6 +54,7 @@ import { baseline } from '../next/baselines.js'
 import { comments, forbidden, mostOf } from '../next/desk.js'
 import { KEYS, inside, readLeads, type Lead } from './next-leads.js'
 import { packs, type Packed } from './next-pack.js'
+import { complete, piece, type Under } from './next-split.js'
 import { wholeRuns } from './next-whole.js'
 
 /** Raise this when the way routes are cut changes, so that a sync replaces the pieces. */
@@ -80,8 +81,19 @@ type Row = {
   章: string
   上游: { 计时: Clock; 'SHA-256': string }
   我们: { 计时: Clock; 文件名: string; 'SHA-256': string; 比上游快几帧: number }
-  /** 编号: for one that a visitor sent in, its address on the site. */
-  改动: { 房间: string; 帧: number; 谁找到的: string; 单处文件: string; 状态: string; 编号?: string }[]
+  改动: {
+    房间: string
+    帧: number
+    谁找到的: string
+    单处文件: string
+    状态: string
+    /** For one that a visitor sent in: its address on the site. */
+    编号?: string
+    /** Where that is several changes there is a row for each, and this says which one it is. */
+    第几条?: number
+    /** Which file of ours 单处文件 was made from. Without this it is the official one. */
+    照收录版?: { 帧: number; sha256: string } | null
+  }[]
   核对: { 实机: string }
   附属文件: string[]
 }
@@ -263,6 +275,8 @@ export async function build(
     chapters?: Map<string, Chapter | Other>
     /** A file that the site has, by its checksum. */
     file?: (sha: string) => Promise<Buffer | undefined>
+    /** What a visitor sent in, as it came. */
+    theirs?: (id: string) => Promise<string | undefined>
   },
   textAt: (commit: string, path: string) => Promise<Text>,
   say: (line: string) => void = () => {},
@@ -300,8 +314,13 @@ export async function build(
     if (!c.编号) return undefined
     const e = before.sent?.get(c.编号)
     must(e, `${chapter} ${c.房间}：交来的里没有 ${c.编号}，或者它不在列表里`)
+    // One of several: `inPieces` looks at all of them together.
+    const several = c.第几条 !== undefined && e.chapter === chapter
     must(
-      e.chapter === chapter && [...e.rooms].sort().join() === [...named].sort().join() && e.frames === c.帧,
+      several ||
+        (e.chapter === chapter &&
+          [...e.rooms].sort().join() === [...named].sort().join() &&
+          e.frames === c.帧),
       `${chapter} ${c.房间}：和交来的对不上，${c.编号} 是 ${e.chapter} ${e.rooms.join('、')} -${e.frames}f`,
     )
     must(e.status === 'verified', `${c.编号} 还没标成实机验过。先跑 npm run next -- played ${c.编号}`)
@@ -379,7 +398,8 @@ export async function build(
     }
     return versionOf(official[id], [x.上游['SHA-256'].slice(0, 12), ...[...reads].sort().map(sha)].join('-'))
   }
-  const mineOf = (id: string) => before.entries.filter((e) => e.chapter === id && e.status !== 'lead')
+  const mineOf = (id: string) =>
+    before.entries.filter((e) => e.chapter === id && e.status !== 'lead' && !e.split)
   /** What the official version did of a change that is still in use, but saves less than it did. */
   const caughtUp = (id: string, was: Entry, frames: number, n: number): Entry['caught'] => {
     if (frames > was.frames) return undefined
@@ -667,7 +687,7 @@ export async function build(
       }
     })
     entries.push(...done)
-    const sent = made.flatMap((m) => m.sent?.id ?? [])
+    const sent = [...new Set(made.flatMap((m) => m.sent?.id ?? []))]
     chapter.ours.push({
       ...mine,
       ...keep(id, x.我们.文件名.replace(/^.*[\\/]/, ''), body),
@@ -682,12 +702,101 @@ export async function build(
     } satisfies Ours)
     return saved
   }
+  /** What was sent in and is several changes. `n`: the official version of the list. Those that are not in use any
+   *  more stay as the site has them. */
+  const inPieces = async (id: string, parent: Entry, cs: Listing[], n: number): Promise<Entry[]> => {
+    must(parent.chapter === id, `它是 ${parent.chapter} 的`)
+    must(parent.status === 'verified', '它还没标成实机验过')
+    const o = official[id]
+    const known = new Set(o.history.h.map((k) => k.split('|')[0].split('#')[0]))
+    const all = cs
+      .map((c) => ({ c, nth: c.第几条!, rooms: names(c.房间, known), frames: c.帧 }))
+      .sort((a, b) => a.nth - b.nth)
+    complete(parent, all)
+    const text = await before.theirs?.(parent.id)
+    must(text !== undefined, '取不到他交的那一份')
+    const own = versionOf(o, parent.base.text)
+    const { reads, name } = await openFiles(id, own)
+    const theirs = new Map(fingerprints(rooms(flat(split(text), reads, name))))
+    const mine = [chapters.find((c) => c.id === id), before.chapters?.get(id)].flatMap((c) =>
+      c && 'ours' in c ? collected(c) : [],
+    )
+    /** What the file of one of them was made from. */
+    const under = async (version: number, on: Listing['照收录版']): Promise<Under> => {
+      const f = await openFiles(id, version)
+      const base = baseOf(id, version, f)
+      if (!on) return { f, base }
+      const from = mine.find((m) => m.sha === on.sha256)
+      const body = files.get(on.sha256)?.body ?? (await before.file?.(on.sha256))
+      must(body, `网站上没有 ${on.帧} 帧的那份收录版（${on.sha256.slice(0, 12)}）`)
+      const lines = split(body.toString())
+      const time = times(lines)[base.timing]
+      must(
+        time?.frames === on.帧,
+        `${on.sha256.slice(0, 12)} 那份收录版是 ${time?.frames} 帧，清单写的是 ${on.帧}`,
+      )
+      const called = from?.name ?? `${id}_${on.sha256.slice(0, 12)}.tas`
+      return { f, base, on: { ...time, sha: on.sha256, name: called, file: withOurs(f, lines) } }
+    }
+    const out: Entry[] = []
+    for (const p of all) {
+      const was = before.entries.find((e) => e.id === `${parent.id}-${p.nth}`)
+      if (p.c.状态 !== '在用') {
+        must(was, `第 ${p.nth} 条写着「${p.c.状态.slice(0, 12)}」，网站上又没有它`)
+        out.push(was)
+        continue
+      }
+      const body = read(p.c.单处文件)
+      const lines = split(body.toString())
+      // Like everything that was sent in it stays as it was made, also when the official file has gone on since.
+      const from = mine.find((m) => m.sha === p.c.照收录版?.sha256)?.commit
+      const versions = from
+        ? [versionAt(id, from)]
+        : [n, was ? versionOf(o, was.base.text) : -1, own].filter(
+            (v, i, all) => v >= 0 && all.indexOf(v) === i,
+          )
+      let why: unknown
+      for (const v of versions)
+        try {
+          const { time, ...made } = piece(parent, theirs, p, all.length, lines, await under(v, p.c.照收录版))
+          const kept = keep(id, p.c.单处文件.replace(/^.*[\\/]/, ''), body)
+          out.push({ ...made, download: { ...time, ...kept, needs: readsOf(lines), replayed: 'game' } })
+          why = undefined
+          break
+        } catch (e) {
+          why ??= e
+        }
+      if (why) throw why
+    }
+    return out
+  }
+  const allPieces = async (id: string, cs: Listing[], n: number) => {
+    const sent = new Set(cs.flatMap((c) => (c.第几条 === undefined || !c.编号 ? [] : [c.编号])))
+    for (const one of sent) {
+      const parent = before.sent?.get(one)
+      const own = cs.filter((c) => c.编号 === one)
+      // Taken back, and nothing of it is in our file any more.
+      if (!parent) continue
+      try {
+        const made = await inPieces(id, parent, own, n)
+        entries.push(...made)
+        for (const c of own) {
+          const file = c.单处文件.replace(/^.*[\\/]/, '').replace(/\.tas$/, '')
+          if (file) called.set(file, `${one}-${c.第几条}`)
+        }
+      } catch (e) {
+        notes.push(`${one} 先不拆，照旧按整条放：${(e as Error).message}`)
+      }
+    }
+  }
   let total = 0
   for (const id of CHAPTERS) {
     const x = row.get(id)
     must(x, `清单里没有 ${id}`)
     must(official[id], `官方历史里没有 ${id}`)
-    total += await take(id, x, madeOn(id, x))
+    const n = madeOn(id, x)
+    total += await take(id, x, n)
+    await allPieces(id, x.改动, n)
   }
   must(total === list.合计快几帧, `各章加起来是 ${total} 帧，清单写的合计是 ${list.合计快几帧} 帧`)
   for (const t of said.filter((t) => !used.has(t)))
@@ -707,15 +816,20 @@ export async function build(
     const was = before.chapters?.get(id)
     if (was && 'ours' in was) chapters.push(was)
   }
-  const takeOwn = async ({ 稿: id, 用谁的房间图: plan, 官方, 我们, 改动, 核对 }: Own) => {
+  /** The official version that one was made on. */
+  const madeFrom = ({ 稿: id, 官方 }: Own) =>
+    official[id].history.v.findLastIndex((v) => v[6].startsWith(官方['SHA-256'].slice(0, 12)))
+  const withFiles = ({ 改动 }: Own): Listing[] => 改动.map((c) => ({ 单处文件: '', ...c }))
+  const takeOwn = async (own: Own) => {
+    const { 稿: id, 用谁的房间图: plan, 官方, 我们, 改动, 核对 } = own
     const b = baseline(id)
     must(b?.id === id && b.kind !== 'side' && official[id], `官方历史里没有 ${id}`)
     must(!plan || plan === roomsOf(id), `${id} 用的是 ${roomsOf(id)} 的房间图，不是 ${plan}`)
-    const n = official[id].history.v.findLastIndex((v) => v[6].startsWith(官方['SHA-256'].slice(0, 12)))
+    const n = madeFrom(own)
     const x: Row = {
       ...{ 章: id, 上游: 官方, 核对, 附属文件: [] },
       我们: { ...我们, 文件名: 我们.文件, 比上游快几帧: 我们.比官方快几帧 },
-      改动: 改动.map((c) => ({ 单处文件: '', ...c })),
+      改动: withFiles(own),
     }
     await take(
       id,
@@ -750,10 +864,12 @@ export async function build(
           // The official version has all of it: nothing of that file is ours any more, but what it was stays.
           const over = official[id] ? pastOf(x.改动, official[id].history) : []
           for (const [a, e] of storedAs(over, mineOf(id), [...SURE, near])) await settle(id, a, e)
+          if (official[id]) await allPieces(id, withFiles(x), madeFrom(x))
           continue
         }
         must(!taken.includes(id), `${id} 有两条，只看第一条`)
         await takeOwn(x)
+        await allPieces(id, withFiles(x), madeFrom(x))
         taken.push(id)
       } catch (error) {
         entries.length = e
@@ -1278,7 +1394,7 @@ export async function build(
     const lost = new Set<string>()
     const runs = await wholeRuns(
       file,
-      [...entries, ...sent],
+      [...entries, ...sent.filter((e) => !entries.some((x) => x.split?.of === e.id))],
       (name) => called.get(name),
       (name) => lost.add(name),
     )
@@ -1295,8 +1411,9 @@ export async function build(
       zip,
       with: used = [],
       not = [],
+      gone,
     }: Partial<Other> = runs.find((o) => o.id === c.id) ?? was ?? {}
-    chapters[i] = { ...c, run, zip, with: used, not }
+    chapters[i] = { ...c, run, zip, with: used, not, ...(gone && { gone }) }
   }
   const others = runs.filter((o) => !chapters.some((c) => c.id === o.id))
   const all = { files: [...files.values()], tracks, maps }

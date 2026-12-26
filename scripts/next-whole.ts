@@ -21,7 +21,12 @@ export type Whole = {
   稿子: { 稿: string; 官方: number; 我们: number; 用上?: Place[]; 没用上?: Place[] }[]
 }
 /** One of our changes, called after its file. */
-type Place = { 处: string; 为什么?: string }
+type Place = {
+  处: string
+  为什么?: string
+  /** Of one that was not used: every room of it that this file plays is played in some newer way of ours. */
+  换掉了?: boolean
+}
 /** Of all the reasons why one was not used, this is the one that somebody can do something about: it was tried,
  *  and what comes after it does not work. In the others the file does not play that room, or in a way of its own. */
 const STUCK = '接不上'
@@ -81,17 +86,17 @@ export async function wholeRuns(
     const [before, after] = await Promise.all([official(name), played(name)])
     const row = list.稿子.find((x) => x.稿 === name)
     /** What is said about an entry. */
-    const said = new Map<string, 'with' | 'not' | undefined>()
-    const about = (places: Place[] = [], as: (x: Place) => 'with' | 'not' | undefined) => {
+    const said = new Map<string, 'with' | 'not' | 'gone' | undefined>()
+    const about = (places: Place[] = [], as: (x: Place) => 'with' | 'not' | 'gone' | undefined) => {
       for (const x of places) {
         const id = called(x.处)
         if (id) said.set(id, as(x))
         else lost(x.处)
       }
     }
-    about(row?.没用上, (x) => (x.为什么?.includes(STUCK) ? 'not' : undefined))
+    about(row?.没用上, (x) => (x.换掉了 ? 'gone' : x.为什么?.includes(STUCK) ? 'not' : undefined))
     about(row?.用上, () => 'with')
-    const found = { with: [] as string[], not: [] as string[] }
+    const found = { with: [] as string[], not: [] as string[], gone: [] as string[] }
     for (const e of done) {
       if (said.has(e.id)) {
         const as = said.get(e.id)
@@ -134,6 +139,7 @@ export async function wholeRuns(
       id: b.id,
       ...(run && { run: { frames: run.我们, at: list.放完, official: run.官方 } }),
       ...{ with: run ? found.with : [], not: found.not },
+      ...(found.gone.length > 0 && { gone: found.gone }),
     })
   }
   return out

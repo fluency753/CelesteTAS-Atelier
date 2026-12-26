@@ -41,6 +41,7 @@ import {
   type Now,
   type Official,
 } from './next-official.js'
+import { apart, sentAs } from './next-split.js'
 import { visitor, type Brief, type Chapter, type Detail, type Log, type Other } from './next-data.js'
 import {
   GITHUB,
@@ -91,7 +92,9 @@ const ABOUT_FILES =
 const ABOUT_DESK =
   '有 sender 的条目是访客交的，在模拟器里从头放到尾、计时对得上，或者管理员看过，才放进来：' +
   'sender 是交的时候的账号名，person 是那个账号现在的名字，how 和 by 是他自己写的，不论写了谁都算 person 的。moved 里是换成了更快的一条的旧编号。' +
-  '还没过实机的是 unverified。没并进收录版的不算进 chapters 里的 fastest。'
+  '还没过实机的是 unverified。没并进收录版的不算进 chapters 里的 fastest。' +
+  '一份里有几处分得开的，拆成几条放在 entries 或者 other_kinds 里，带 sent_with：whole 是交来的那一份的编号，' +
+  '说明只在那一份的 json 里。那一份自己在 wholes 里，pieces 是拆成的几条，别再数一遍。'
 const ABOUT_CLOUD = 'at_once 是真的时候，交来的文件当场就能放，怎么放写在 join.zh.txt。'
 /** Parts of an entry that lists do not need. */
 const DETAIL = '{detail,flag,alone_note,checked_with,blocks,places,starts,download,tried,sure}'
@@ -107,6 +110,8 @@ type Rows = {
   entries: Brief[]
   /** Changes in files of other kinds, that no chapter has. */
   own: Brief[]
+  /** What was sent in and is in pieces now. Those are among the entries, and the ids of them here. */
+  wholes: (Brief & { pieces: string[] })[]
   chapters: Map<string, Chapter>
   others: Map<string, Other>
   today: Map<string, Today>
@@ -115,7 +120,14 @@ type Rows = {
   moved: Map<string, string>
   at: Times
 }
-type Listed = { id: string; entry: Brief & Detail; sender: string; played: boolean; listed: Date }
+type Listed = {
+  id: string
+  sha: string
+  entry: Brief & Detail
+  sender: string
+  played: boolean
+  listed: Date
+}
 
 export function nextRoutes(
   app: Hono,
@@ -174,7 +186,7 @@ export function nextRoutes(
       mode === 'off'
         ? []
         : rows<Listed>(
-            `select id,entry-'${DETAIL}'::text[] as entry,sender,played,listed from atelier_desk.listed`,
+            `select id,sha,entry-'${DETAIL}'::text[] as entry,sender,played,listed from atelier_desk.listed`,
           ),
       mode === 'off' ? [] : rows<{ id: string; to: string | null }>(MOVED),
       mode === 'off' ? NOBODY : people(pool),
@@ -192,9 +204,15 @@ export function nextRoutes(
       next.has(id) && n < next.size ? end(next.get(id)!, n + 1) : id
     const here = new Set(sent.map((r) => r.id))
     const moved = [...next.keys()].map((id) => [id, end(id)] as const).filter(([, to]) => here.has(to))
-    const theirs = sent.map((r) => ({ ...visitor(r), person: who.sent.get(r.id) }))
-    const list = [...entries.map((r) => r.brief), ...theirs].sort(inOrder)
+    const theirs = sent.map((r) => ({ ...visitor(r), sha: r.sha, person: who.sent.get(r.id) }))
+    const stored = entries.map((r) => r.brief)
+    const { ours, pieces, wholes } = apart(stored, theirs)
+    for (const e of pieces) came.set(e.id, came.get(sentAs(e))!)
+    const list = [...ours, ...pieces, ...theirs.filter((e) => !wholes.has(e.id))].sort(inOrder)
     return {
+      wholes: theirs
+        .sort(inOrder)
+        .flatMap((e) => (wholes.has(e.id) ? { ...e, pieces: wholes.get(e.id)! } : [])),
       entries: list.filter((e) => CHAPTERS.includes(e.chapter)),
       own: list.filter((e) => !CHAPTERS.includes(e.chapter)),
       moved: new Map(moved),
@@ -218,6 +236,8 @@ export function nextRoutes(
       throw e
     })
     check(checked && all.chapters.size, 'NOT_READY', 503)
+    /** Everything the way it was sent in: that is what our files are made of, and what the next one is held against. */
+    const asSent = [...all.entries, ...all.own].filter((e) => !e.split).concat(all.wholes)
     const history = (chapter: string) => {
       let found = mine.history.get(chapter)
       if (!found) {
@@ -233,7 +253,7 @@ export function nextRoutes(
     const settled = async (e: Brief, c: Chapter) =>
       !!e.sender &&
       e.status !== 'lead' &&
-      (c.ours.some((o) => o.sent?.includes(e.id)) ||
+      (c.ours.some((o) => o.sent?.includes(sentAs(e))) ||
         (await standing(e, all.today.get(c.id)!, () => history(c.id))).state === 'already_has_it')
     const view = async (id: string) => {
       const chapter = all.chapters.get(id)!
@@ -311,12 +331,12 @@ export function nextRoutes(
     }
     /** Every file of ours there was of a chapter, or of a file with changes of its own. */
     const steps = async (id: string) => {
-      const byId = new Map([...all.entries, ...all.own].map((e) => [e.id, e]))
+      const byId = new Map(asSent.map((e) => [e.id, e]))
       const { versions } = all.chapters.get(id)!
       const official = (await history(id)).history
       return ourSteps(origin, id, versions, official, (v) => peopleIn(all.people, v, byId))
     }
-    const known = { ...all, rev, checked, head, mode, history }
+    const known = { ...all, rev, checked, head, mode, history, asSent }
     return { ...known, view, official, rooms, found, zip, uses, score, steps }
   }
   const tracksOf = async (chapter: string): Promise<Track[]> =>
@@ -386,6 +406,9 @@ export function nextRoutes(
       count: s.entries.length,
       entries: await Promise.all(s.entries.map(top)),
       other_kinds: await Promise.all(s.own.map(top)),
+      ...(s.wholes.length > 0 && {
+        wholes: await Promise.all(s.wholes.map(async (e) => ({ ...(await top(e)), pieces: e.pieces }))),
+      }),
       people: Object.fromEntries(s.people.signs),
     } satisfies Index)
   })
@@ -473,7 +496,7 @@ export function nextRoutes(
       commands: [...new Set([...s.chapters.values()].flatMap((x) => x.commands))].sort(),
       ours: s.chapters.get(id)?.ours[0]?.rooms ?? [],
       collected: collected(s.chapters.get(id)),
-      entries: [...s.entries, ...s.own]
+      entries: s.asSent
         .filter((e) => e.chapter === id && e.after && e.status !== 'lead')
         .map((e) => ({ id: e.id, before: e.before, after: e.after! })),
     } satisfies HistoryPage)
@@ -494,13 +517,11 @@ export function nextRoutes(
       "select time,d->'log' as log from atelier_next.syncs where d ? 'log' order by id desc",
     )
     // One a visitor sent in is a batch of its own, for as long as it is on the site.
-    const sent = [...s.entries, ...s.own].flatMap(
-      ({ id, chapter, rooms, frames, status, by, sender }): Batch[] => {
-        if (!sender) return []
-        const add = [{ id, chapter, rooms, frames, status, by }]
-        return [{ at: s.at.upload(id), by: sender, sent: true, add, change: [], gone: [], files: [] }]
-      },
-    )
+    const sent = s.asSent.flatMap(({ id, chapter, rooms, frames, status, by, sender }): Batch[] => {
+      if (!sender) return []
+      const add = [{ id, chapter, rooms, frames, status, by }]
+      return [{ at: s.at.upload(id), by: sender, sent: true, add, change: [], gone: [], files: [] }]
+    })
     const ours = told.map(({ time, log }) => ({ at: moment(time.toISOString()), ...log }))
     const first = ours.at(-1)
     const official = first ? await since(pool, await s.official(), first.at) : []
@@ -610,11 +631,16 @@ export function nextRoutes(
     // Our file has all of ours, and of what visitors sent in only what was put into it.
     const { ours: files = [], older } = s.chapters.get(e.chapter) ?? {}
     const [ours] = files
-    const inside = (x: Brief) => !x.sender || !!ours?.sent?.includes(x.id)
-    const near = (x: Brief) => x.id !== e.id && x.chapter === e.chapter && x.status !== 'lead'
+    const inside = (x: Brief) => !x.sender || !!ours?.sent?.includes(sentAs(x))
+    const near = (x: Brief) =>
+      ![x.id, sentAs(x)].includes(e.id) && x.chapter === e.chapter && x.status !== 'lead'
     const others =
       e.status === 'lead' ? [] : [...s.entries, ...s.own].filter((x) => near(x) && (e.sender || inside(x)))
-    return page(origin, top, e, o, ours, tracks, new Map(maps.map((m) => [m.room, m.sha])), others, older)
+    const { pieces } = s.wholes.find((w) => w.id === e.id) ?? {}
+    return {
+      ...page(origin, top, e, o, ours, tracks, new Map(maps.map((m) => [m.room, m.sha])), others, older),
+      ...(pieces && { pieces }),
+    }
   }
   // The number of a chapter comes first, or the name of a file that has none. Other names are other addresses.
   const named = BASELINES.flatMap(({ id }) => (/^\d/.test(id) ? [] : [id])).join('|')
@@ -629,18 +655,22 @@ export function nextRoutes(
       ours || s.mode === 'off'
         ? []
         : await rows<Listed & { video: string | null }>(
-            'select id,entry,sender,played,listed,video from atelier_desk.listed where id=$1',
+            'select id,sha,entry,sender,played,listed,video from atelier_desk.listed where id=$1',
             [id],
           )
     if (!ours && !theirs && s.moved.has(id)) {
       keep(c, s)
       return c.redirect(`/api/next/${s.moved.get(id)}.json`)
     }
-    check(ours ?? theirs, 'NOT_FOUND', 404)
+    // One of several is only here together with what it was sent in as.
+    const piece = ours?.brief.split && [...s.entries, ...s.own].find((e) => e.id === id)
+    check(theirs ?? (ours?.brief.split ? piece : ours), 'NOT_FOUND', 404)
     const simulated = theirs && (await rows<{ yes: boolean }>(SIMULATED, [id]))[0]?.yes
     const person = s.people.sent.get(id)
     const [answer, uses] = await Promise.all([
-      pageOf(ours ? { ...ours.brief, ...ours.d } : { ...visitor({ ...theirs, simulated }), person }),
+      pageOf(
+        ours ? { ...ours.brief, ...piece, ...ours.d } : { ...visitor({ ...theirs, simulated }), person },
+      ),
       s.uses(),
     ])
     keep(c, s)
@@ -661,7 +691,7 @@ export function nextRoutes(
         return {
           chapters,
           others,
-          entries: [...s.entries, ...s.own],
+          entries: s.asSent,
           history,
           rooms: await s.rooms(),
           file: textOf,

@@ -532,8 +532,11 @@ test('the new site: sync, pages and the official repository', async (t) => {
 
     // What whole.json says itself counts more than the keys. A change is called after its file there, or after its
     // rooms and who found it. Something that it was tried with later, nobody knows yet.
-    const say = async (used: string[], not: Record<string, string> = {}) => {
-      const 没用上 = Object.entries(not).map(([处, 为什么]) => ({ 处, 为什么 }))
+    const say = async (used: string[], not: Record<string, string> = {}, gone: string[] = []) => {
+      const 没用上 = [
+        ...Object.entries(not).map(([处, 为什么]) => ({ 处, 为什么 })),
+        ...gone.map((处) => ({ 处, 为什么: '后来的把这一间换成了别的走法', 换掉了: true })),
+      ]
       const 稿子 = [{ ...list.稿子[0], 用上: used.map((处) => ({ 处 })), 没用上 }]
       writeFileSync(join(played, 'whole.json'), JSON.stringify({ ...list, 稿子 }))
       const next = await sync({ whole: join(played, 'whole.json') })
@@ -552,6 +555,13 @@ test('the new site: sync, pages and the official repository', async (t) => {
     await (await say(['2B_r-02'], { '5A_s-01': stuck, '2B_r-01': stuck })).next.go()
     eq((await all()).get('2BG')!.stuck, ['2b-r-01', '5a-s-01'])
     eq(await also('5a-s-01'), { ...nowhere, waiting: ['any', '5S'], stuck: ['2BG'] })
+    // Something newer took the place of one in every room: it is not in there, and nothing waits either.
+    const past = await say(['2B_r-01'], {}, ['2B_r-02'])
+    eq(past.said, [['2b-r-01'], []])
+    await past.next.go()
+    const is = (await all()).get('2BG')!
+    eq([is.done, is.waiting, is.stuck], [['2b-r-01'], [], []])
+    eq(await also('2b-r-02'), undefined)
     writeFileSync(join(played, 'whole.json'), JSON.stringify(list))
     await (await sync({ whole: join(played, 'whole.json') })).go()
     eq((await all()).get('2BG'), ours.get('2BG'))

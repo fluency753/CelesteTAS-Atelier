@@ -63,6 +63,7 @@ import { put, reader, take } from './next-vault.js'
 import {
   describe,
   fileOf,
+  theirsOf,
   keepLeads,
   load,
   look,
@@ -180,6 +181,7 @@ async function sync() {
       sent: have.sent,
       chapters: have.chapters,
       file: fileOf(db),
+      theirs: theirsOf(db),
     }
     let last = 0
     const rows = await build(resolve(folder), extra, official, known, texts(), (s) => {

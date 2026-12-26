@@ -38,6 +38,9 @@ export type Head = {
   /** The public name of that account today, for people/<name>.json. Who stands behind `by` in the others is in
    *  `people` of index.json. */
   person?: string
+  /** One of several changes that came in one file: the id of all of them together, which one this is, and of how many.
+   *  What the sender said is with the whole. */
+  sent_with?: { whole: string; nth: number; of: number }
   /** When it was put on this site. For a lead: when something else was last said about it. */
   uploaded: Time
   /** true: works without any other change. null: never tried on its own. Missing for a lead. */
@@ -108,6 +111,8 @@ export type Page = Head & {
    *  frames of our file today. Of what a visitor sent in also those of the file that came of it, and `was`: the one
    *  before that. */
   merged?: { state: 'now' | 'before' | 'not_yet'; ours?: number; frames?: number; was?: number }
+  /** What was sent in at once and turned out to be several changes: their ids. */
+  pieces?: string[]
   /** It saved more before the official version did some of it too, by the update of `commit`, in `rooms`. */
   caught_up?: {
     was_frames: number
@@ -193,6 +198,8 @@ export type Index = {
   entries: Head[]
   /** The same for what was found in files of other kinds and is in no chapter: `chapter` is an id of official.json. */
   other_kinds: Head[]
+  /** What was sent in at once and is among the entries in pieces: the ids of these. It counts nowhere itself. */
+  wholes?: (Head & { pieces: string[] })[]
   /** Who stands behind the credits of the entries nobody sent in: what is written before " with ", and the public
    *  name of that person, for people/<name>.json. */
   people: Record<string, string>

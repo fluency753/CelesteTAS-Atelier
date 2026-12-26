@@ -54,6 +54,8 @@ GET ${o}/api/next/<id>.json
     With "caught_up" it saved "was_frames" before the official version did some of it too; "frames" is what is left.
     With "made_on" somebody went on with our file of the chapter: "frames" counts from that one.
     "merged" says whether our file of the chapter has it: now, before (it plays another way there since), not_yet.
+    "sent_with": it came in one file with others that work without it. "whole" is the id of all of them together, where
+    the sender says how it is done; that one has "pieces", stands in "wholes" of index.json, and counts nowhere.
     "also_in": other official files (ids of official.json) that play the same rooms: done, it was in that whole file
     when it was played in the real game; stuck, it does not work there as it is; waiting, not played there yet.
 GET ${o}/api/next/chapters/3b.json    one chapter: timings, every official improvement, and
@@ -115,6 +117,8 @@ GET ${o}/api/next/<编号>.json
     带 caught_up 的，原来快 was_frames 帧，官方后来也做了其中几间，frames 只算剩下的。
     带 made_on 的是有人在这里的收录版上接着改的，frames 只算比那一份快几帧。
     merged 说收录版里有没有它：now 现在有，before 以前有、现在换成了别的走法，not_yet 还没并进去。
+    带 sent_with 的是一份稿子拆成的几条之一，单独套也走得完：whole 是交来的那一份，怎么省的写在那里。那一份带 pieces，
+    放在 index.json 的 wholes 里，不另外算数。
     also_in 是它还能放进哪些整局、收集、金草莓，写的是 official.json 里的 id：done 用上了，整份在真实游戏里放过，
     stuck 直接换进去走不通，waiting 按键一样、还没整份放过。
 GET ${o}/api/next/chapters/3b.json    一章：计时，官方每一次变快，versions 是每一版收录版

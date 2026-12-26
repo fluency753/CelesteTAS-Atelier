@@ -4,7 +4,7 @@ import { again, header, signIn } from './account.js'
 import { get, type Head, type PersonPage } from './api.js'
 import { Refused, ask, whoami } from './ask.js'
 import { LIMITS, type Me, type Mine, type Sent } from './desk.js'
-import { $, INDEX, about, byId, day, empty, esc, rev, type Html } from './parts.js'
+import { $, INDEX, about, byId, day, empty, esc, rev, titled, type Html } from './parts.js'
 import { moved, playNow, relist, unlisted } from './review.js'
 import { told } from './send.js'
 
@@ -122,6 +122,12 @@ export async function person<Tab extends string>(
     (s) => open.filter((e) => e.stage === s).length,
   )
   const news = told()
+  // The lists have these in pieces. They can only be taken back as they were sent in.
+  const split = (INDEX.wholes ?? []).filter((e) => mine.has(e.id))
+  const whole = split.map(
+    (e) =>
+      `<p class="found"><a href="#mine-${esc(e.id)}">${titled(e.id)}</a> 拆成了 ${e.pieces.length} 条，分开列在下面。要撤回，到交来的那一份里撤。</p>`,
+  )
   // The name in our own list, where that is another one.
   const signs = Object.entries(INDEX.people ?? {}).flatMap(([sign, name]) =>
     name === (found?.name ?? who) && sign !== name ? [sign] : [],
@@ -141,7 +147,7 @@ export async function person<Tab extends string>(
     head: `<h1 class="person" tabindex="-1">${esc(found?.name ?? who)}</h1>${signs.length ? `<p>署名写作 ${signs.map(esc).join('、')}。</p>` : ''}${own ? `<p>${news}这是你的主页，别人只看得到公开的。${state}${own.suspended ? '<b>这个账号停用了，只能看。</b>' : ''}</p>` : ''}`,
     html: `${own ? ways(own) : ''}${sums(p)}
 ${open.length ? `<h2>还没公开的</h2>${unlisted(open)}` : ''}
-${es.length ? `${open.length ? '<h2>公开的</h2>' : ''}${tabs(es, tab, here, '/')}<p class="found">新的在前。</p>` : ''}
+${es.length ? `${open.length ? '<h2>公开的</h2>' : ''}${tabs(es, tab, here, '/')}<p class="found">新的在前。</p>` : ''}${whole.join('')}
 ${hit.length ? list(hit, false, (e) => (mine.has(e.id) ? '#mine-' + e.id : '#' + e.id)) : own && open.length && !es.length ? '' : none}
 ${own && es.length + open.length ? '<p class="next"><a class="btn" href="#submit">再交一份</a></p>' : ''}
 ${own ? asking(own) : ''}`,

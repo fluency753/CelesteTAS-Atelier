@@ -271,6 +271,9 @@ export type Mine = {
     by?: string
     /** Its address on the site, when a visitor sent it in. */
     sent?: string
+    /** Which one it is, where that was several changes, and the file of ours that `text` was made from. */
+    nth?: number
+    under?: string
   }[]
 }
 /** Writes the folder the way the maintainers of the list do. */
@@ -306,6 +309,8 @@ export async function folder(dir: string, repo: Repo, mine: Mine[], words: strin
         单处文件: c.single ?? '',
         状态: c.state ?? '在用',
         编号: c.sent,
+        第几条: c.nth,
+        照收录版: c.under && { 帧: clockOf(c.under)!.帧, sha256: hash(c.under) },
       })),
       核对: { 实机: '通过 2030-01-04' },
       附属文件: id === '5A' ? ['5S.tas'] : [],

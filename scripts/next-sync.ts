@@ -1,4 +1,5 @@
 // Compares the rows worked out from the folder with what the database has, and writes the difference.
+import { gunzipSync } from 'node:zlib'
 import type { Pool } from 'pg'
 import type { Spot } from '../next/api.js'
 import { BASELINES } from '../next/baselines.js'
@@ -32,7 +33,7 @@ const brief = (e: Entry): Brief => {
   const { id, chapter, rooms, part, order, frames, status, how, by, base, before, after } = e
   const { taken, alone, with: others, gap, gap_size, done_by, on, plays_through } = e
   const all = { id, chapter, rooms, part, order, frames, status, how, by, base, before, after, taken }
-  return { ...all, alone, with: others, gap, gap_size, done_by, on, plays_through }
+  return { ...all, alone, with: others, gap, gap_size, done_by, on, plays_through, split: e.split }
 }
 const detail = (e: Entry): Detail => {
   const { detail, caught, flag, alone_note, checked_with, blocks, places, starts, download, tried, sure } = e
@@ -77,6 +78,8 @@ const NAMES: Record<string, string> = {
   commands: '指令表',
   run: '整份实机的结果',
   not: '走不通的几处',
+  gone: '被后来的换掉的几处',
+  split: '拆成几条',
 }
 const differ = (a: object, b: object) => {
   const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])]
@@ -145,6 +148,11 @@ export async function load(db: Pool, folder?: string) {
   }
 }
 export type Stored = Awaited<ReturnType<typeof load>>
+/** What a visitor sent in and is on the site, as it came. */
+export const theirsOf = (db: Pool) => async (id: string) => {
+  const [row] = (await db.query('select body from atelier_desk.listed where id=$1', [id])).rows
+  return row?.body && gunzipSync(row.body as Buffer).toString()
+}
 /** One of the files, by its checksum. The folder no longer has that of a change the official version has by now. */
 export const fileOf = (db: Pool) => async (sha: string) =>
   (await db.query('select body from atelier_next.files where sha=$1', [sha])).rows[0]?.body as
@@ -179,7 +187,7 @@ function compare<T>(want: Map<string, T>, have: Map<string, unknown>, same: (a: 
 function remember(rows: Rows, have: Stored, entries: Plan['entries']) {
   const { by, add, change } = log({ entries }, rows, have)
   /** What it saved before, with those that it took the place of: it covers their rooms. */
-  const lost = entries.gone.map((id) => have.entries.get(id)!).filter((e) => e.status !== 'lead')
+  const lost = entries.gone.map((id) => have.entries.get(id)!).filter((e) => e.status !== 'lead' && !e.split)
   const before = (e: { chapter: string; rooms: string[]; was?: number }) => {
     const those = lost.filter((l) => l.chapter === e.chapter && l.rooms.every((r) => e.rooms.includes(r)))
     if (e.was === undefined && !those.length) return {}
@@ -323,14 +331,16 @@ export function log(p: Pick<Plan, 'entries'>, rows: Rows, have: Stored, remove =
     if (is.status === 'lead') return told(was) !== told(is)
     return plain(keysOf(was)) !== plain(keysOf(is)) && plain(was.after) !== plain(is.after)
   }
+  /** Not one of several that somebody sent in at once. What was sent in is told as it came. */
+  const own = (id: string) => !(entries.get(id) ?? have.entries.get(id))?.split
   return {
     by: rows.uploader,
-    add: spots([...p.entries.add, ...joined(rows, have)], new Map([...have.sent, ...entries]), chapters),
-    change: spots(p.entries.change.filter(other), entries, chapters).map((e) => ({
+    add: spots([...p.entries.add.filter(own), ...joined(rows, have)], new Map([...have.sent, ...entries]), chapters), // prettier-ignore
+    change: spots(p.entries.change.filter(own).filter(other), entries, chapters).map((e) => ({
       ...e,
       was: have.entries.get(e.id)!.frames,
     })),
-    gone: spots(remove ? p.entries.gone : [], have.entries, have.chapters),
+    gone: spots(remove ? p.entries.gone.filter(own) : [], have.entries, have.chapters),
     files: rows.chapters.flatMap(({ id, ours: [file] }) => {
       const [old] = have.chapters.get(id)?.ours ?? []
       if (!file || file.frames === old?.frames) return []
@@ -348,7 +358,8 @@ export function describe(p: Plan, rows: Rows, have: Stored, remove = false) {
   const entry = new Map(rows.entries.map((e) => [e.id, e]))
   const line = (e: Entry) => {
     const where = `${e.chapter} ${e.rooms.join('、')}${e.part ? '，' + e.part : ''}`
-    return `${where}  ${e.status === 'lead' ? '可能省 ' : '-'}${e.frames}f  ${e.how}`
+    const how = e.split ? `${e.split.of} 拆成的第 ${e.split.nth} 条，一共 ${e.split.all} 条` : e.how
+    return `${where}  ${e.status === 'lead' ? '可能省 ' : '-'}${e.frames}f  ${how}`
   }
   const { add, change, gone } = p.entries
   const left = remove ? '删掉' : '清单里没有了'

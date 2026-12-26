@@ -1496,6 +1496,24 @@ pre.code {
   font-size: 14px;
   color: var(--sub);
 }
+/* One below the other: some have many rooms. */
+.pieces.split {
+  grid-template-columns: 1fr;
+  margin-bottom: 18px;
+}
+.pieces.split a {
+  font-size: 17px;
+  min-width: 0;
+}
+.pieces.split .r {
+  font-size: inherit;
+  color: inherit;
+}
+.pieces.split .fr {
+  flex: none;
+  font-size: 19px;
+  color: light-dark(#17843a, #8bedab);
+}
 /* What came when: a line for each chapter, with its time before and after and the places it comes from. */
 .batch {
   padding: 14px 16px 16px;

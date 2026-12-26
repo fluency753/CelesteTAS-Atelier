@@ -208,7 +208,10 @@ export async function knownOf(sql: Sql, github: Fetch): Promise<Known> {
     [SENDABLE],
   )
   const chapters = await rows<{ d: Chapter | Other }>('select d from atelier_next.chapters')
-  const ours = await rows<{ brief: Brief }>('select brief from atelier_next.entries')
+  // Of what was sent in and is in pieces now, the whole is among the others.
+  const ours = await rows<{ brief: Brief }>(
+    "select brief from atelier_next.entries where not brief ? 'split'",
+  )
   const sent = await rows<{ id: string; entry: Brief; sender: string; played: boolean }>(
     `select id,entry,sender,played from atelier_desk.listed where kind='tas' order by id collate "C"`,
   )
