@@ -261,10 +261,11 @@ export function page(
   const place = new Map(now.rooms.map(([room, hash, ...at]) => [room, { hash, at }]))
   const before = new Map(e.before)
   /** How far a line of the base has moved in today's file. null when the room is not the same there. Of a room that
-   *  begins in another file nobody knows, unless nothing has changed at all. */
+   *  begins in another file nobody knows, unless nothing has changed at all. Nor of one that is only written in
+   *  another way, with the same keys: that is not among the changed ones, so its place is not known. */
   const moved = ({ room, file }: Block) => {
-    const was = e.places[room]
-    if (file !== was[0]) return now.text === e.base.text ? 0 : null
+    const was: Detail['places'][string] | undefined = e.places[room]
+    if (file !== was?.[0]) return now.text === e.base.text ? 0 : null
     const is = place.get(room)
     const same = is?.hash === before.get(room) && is?.at[0] === was[0] && is.at[2] === was[2]
     return same ? is.at[1] - was[1] : null

@@ -1349,6 +1349,28 @@ test('a golden run reads from the folder above it', async () => {
   const other = text.replace('Read,', 'Read,../3B,lvl_r-02,lvl_r-03\nRead,')
   eq((await no(again(Kai, await now(one.id), file(other, { chapter: '3AG' })), 422)).code, 'LINE_NOT_ALLOWED')
 })
+test('a room that is only written in another way: the page opens, and says what else changes there', async () => {
+  await clean()
+  // r-01 is a frame shorter. In r-03 it is the same keys on two lines, or with a line that does nothing.
+  const first = line('3B', 2)
+  const [n, ...keys] = first.split(',')
+  const halves = [[`${+n - 1}`, ...keys].join(','), ['1', ...keys].join(',')]
+  for (const lines of [halves, [first, '0']]) {
+    const text = change(faster('3B'), [[first, lines]], 0)
+    const one = await give(Kai, file(text))
+    eq((await sent(Kai, one.id)).entry!.rooms, ['r-01'])
+    await ok(decide(Admin, one, true))
+    const there = await get<Page>(one.id + '.json')
+    eq(there.rooms, ['r-01'])
+    eq(there.compare.map((c) => c.room), ['r-01']) // prettier-ignore
+    eq(there.changes!.map((c) => [c.room, c.fits_official_now]), [['r-01', true], ['r-03', true]]) // prettier-ignore
+    const { from, to, old, new: is } = there.changes![1]
+    eq([old, is], [[first], lines])
+    const whole = split(official('3B')).map((l) => l.trim())
+    eq(whole.slice(from - 1, to), [first])
+    await ok(withdraw(Kai, await now(one.id)))
+  }
+})
 test('one that collects something can change many rooms at once, and a chapter cannot', async () => {
   await clean()
   // 40 rooms, and 45 lines of each of them.
