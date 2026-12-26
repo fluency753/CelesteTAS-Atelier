@@ -10,7 +10,7 @@ import { people, users } from '../scripts/fixtures.js'
 import { local } from '../scripts/local.js'
 import { Refused, build } from '../scripts/next-build.js'
 import { asAccount, move } from '../scripts/next-move.js'
-import { addTables, byUrl, keep } from '../scripts/next-online.js'
+import { SINCE, addTables, byUrl, keep } from '../scripts/next-online.js'
 import { load, missing, plan, write } from '../scripts/next-sync.js'
 import { CA } from '../server/ca.js'
 import { hash } from '../server/core.js'
@@ -165,6 +165,10 @@ test('the site moves to an empty database at another host', async (t) => {
       const { rows } = await now.query('select name from atelier_archive.files order by name')
       eq(rows.map((r) => r.name).sort(), names)
       eq((await now.query('select mode from atelier_desk.state')).rows, [{ mode: 'paused' }], 'nothing else')
+      // The command makes all of them, and once more does no harm.
+      await now.query('drop table atelier_desk.drawn')
+      for (const migration of [...SINCE, ...SINCE]) await addTables(at, migration)
+      eq((await mine.query('select from atelier_desk.drawn')).rowCount, 0)
       await now.end()
       await mine.end()
     },

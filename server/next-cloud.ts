@@ -10,6 +10,7 @@ import { Problem } from './core.js'
 import { again, framesNow, type Known } from './next-check.js'
 import type { Brief, Detail } from './next-data.js'
 import { apply, diff, type Files } from './next-diff.js'
+import type { Track } from './next-routes.js'
 import { officialText, roomsNow, type Text } from './next-official.js'
 import {
   Answer,
@@ -39,6 +40,9 @@ export function cloudOf(env: Record<string, string | undefined>): Cloud | undefi
 export const PATIENCE = 60_000
 export const LOST = 40_000
 export const A_DAY = 120_000
+/** The same for the picture of a file that was let in: how long somebody waits for it, and the most that it takes.
+ *  It is nice to have, so it leaves enough of the day to play one more file. */
+export const DRAWING = { patience: 30_000, lost: 25_000, a_day: A_DAY - LOST }
 
 export type Question = { chapter: string; lines: string[]; official: Text & { path: string } }
 /** Both files as they were played, and by which version. */
@@ -56,7 +60,32 @@ const Said = z.discriminatedUnion('ok', [
   }),
   z.object({ ok: z.literal(false), failed: z.enum(['cut', 'play', 'memory', 'time']), server: Server }),
 ])
-/** Never throws, and what it says has neither the secret nor anything of the file in it. */
+/** One question to a program in the cloud. `lost`: what it counts for when nobody answers. Never throws, and what it
+ *  says has neither the secret nor anything of the file in it. */
+async function ask<T extends { server: z.infer<typeof Server> }>(
+  { key }: Cloud,
+  url: string | URL,
+  body: object,
+  shape: z.ZodType<T>,
+  lost: number,
+  signal: AbortSignal,
+): Promise<{ took: number; data?: T; why?: string }> {
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+      ...{ body: JSON.stringify(body), signal, redirect: 'error' },
+    })
+    // Turned away at the door, it was not played.
+    if (!res.ok) return { took: res.status < 500 ? 0 : lost, why: `status ${res.status}` }
+    const said = shape.safeParse(await res.json())
+    if (!said.success) return { took: lost, why: 'an answer nobody understands' }
+    const { ms, waited_ms } = said.data.server
+    return { took: Math.max(0, Math.ceil(ms - waited_ms)), data: said.data }
+  } catch {
+    return { took: lost, why: signal.aborted ? 'too late' : 'no answer' }
+  }
+}
 export async function put(cloud: Cloud, q: Question, signal: AbortSignal): Promise<Reply> {
   const text = (lines: string[]) => lines.join('\n')
   const [sent, official] = [q.lines, q.official.lines].map((l) => asPlayed(q.chapter, l, q.official))
@@ -64,27 +93,34 @@ export async function put(cloud: Cloud, q: Question, signal: AbortSignal): Promi
   const reads = Object.entries(official.reads)
     .map(([path, lines]) => [basename(path), text(lines)])
     .filter(([name]) => name !== q.chapter + '.tas')
-  const body = JSON.stringify({
+  const body = {
     ...{ chapter: q.chapter, tas: text(sent.lines), base: text(official.lines) },
     ...(reads.length > 0 && { reads: Object.fromEntries(reads) }),
-  })
-  try {
-    const res = await fetch(cloud.url, {
-      method: 'POST',
-      headers: { Authorization: 'Bearer ' + cloud.key, 'Content-Type': 'application/json' },
-      ...{ body, signal, redirect: 'error' },
-    })
-    // Turned away at the door, it was not played.
-    if (!res.ok) return { took: res.status < 500 ? 0 : LOST, why: `status ${res.status}` }
-    const said = Said.safeParse(await res.json())
-    if (!said.success) return { took: LOST, why: 'an answer nobody understands' }
-    const { data } = said
-    const took = Math.max(0, Math.ceil(data.server.ms - data.server.waited_ms))
-    if (!data.ok) return { took, why: data.failed }
-    return { took, played: { ...data.runs, sim: CLOUD + data.version.commit } }
-  } catch {
-    return { took: LOST, why: signal.aborted ? 'too late' : 'no answer' }
   }
+  const { took, data, why } = await ask(cloud, cloud.url, body, Said, LOST, signal)
+  if (!data) return { took, why }
+  if (!data.ok) return { took, why: data.failed }
+  return { took, played: { ...data.runs, sim: CLOUD + data.version.commit } }
+}
+
+const Drew = z.discriminatedUnion('ok', [
+  z.object({
+    ok: z.literal(true),
+    route: z.looseObject({ 格式: z.literal('celeste-route/2') }),
+    server: Server,
+  }),
+  z.object({ ok: z.literal(false), failed: z.string().max(40).default('?'), server: Server }),
+])
+/** The route through some rooms, by their labels in the file, which comes with all that it reads written out. The
+ *  program for that is beside the one that plays files. */
+export async function route(
+  cloud: Cloud,
+  q: { chapter: string; tas: string; rooms: string[] },
+  signal: AbortSignal,
+): Promise<{ took: number; track?: Track; why?: string }> {
+  const { took, data, why } = await ask(cloud, new URL('route', cloud.url), q, Drew, DRAWING.lost, signal)
+  if (!data) return { took, why }
+  return data.ok ? { took, track: data.route as unknown as Track } : { took, why: data.failed }
 }
 
 /* ---------- what came of it ---------- */

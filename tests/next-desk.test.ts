@@ -308,7 +308,7 @@ const PRIVATE = (id = '2b-r-03-x1y2', rev = 1): [method: string, path: string, b
 ]
 
 /* ---------- the database ---------- */
-const TABLES = ['003-desk.sql', '005-people.sql']
+const TABLES = ['003-desk.sql', '005-people.sql', '006-drawn.sql']
   .map((file) => readFileSync(new URL('../migrations/' + file, import.meta.url), 'utf8'))
   .join('\n')
 const row = async (id: string) =>

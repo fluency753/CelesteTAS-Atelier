@@ -6,7 +6,14 @@ import { join, resolve } from 'node:path'
 import { DB, pool } from '../server/store.js'
 
 export async function migrate(db: DB) {
-  for (const file of ['001.sql', '002-next.sql', '003-desk.sql', '004-archive.sql', '005-people.sql'])
+  for (const file of [
+    '001.sql',
+    '002-next.sql',
+    '003-desk.sql',
+    '004-archive.sql',
+    '005-people.sql',
+    '006-drawn.sql',
+  ])
     await db.pool.query(readFileSync(new URL('../migrations/' + file, import.meta.url), 'utf8'))
 }
 

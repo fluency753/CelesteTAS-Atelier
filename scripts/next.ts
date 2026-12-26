@@ -20,7 +20,7 @@
 //   npm run next -- failed <id> "<reason>"   takes one that did not off the list, back to who sent it
 //   npm run next -- people                   says whose the names in our own credits are, and who the keepers are
 //   npm run next -- people sign <name> <public name of the account>   (also: unsign, keep, unkeep)
-//   npm run next -- people tables            makes the tables for that in the public database
+//   npm run next -- tables                   makes the tables in the public database that came after the move
 //   npm run next -- judge                    plays the files that wait on the simulator of this computer, and
 //                                            lets in those that do what they say
 //
@@ -40,7 +40,7 @@ import { Refused, build, type Extra } from './next-build.js'
 import { inWords } from './next-copy.js'
 import { MODES, NOT_YET, count, desk, failed, played, turn, useless, waiting } from './next-desk.js'
 import { history } from './next-history.js'
-import { account, addTables, asOwner, byUrl, fill, keep, online, putBack } from './next-online.js'
+import { SINCE, account, addTables, asOwner, byUrl, fill, keep, online, putBack } from './next-online.js'
 import { judge, kept } from './next-judge.js'
 import { HOW, people } from './next-people.js'
 import {
@@ -278,25 +278,25 @@ try {
       await judge(db, { folder: extraAt, write: flag('write'), hold: flag('hold'), say })
       return []
     })
+  } else if (command === 'tables') {
+    if (!flag('online')) throw new Refused('只有线上的库要这样加表。这台电脑上的，开站的时候自己会加')
+    if (!flag('write'))
+      say(`会在线上的库里跑 ${SINCE.join('、')}：缺的表加上，有的不动。确定的话，加上 --write 再跑一遍。`)
+    else {
+      for (const migration of SINCE) await addTables(extraAt, migration)
+      say('加好了。')
+    }
   } else if (command === 'people') {
-    if (folder === 'tables') {
-      if (!flag('online')) throw new Refused('只有线上的库要这样加表。这台电脑上的，开站的时候自己会加')
-      if (!flag('write')) say('会在线上的库里加三张空表，别的都不动。确定的话，加上 --write 再跑一遍。')
-      else {
-        await addTables(extraAt, '005-people.sql')
-        say('加好了。')
-      }
-    } else
-      await on(async (db) => {
-        if (!flag('online') || !flag('write') || !folder) return people(db, given, flag('write'))
-        const owner = asOwner(extraAt, '改这几张表要用管理账号，这台电脑上没有')
-        return people(owner, given, true).finally(() => owner.end())
-      })
+    await on(async (db) => {
+      if (!flag('online') || !flag('write') || !folder) return people(db, given, flag('write'))
+      const owner = asOwner(extraAt, '改这几张表要用管理账号，这台电脑上没有')
+      return people(owner, given, true).finally(() => owner.end())
+    })
   } else
     throw new Refused(
       '可用的命令：sync <清单文件夹>，history <官方仓库副本>，account <项目编号> <地区>，backup，' +
         'restore <备份文件夹>，desk [off|paused|open]，waiting <空文件夹>，played <编号>…，count <编号> <房间> <帧数> <并之前> <照哪一份>，failed <编号> "<原因>"，' +
-        'judge，' +
+        'judge，tables，' +
         HOW,
     )
 } catch (e) {

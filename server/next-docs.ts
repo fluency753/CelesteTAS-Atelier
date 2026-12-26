@@ -10,7 +10,7 @@ const PLAYED = {
       ? `It is played on a simulator:
    POST ${o}/api/next/submissions/<id>/judge right after sending it, without a body. That takes
    seconds, a minute at most, and answers with what submissions.json has about it. "stage" is "listed": it got to
-   the end alive in the time it claims, and is on the site. "simulated" says "passed" and it still waits: only what
+   the end alive in the time it claims, and is on the site, a chapter with a picture of the way it goes. "simulated" says "passed" and it still waits: only what
    it saves in our file has to be counted, then it is. "failed" or "unsure": "reason" says why. Put it right with
    PUT and ask again, or it waits for an administrator. No "simulated": nobody could play it now. It is played
    later, do not send it again. A lead always waits for an administrator, and so does 9NMG: no simulator can tell
@@ -23,7 +23,7 @@ const PLAYED = {
     cloud
       ? `交完马上 POST ${o}/api/next/submissions/<编号>/judge，不用带内容，当场用模拟器从头放一遍。
    一般几秒，最多一分钟，答的和 submissions.json 里的那一条一样：
-   stage 是 listed 的，放通过了，已经公开。simulated 里 is 是 passed、stage 还是 waiting 的，也放通过了，
+   stage 是 listed 的，放通过了，已经公开，单章的页面上有画面。simulated 里 is 是 passed、stage 还是 waiting 的，也放通过了，
    只差算并进收录版快几帧，算好就公开。is 是 failed 或者 unsure 的，reason 写着为什么：改好用 PUT 再交，
    再请求一次；不改就等管理员看。没有 simulated 的，这会儿放不了，晚点会自动放，不用再交。
    线索都是管理员看过才公开。9NMG 也是：用没用大漏洞，模拟器看不出来。`
@@ -333,13 +333,20 @@ export function openapi(origin: string, cloud = false) {
   )
   add('get', '/submissions/{id}/file.tas', 'The file that was sent.', { token: true, type: 'text/plain' })
   add('put', '/submissions/{id}', 'Sends it once more, put right. Needs rev.', { ...receipt, body: form })
-  if (cloud)
+  if (cloud) {
     add(
       'post',
       '/submissions/{id}/judge',
       'Has a file played now, and answers with it as in submissions.json: listed, or "simulated" says what is wrong. Without "simulated" it is played later.',
       { token: true },
     )
+    add(
+      'post',
+      '/submissions/{id}/draw',
+      'Has the rooms of one drawn that is listed, and says whether they are. Of chapters only. With a token /judge does it as well.',
+      { token: true },
+    )
+  }
   add('post', '/submissions/{id}/withdraw', 'Takes it back. The file and the words are deleted.', {
     ...receipt,
     body: { type: 'object', required: ['rev'], properties: { rev: whole } },

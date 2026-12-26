@@ -8,7 +8,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { inspect } from 'node:util'
 import { fileURLToPath } from 'node:url'
-import type { FilePage, Index, Page } from '../next/api.js'
+import { gzipSync } from 'node:zlib'
+import type { FilePage, Index, Page, Piece } from '../next/api.js'
 import { baseline } from '../next/baselines.js'
 import { clock, fingerprints, flat, rooms, split, times } from '../next/core.js'
 import type { Sent, SentPage } from '../next/desk.js'
@@ -18,12 +19,14 @@ import { count } from '../scripts/next-desk.js'
 import { CAPS, config, judge } from '../scripts/next-judge.js'
 import { hash, uid } from '../server/core.js'
 import { makeApp } from '../server/http.js'
-import { A_DAY, LOST, cloudOf, put } from '../server/next-cloud.js'
+import { A_DAY, DRAWING, LOST, cloudOf, put } from '../server/next-cloud.js'
 import type { Older, Ours } from '../server/next-data.js'
+import { undraw } from '../server/next-drawn.js'
+import { cut, type Track } from '../server/next-routes.js'
 import { CHAPTERS, saveOfficial } from '../server/next-official.js'
 import { DB, pool } from '../server/store.js'
-import { cloud } from './next-cloud.js'
-import { ROOMS, at, change, tas, timed, world } from './next-world.js'
+import { cloud, drawnBy, type Drawing } from './next-cloud.js'
+import { ROOMS, at, change, route, tas, timed, world } from './next-world.js'
 import { put as putRow } from './rows.js'
 
 const eq: (a: unknown, b: unknown, why?: string) => void = assert.deepEqual
@@ -174,7 +177,7 @@ beforeEach(async () => {
   await db.query('delete from atelier_desk.submissions')
   await db.query('delete from atelier.quotas')
   for (const id of CHAPTERS) await ours(id)
-  Object.assign(sky, { asked: [], first: undefined, key: KEY })
+  Object.assign(sky, { asked: [], first: undefined, key: KEY, drawn: [], draw: undefined })
 })
 
 /* ---------- let in at once ---------- */
@@ -275,6 +278,146 @@ test('a better one of the same person takes the place of the first', async () =>
   eq((await played(better)).stage, 'listed')
   eq([(await row(first)).stage, (await row(first)).log.at(-1).to], ['withdrawn', better])
   eq((await ask<Index>({}, 'index.json?quick=1')).answer.moved, { [first]: better })
+})
+
+/* ---------- its picture ---------- */
+const draw = async (id: string, who = Lin) =>
+  (await ask<{ drawn: boolean }>(who, `submissions/${id}/draw`, {})).answer.drawn
+/** Where the page says that the way through a room is, as visitors see it. */
+const routeIn = async (id: string, room: string) => {
+  const { compare } = (await ask<Page>({}, id + '.json')).answer
+  return compare.find((r) => r.room === room)!.versions.find((v) => v.id === 'new')!.route
+}
+const drawnRows = async () => (await db.query('select sha from atelier_desk.drawn')).rows.length
+test('let in, its rooms are drawn, and gone with it', async () => {
+  sky.draw = (q) => ({ body: drawnBy(q) })
+  await db.query('insert into atelier_next.maps(chapter,room,sha,body) values ($1,$2,$3,$4)', [
+    ...['2B', 'r-02', 'a'.repeat(12)],
+    gzipSync(JSON.stringify({ name: 'r-02', x: 0, y: 0, w: 320, h: 184, solids: [], ents: [] })),
+  ])
+  const text = faster(official('2B'), 'r-02', 2)
+  const id = await send(text)
+  // Nothing of one that still waits.
+  eq([await draw(id), sky.drawn], [false, []])
+  await played(id)
+  eq(await routeIn(id, 'r-02'), undefined)
+  const [before, { rev }] = [await used(), (await ask<Index>({}, 'index.json?quick=1')).answer]
+  eq(await draw(id), true)
+  eq(sky.drawn, [{ chapter: '2B', tas: text, rooms: ['r-02'] }])
+  eq([(await used()) - before, (await ask<Index>({}, 'index.json?quick=1')).answer.rev], [20, rev + 1])
+  const at = await routeIn(id, 'r-02')
+  assert.match(at!, new RegExp(`^${hash(text).slice(0, 12)}-[0-9a-f]{6}/0$`))
+  const page = (await ask<Page>({}, id + '.json')).answer
+  eq(page.compare.map((r) => [r.room, r.map]), [['r-02', 'a'.repeat(12)]]) // prettier-ignore
+  const seen = await app.request(`/api/next/routes/${at}.json`)
+  const piece = (await seen.json()) as Piece
+  // The same as cut out of a route through all of it.
+  const whole = cut(
+    route('2B', text, {}, '章节计时') as unknown as Track,
+    flat(split(text), {}, '2B.tas'),
+    new Map(),
+  )
+  eq(piece, JSON.parse(JSON.stringify(whole.visits[1].body)))
+  eq([seen.status, seen.headers.get('Cache-Control')], [200, 'public, max-age=0, s-maxage=60'])
+  eq((await app.request(`/api/next/routes/${at!.replace('/0', '/1')}.json`)).status, 404)
+  // Once is enough, and only for whoever sent it.
+  eq([await draw(id), sky.drawn.length], [true, 1])
+  eq((await ask(Kai, `submissions/${id}/draw`, {})).status, 404)
+  await db.query("update atelier_desk.state set mode='off'")
+  eq((await app.request(`/api/next/routes/${at}.json`)).status, 404)
+  await db.query("update atelier_desk.state set mode='open'")
+  eq((await ask(Lin, `submissions/${id}/withdraw`, { rev: 2 })).status, 200)
+  eq([(await app.request(`/api/next/routes/${at}.json`)).status, await drawnRows()], [404, 0])
+
+  // An administrator sends one back. Its owner can put another file there.
+  const other = await send(faster(official('2B'), 'r-02', 3))
+  await played(other)
+  eq([await draw(other), await drawnRows()], [true, 1])
+  const no = { rev: 2, accept: false, reason: '再看一眼这里' }
+  eq((await ask(Admin, `submissions/${other}/decision`, no)).status, 200)
+  eq([await drawnRows(), await draw(other)], [0, false])
+  await db.query('delete from atelier_next.maps')
+})
+test('what a sync brings is shown instead, and takes the other one away', async () => {
+  sky.draw = (q) => ({ body: drawnBy(q) })
+  const text = faster(official('2B'), 'r-02', 2)
+  const id = await send(text)
+  await played(id)
+  await draw(id)
+  const [sha, first] = [hash(text).slice(0, 12), await routeIn(id, 'r-02')]
+  const d = { made: 'x', source: 'atelier', frames: 1, labels: { 'r-02': 0 }, rooms: ['r-02'], without: [] }
+  await db.query('insert into atelier_next.tracks(sha,chapter,d) values ($1,$2,$3)', [sha, '2B', d])
+  await db.query('insert into atelier_next.track_rooms(sha,n,body) values ($1,0,$2)', [sha, gzipSync('{"synced":1}')]) // prettier-ignore
+  const now = await routeIn(id, 'r-02')
+  assert.notEqual(now, first)
+  const seen = await app.request(`/api/next/routes/${now}.json`)
+  eq([await seen.json(), /immutable/.test(seen.headers.get('Cache-Control')!)], [{ synced: 1 }, true])
+  await undraw(db)
+  eq([await drawnRows(), await draw(id), sky.drawn.length], [0, true, 1])
+  await db.query('delete from atelier_next.tracks where sha=$1', [sha])
+})
+test('a chapter that reads another file is drawn with that written out', async () => {
+  sky.draw = (q) => ({ body: drawnBy(q) })
+  const id = await send(faster(official('5A'), 'a-01', 1))
+  await played(id)
+  eq(await draw(id), true)
+  const [{ tas, rooms: want }] = sky.drawn
+  assert.doesNotMatch(tas, /^Read/m)
+  eq([want, keysOf(tas)], [['a-01'], fingerprints(rooms(flat(split(faster(official('5A'), 'a-01', 1)), { '5S.tas': split(official('5S')) }, '5A.tas')))]) // prettier-ignore
+})
+test('without a picture the file is in the list all the same', async () => {
+  const id = await send(faster(official('2B'), 'r-02', 2))
+  await played(id)
+  const before = await used()
+  const tries = () => db.query("delete from atelier.quotas where id like 'draw-try:%'")
+  const good = (q: Drawing) => drawnBy(q)
+  const bad: [what: string, answer: typeof sky.draw, took: number][] = [
+    ['there is no such program yet', undefined, 0],
+    ['it is broken', () => ({ status: 500 }), DRAWING.lost],
+    ['nobody understands it', () => ({ body: { ok: true, route: { 格式: 'celeste-route/1' } } }), DRAWING.lost],
+    ['it took too long', () => ({ body: { ok: false, failed: 'time', server: { ms: 20_010, waited_ms: 10 } } }), 20_000],
+    ['the route of another file', (q) => ({ body: good({ ...q, tas: q.tas.replace(/^ *(\d+)/m, '9') }) }), 20],
+    ['not one of the rooms', (q) => ({ body: good({ ...q, rooms: [] }) }), 20],
+    ['half of it is not there', (q) => ({ body: { ...good(q), route: { 格式: 'celeste-route/2' } } }), 20],
+  ] // prettier-ignore
+  let sum = before
+  for (const [what, answer, took] of bad) {
+    sky.draw = answer
+    eq([await draw(id), (await used()) - sum], [false, took], what)
+    sum += took
+    await tries()
+    if (sum > 40_000) {
+      await db.query('delete from atelier.quotas')
+      sum = 0
+    }
+  }
+  // Twice, and then it waits for the sync.
+  sky.draw = () => ({ status: 500 })
+  sky.drawn = []
+  await db.query('delete from atelier.quotas')
+  for (let i = 0; i < 3; i++) eq(await draw(id), false)
+  eq(sky.drawn.length, 2)
+  // It leaves room for one more file to be played.
+  await db.query('delete from atelier.quotas')
+  sky.draw = (q) => ({ body: drawnBy(q) })
+  await spends(A_DAY - LOST - DRAWING.lost + 1)
+  sky.drawn = []
+  eq([await draw(id), sky.drawn.length], [false, 0])
+  await db.query('delete from atelier.quotas')
+  await spends(A_DAY - LOST - DRAWING.lost)
+  eq([await draw(id), (await row(id)).stage], [true, 'listed'])
+})
+/** That much of the day is used up. */
+const spends = (ms: number) => new DB(db).quota('cloud', 'judge-ms', A_DAY, 86400, ms)
+test('a program gets the picture with the answer', async () => {
+  sky.draw = (q) => ({ body: drawnBy(q) })
+  const secret = uid('at')
+  await putRow(env.db, 'agents', { id: 'g_2', name: 'Tool', type: 'ai', owner: 'Lin', scopes: ['candidate:write'] }) // prettier-ignore
+  await putRow(env.db, 'tokens', { id: hash(secret), owner: 'Lin', agent: 'g_2', expires: new Date(Date.now() + 864e5).toISOString() }) // prettier-ignore
+  const tool = { token: secret }
+  const { answer } = await ask<{ id: string }>(tool, 'submissions', form(faster(official('2B'), 'r-02', 2)))
+  eq((await ask<Sent>(tool, `submissions/${answer.id}/judge`, {})).answer.stage, 'listed')
+  eq([sky.drawn.length, await drawnRows()], [1, 1])
 })
 
 /* ---------- files of other kinds ---------- */

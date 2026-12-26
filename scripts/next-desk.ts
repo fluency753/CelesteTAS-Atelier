@@ -12,6 +12,7 @@ import { Problem, hash, now } from '../server/core.js'
 import { again, fromFile } from '../server/next-check.js'
 import type { Brief, Detail, Entry } from '../server/next-data.js'
 import { COME_BACK } from '../server/next-desk.js'
+import { undraw } from '../server/next-drawn.js'
 import { moment, type Fetch } from '../server/next-official.js'
 import { counted } from '../server/next-verdict.js'
 import { Refused } from './next-build.js'
@@ -138,6 +139,7 @@ export async function failed(db: Pool, id: string, why: string, write: boolean) 
         [id, event({ what: 'failed', reason })],
       )
       await sql.query(COME_BACK, [id, event({ what: 'back' })])
+      await undraw(sql, id)
       await changed(sql)
     }
     return [

@@ -1,9 +1,11 @@
 // Cuts an exported route (one whole chapter, frame by frame) and a chapter's room maps into rooms.
-// Runs on the maintainer's machine only: the site stores and serves the finished pieces.
+// The sync does that with the routes of a list, and the site with one that was asked for in the cloud (next-drawn.ts).
 // The keys pressed are not copied into a piece. It says which line of the .tas each frame comes from.
+import { gzipSync } from 'node:zlib'
 import { areaOf } from '../next/areas.js'
 import { frames, rooms, type Line } from '../next/core.js'
-import { check } from '../server/core.js'
+import { check } from './core.js'
+import type { TrackInfo } from './next-data.js'
 
 type Runs<T extends unknown[]> = [row: number, ...T][]
 /** A route file as exported. A row is one frame of the game, counted from 0. */
@@ -336,5 +338,20 @@ export function cut(track: Track, lines: Line[], maps: Map<string, RoomMap>) {
     return [...left].flatMap(([id, { pressed, begun }]) =>
       pressed > 10 ? [begun ? `${id} 的前半` : id] : [],
     )
+  }
+}
+
+/** What is stored of a route that was cut. `only`: the rooms to keep of it, by their labels in the file. */
+export function kept(all: ReturnType<typeof cut>, only?: string[]) {
+  const labels = Object.entries(all.labels).filter(([id]) => !only || only.includes(id))
+  const visits = only ? [...new Set(labels.map(([, n]) => n))] : all.visits.map((_, n) => n)
+  return {
+    lost: only?.filter((id) => !(id in all.labels)) ?? [],
+    d: {
+      labels: Object.fromEntries(labels.map(([id, n]) => [id, visits.indexOf(n)])),
+      rooms: visits.map((n) => all.visits[n].name),
+      without: only ? [] : all.without,
+    } satisfies Partial<TrackInfo>,
+    pieces: visits.map((n) => gzipSync(JSON.stringify(all.visits[n].body), { level: 9 })),
   }
 }

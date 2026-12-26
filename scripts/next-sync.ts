@@ -12,6 +12,7 @@ import {
   type Other,
   type OurVersion,
 } from '../server/next-data.js'
+import { undraw } from '../server/next-drawn.js'
 import { checkOfficial, moment, saveOfficial, type Fetch, type Official } from '../server/next-official.js'
 import { Refused, type Rows } from './next-build.js'
 import { known } from './next-copy.js'
@@ -489,6 +490,7 @@ export async function write(db: Pool, p: Plan, rows: Rows, have: Stored, seeds: 
         [t.sha, t.pieces],
       )
     }
+    await undraw(sql)
     if (remove) {
       await sql.query('delete from atelier_next.entries where id=any($1)', [p.entries.gone])
       await sql.query('delete from atelier_next.files where sha=any($1)', [p.files.gone])

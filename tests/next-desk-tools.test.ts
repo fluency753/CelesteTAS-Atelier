@@ -80,7 +80,7 @@ test('what visitors sent in: the commands, their account and the backup', async 
     grant create on database hosted to host`)
   await root.end()
   // Here the tables come first and the account later. At the end it is the other way round.
-  for (const file of ['001.sql', '002-next.sql', '003-desk.sql', '005-people.sql'])
+  for (const file of ['001.sql', '002-next.sql', '003-desk.sql', '005-people.sql', '006-drawn.sql'])
     await host.query(migration(file))
   await accounts(new DB(host))
   await host.query(accountSql('secret'))
@@ -361,11 +361,18 @@ test('what visitors sent in: the commands, their account and the backup', async 
     const get = async <T>(path: string) => (await ask<T>('Kai', path)).answer
     const before = await kept()
     const { batches: was } = await get<Updates>('updates.json')
+    // Drawn in the cloud when they were let in. One that a sync has a route of is not needed any more.
+    const drawn = async () => (await host.query('select sha from atelier_desk.drawn order by sha')).rows
+    await host.query("insert into atelier_next.tracks(sha,chapter,d) values (repeat('a',12),'2B','{}')")
+    await host.query("insert into atelier_desk.drawn(sha,id,d,pieces) select repeat(x,12),$1,'{}','{}' from unnest(array['a','f']) x", [one]) // prettier-ignore
     // A sync that brings nothing but theirs is no news of ours.
     eq(await sync([...ours('r-01'), both()[2]]), [[], []])
     const first = (await get<Updates>('updates.json')).batches
     eq(first.map((b) => [b.at, b.files.length]), was.map((b) => [b.at, b.add[0].id === two ? 1 : b.files.length])) // prettier-ignore
     eq(await sync(both(one)), [['2b-r-01-2'], []], 'theirs has an address already')
+    eq(await drawn(), [{ sha: 'f'.repeat(12) }])
+    await host.query('delete from atelier_desk.drawn')
+    await host.query("delete from atelier_next.tracks where sha=repeat('a',12)")
     const { entries, chapters } = await get<Index>('index.json')
     const mineToo = ['Player A with Model X']
     eq(
@@ -771,7 +778,9 @@ test('what visitors sent in: the commands, their account and the backup', async 
     // One that was played before, and one that never was.
     for (const id of [one, await decide(unread, true)]) {
       const [was, before] = [await row(id), await rev()]
+      await host.query(`insert into atelier_desk.drawn(sha,id,d,pieces) values (left($1,12),$2,'{}','{}')`, [was.sha, id]) // prettier-ignore
       eq(run('failed', id, why, '--online', '--write').said.at(-1), '退回了。')
+      eq((await host.query('select from atelier_desk.drawn')).rowCount, 0)
       const is = await row(id)
       const { at, ...event } = is.log.at(-1)
       eq(event, { what: 'failed', reason: '第 3 间房 对不上' })
@@ -790,6 +799,8 @@ test('what visitors sent in: the commands, their account and the backup', async 
       await no(`insert into atelier_desk.submissions(id,owner,kind,chapter,d)
         values ('2b-r-02-mine','Lin','lead','2B','{}')`)
       await no("insert into atelier_desk.state(mode) values ('open')")
+      await no("insert into atelier_desk.drawn(sha,id,d,pieces) select 'aaaaaaaaaaaa',id,'{}','{}' from atelier_desk.submissions limit 1") // prettier-ignore
+      await no("update atelier_desk.drawn set d='{}'")
       for (const table of ['state', 'submissions'])
         for (const verb of ['delete from', 'truncate', 'drop table'])
           await no(`${verb} atelier_desk.${table}`)

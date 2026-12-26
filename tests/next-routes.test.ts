@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { areaOf, areas } from '../next/areas.js'
 import type { Entity, Piece } from '../next/api.js'
 import { flat, frames, split } from '../next/core.js'
-import { cut, mapOf, type RoomMap, type Track } from '../scripts/next-routes.js'
+import { cut, mapOf, type RoomMap, type Track } from '../server/next-routes.js'
 
 const eq: (a: unknown, b: unknown, why?: string) => void = assert.deepEqual
 const text =

@@ -10,7 +10,8 @@ import type { Archive, ArchivePart } from '../next/api.js'
 import { flat, frames, split } from '../next/core.js'
 import { hash, uid } from '../server/core.js'
 import { makeApp } from '../server/http.js'
-import { cloud } from './next-cloud.js'
+import type { Page as Entry } from '../next/api.js'
+import { cloud, drawnBy } from './next-cloud.js'
 import { change as edit } from './next-world.js'
 import { fill } from './next-site.js'
 import { ZIP } from './old-archive.js'
@@ -581,12 +582,29 @@ try {
     await p.getByRole('button', { name: '交上去' }).click()
     await desk.getByText('正在用模拟器从头放一遍，一般几秒出结果，最多一分钟。').waitFor()
     await fits(p, 'a file that is being played')
+    let paint = () => {}
+    const painted = new Promise<void>((ok) => (paint = ok))
+    sky.draw = async (q) => {
+      await painted
+      return { body: drawnBy(q) }
+    }
     done()
     await desk.getByText('过了，快 1 帧，已经进列表。').waitFor()
     assert.match(await desk.innerText(), /还差在真实游戏里从头放一遍/)
+    await desk.getByText('画面正在做，几秒就好。').waitFor()
     await fits(p, 'a file that got through')
+    const mine = new URL(p.url()).hash
     await desk.getByRole('link', { name: '看公开的那一页' }).click()
     await p.getByText('模拟器里从头放到尾过，还没过实机。').waitFor()
+    await p.getByText('选的这两版的路线还没导出，先只比按键。').waitFor()
+    paint()
+    await p.getByText('还没导出路线，图里只有这处的改法。').waitFor()
+    const at = `${there}/api/next/${new URL(p.url()).hash.slice(1)}.json`
+    const { compare } = (await (await p.request.get(at)).json()) as Pick<Entry, 'compare'>
+    assert.ok(compare[0].versions.find((v) => v.id === 'new')!.route)
+    await to('/' + mine)
+    await desk.getByText('画面做好了，就在下面。').waitFor()
+    sky.draw = undefined
 
     // Another kind of file. The page says which one it takes it for, and that can be put right.
     const [by, red] = [width > 999 ? 2 : 3, repo.at(repo.head, '3HC.tas')!]
@@ -637,6 +655,7 @@ try {
     await p.getByRole('heading', { name: two + '，快 2 帧' }).waitFor()
     await p.getByRole('button', { name: '交上去' }).click()
     await desk.getByText('过了，快 2 帧，已经进列表。').waitFor()
+    await desk.getByText('画面要等实机放过再有。').waitFor()
 
     // Nobody answers. It is not asked again before the page is loaded anew.
     gone = true

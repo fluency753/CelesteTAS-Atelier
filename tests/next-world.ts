@@ -158,7 +158,7 @@ export function change(text: string, edits: [from: string, to: string[]][], save
 }
 
 /** One frame of input is one row, the player walks right a pixel a frame, and rooms are 30 wide. */
-function route(chapter: string, text: string, reads: Reads, kind: string) {
+export function route(chapter: string, text: string, reads: Reads, kind: string) {
   const lines = flat(split(text), reads, chapter + '.tas')
   const input = frames(lines)
   const n = input.length
@@ -182,7 +182,7 @@ function route(chapter: string, text: string, reads: Reads, kind: string) {
     tas展开后行数: n,
     段: [{ 行: [0, n - 1] }],
     // The game has one name for a room, however often it is played.
-    房间: visits.map(([id, ...rows]) => [id.replace(/ \(\d+\)$/, ''), ...rows]),
+    房间: visits.map(([id, ...rows]): (typeof visits)[number] => [id.replace(/ \(\d+\)$/, ''), ...rows]),
     行号: [[0, 0]],
     插入: [],
     事件: visits.slice(1).map(([id, from]) => [from - 3, 'room', id.replace(/ \(\d+\)$/, '')]),

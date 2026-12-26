@@ -41,15 +41,18 @@ import { isFresh } from './login.js'
 import { already, fromFile, fromLead, type Known, type Made } from './next-check.js'
 import {
   A_DAY,
+  DRAWING,
   LOST,
   PATIENCE,
   bottom,
   judged,
   put,
+  route,
   type Cloud,
   type Outcome,
   type Player,
 } from './next-cloud.js'
+import { IS_DRAWN, canDraw, drawing, undraw } from './next-drawn.js'
 import { visitor, type Brief, type Detail } from './next-data.js'
 import { moment, type Fetch } from './next-official.js'
 import { tried } from './next-verdict.js'
@@ -721,6 +724,7 @@ export function deskRoutes(
              d=$2,log=$3,sha=null,body=null where id=$1`,
           [r.id, JSON.stringify({ entry: { rooms, frames } }), JSON.stringify(log)],
         )
+        await undraw(sql, r.id)
         if (r.stage !== 'listed') return
         await sql.query(COME_BACK, [r.id, JSON.stringify({ at, what: 'back' })])
         await changed(sql)
@@ -750,12 +754,12 @@ export function deskRoutes(
         throw e
       },
     )
-  const spend = (ms: number) => left('cloud', 'judge-ms', A_DAY, DAY, ms)
+  const spend = (ms: number, max = A_DAY) => left('cloud', 'judge-ms', max, DAY, ms)
   /** Takes as much of the day as one question can cost, so that of those that come in the same moment no more get
    *  through than there is room for. What it did not cost is given back once it is answered. */
-  async function take() {
-    if (await spend(LOST)) return true
-    await spend(-LOST)
+  async function take(ms = LOST, max = A_DAY) {
+    if (await spend(ms, max)) return true
+    await spend(-ms)
     return false
   }
   /** Has a file played and writes down what came of it. While it is played no connection to the database is held. */
@@ -821,25 +825,85 @@ export function deskRoutes(
       await changed(sql)
     })
   }
-  /** What is being played, so that somebody who asks again waits for the same answer. */
+  /** Has the rooms of a file drawn that the simulator let in, once. It is only a picture: whatever goes wrong with it,
+   *  the file stays in the list, and the sync brings one later. */
+  async function drawNow(r: Row, cloud: Cloud) {
+    const say = (what: string, ms?: number) => {
+      if (!tryOut) console.log('Atelier draw', { id: r.id, what, ms })
+    }
+    const done = async () => (await rows<{ yes: boolean }>(IS_DRAWN, [r.sha]))[0].yes
+    if (!canDraw(r) || simulatedOf(r.log)?.is !== 'passed' || (await done())) return
+    if (!(await take(DRAWING.lost, DRAWING.a_day))) return say('nothing left')
+    let cost = 0
+    try {
+      if (!(await left(r.sha!, 'draw-try', 2, 30 * DAY, 1))) return
+      const { chapter, d } = r
+      const file = { chapter, sha: r.sha!, body: r.body!, entry: d.entry }
+      const { ask, store } = await drawing(file, { ...(await site.known()), github }, rows)
+      cost = DRAWING.lost
+      const { took, track, why } = await route(cloud, ask, AbortSignal.timeout(DRAWING.patience))
+      cost = took
+      say(why ?? 'drawn', took)
+      if (!track) return
+      const { sha, d: info, pieces } = await store(track)
+      await tx(async (sql) => {
+        // Sent once more or taken back in the meantime.
+        const [is] = await rows<Row>(
+          `select ${COLUMNS} from atelier_desk.submissions where id=$1 for update`,
+          [r.id],
+          sql,
+        )
+        if (!is || !canDraw(is) || is.sha !== r.sha) return
+        const { rowCount } = await sql.query(
+          'insert into atelier_desk.drawn(sha,id,d,pieces) values ($1,$2,$3,$4) on conflict do nothing',
+          [sha, r.id, JSON.stringify(info), pieces],
+        )
+        if (rowCount) await changed(sql)
+      })
+    } catch (e) {
+      say(e instanceof Problem ? e.code : 'cannot be cut')
+    } finally {
+      await spend(cost - DRAWING.lost)
+    }
+  }
+  /** What is being played or drawn, so that somebody who asks again waits for the same answer. */
   const playing = new Map<string, Promise<void>>()
-  if (cloud)
+  const once = (key: string, work: () => Promise<void>) => {
+    const now = playing.get(key) ?? work().finally(() => playing.delete(key))
+    playing.set(key, now)
+    return now
+  }
+  if (cloud) {
+    const mine = async (c: Context) => {
+      const a = await writer(c)
+      await db.quota(a.user.id, 'desk-read', 240)
+      const r = await one(c, a)
+      return own(r, a) ? { a, r } : missing()
+    }
     app.post(
       '/api/next/submissions/:id{[0-9][a-z0-9-]*}/judge',
       on(async (c) => {
-        const a = await writer(c)
-        await db.quota(a.user.id, 'desk-read', 240)
-        const r = await one(c, a)
-        if (!own(r, a)) return missing()
-        if (r.stage === 'waiting' && r.kind === 'tas' && !simulatedOf(r.log)) {
-          const key = `${r.id} ${r.rev}`
-          const work = playing.get(key) ?? playNow(r, cloud).finally(() => playing.delete(key))
-          playing.set(key, work)
-          await work
-        }
-        return c.json(sent(await one(c, a), a) satisfies Sent)
+        const begun = Date.now()
+        const { a, r } = await mine(c)
+        if (r.stage === 'waiting' && r.kind === 'tas' && !simulatedOf(r.log))
+          await once(`${r.id} ${r.rev}`, () => playNow(r, cloud))
+        const now = await one(c, a)
+        // A page says how it went and asks for the picture then. A program does not come back for that.
+        if (a.agent && Date.now() - begun < PATIENCE - DRAWING.lost)
+          await once(`draw ${r.id}`, () => drawNow(now, cloud))
+        return c.json(sent(now, a) satisfies Sent)
       }),
     )
+    app.post(
+      '/api/next/submissions/:id{[0-9][a-z0-9-]*}/draw',
+      on(async (c) => {
+        const { r } = await mine(c)
+        await once(`draw ${r.id}`, () => drawNow(r, cloud))
+        const [{ yes }] = await rows<{ yes: boolean }>(IS_DRAWN, [r.sha])
+        return c.json({ drawn: yes })
+      }),
+    )
+  }
 
   /* ---------- reviewing ---------- */
   app.post(
@@ -870,7 +934,10 @@ export function deskRoutes(
           `update atelier_desk.submissions set stage=$2,listed=$3,played=false,rev=rev+1,log=$4 where id=$1`,
           [r.id, accept ? 'listed' : 'returned', accept ? at : null, JSON.stringify([...r.log, event])],
         )
-        if (r.stage === 'listed') await sql.query(COME_BACK, [r.id, JSON.stringify({ at, what: 'back' })])
+        if (r.stage === 'listed') {
+          await sql.query(COME_BACK, [r.id, JSON.stringify({ at, what: 'back' })])
+          await undraw(sql, r.id)
+        }
         if (accept || r.stage === 'listed') await changed(sql)
       })
       return c.json({ id: c.req.param('id') })

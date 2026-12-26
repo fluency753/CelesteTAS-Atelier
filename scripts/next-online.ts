@@ -63,7 +63,7 @@ ${beside('../migrations/003-desk.sql').trim()}
 
 ${beside('../migrations/004-archive.sql').trim()}
 
-${beside('../migrations/005-people.sql').trim()}
+${SINCE.map((file) => beside('../migrations/' + file).trim()).join('\n\n')}
 
 -- 4. What came of it. old_tables is 16 and can_write_old is 0.
 select count(*) filter (where schemaname='atelier') as old_tables,
@@ -153,6 +153,8 @@ export function asOwner(folder: string, none: string) {
   if (!existsSync(at)) throw new Refused(none)
   return byUrl(JSON.parse(readFileSync(at, 'utf8')).url, 1, trusted(folder)).db
 }
+/** These came after the move. Each of them only adds what is not there yet. */
+export const SINCE = ['005-people.sql', '006-drawn.sql']
 /** Makes the tables of a migration that came after the move, as the administrator, whose address the move left
  *  here. Whoever has no such file lets the migration run elsewhere. */
 export async function addTables(folder: string, migration: string) {
@@ -203,7 +205,8 @@ export const OLD = {
 }
 const OLD_TABLES = Object.keys(OLD) as (keyof typeof OLD)[]
 /** The tables of the new site, each before the ones that point to it, those with what visitors sent in, and
- *  the archive of the old site. Each part has a folder in the backup, and its schema is called after it. */
+ *  the archive of the old site. Each part has a folder in the backup, and its schema is called after it. Not
+ *  atelier_desk.drawn: that can be made again, and the next sync empties it. */
 export const NEW = {
   next: {
     state: '状态',

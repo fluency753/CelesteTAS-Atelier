@@ -47,7 +47,7 @@ export async function people(db: Pool, [what, name, account]: string[], write: b
   try {
     await sql.query(write ? 'begin' : 'begin read only')
     const { ok } = (await sql.query("select to_regclass('atelier_desk.keepers') is not null as ok")).rows[0]
-    if (!ok) throw new Refused('库里还没有这几张表。先跑一次 people tables，或者 migrations/005-people.sql')
+    if (!ok) throw new Refused('库里还没有这几张表。先跑一次 tables --online，或者 migrations/005-people.sql')
     let done = ''
     if (what === 'sign' && name && account) {
       const { id, name: is } = await find(sql, account)

@@ -25,6 +25,7 @@ import { archiveRoutes } from './next-archive.js'
 import { allRooms, collected, framesNow } from './next-check.js'
 import type { Cloud } from './next-cloud.js'
 import { MOVED, SIMULATED, deskRoutes } from './next-desk.js'
+import { DRAWN } from './next-drawn.js'
 import { NOBODY, people, peopleIn, scores, type People, type Score } from './next-people.js'
 import { dates, fileHead, filePage, files, ours, since, type Files } from './next-files.js'
 import {
@@ -322,6 +323,17 @@ export function nextRoutes(
         [chapter],
       )
     ).map((r) => ({ sha: r.sha, ...r.d }))
+  /** Also those that were drawn for files in the list, until the sync brings them. */
+  const allTracks = async (chapter: string): Promise<Track[]> => {
+    const [synced, drawn] = await Promise.all([
+      tracksOf(chapter),
+      rows<{ sha: string; d: Omit<Track, 'sha'> }>(`select w.sha,w.d from ${DRAWN} where l.chapter=$1`, [
+        chapter,
+      ]),
+    ])
+    const has = new Set(synced.map((t) => t.sha))
+    return [...synced, ...drawn.filter((t) => !has.has(t.sha)).map((t) => ({ sha: t.sha, ...t.d }))]
+  }
 
   /** With `rev` in the address the page knows what it asks for, so the answer may be kept. Not for long
    *  once visitors can send things in: what one of them takes back should be gone everywhere. */
@@ -562,19 +574,21 @@ export function nextRoutes(
     c.header('X-SHA256', file.sha)
     return c.body(new Uint8Array(file.body))
   })
-  const piece = async (c: Context, sql: string, values: unknown[]) => {
-    const [found] = await rows<{ body: Buffer }>(sql, values)
-    check(found, 'NOT_FOUND', 404)
-    forever(c)
+  const piece = async (c: Context, sql: string, values: unknown[], keep = forever) => {
+    const [found] = await rows<{ body: Buffer | null }>(sql, values)
+    check(found?.body, 'NOT_FOUND', 404)
+    keep(c)
     c.header('Content-Type', 'application/json; charset=utf-8')
     return c.body(gunzipSync(found.body).toString())
   }
-  app.get('/api/next/routes/:sha{[0-9a-f]{12}(?:-[0-9a-f]{6})?}/:n{[0-9]{1,4}\\.json}', (c) =>
-    piece(c, 'select body from atelier_next.track_rooms where sha=$1 and n=$2', [
-      c.req.param('sha').slice(0, 12),
-      parseInt(c.req.param('n')),
-    ]),
-  )
+  app.get('/api/next/routes/:sha{[0-9a-f]{12}(?:-[0-9a-f]{6})?}/:n{[0-9]{1,4}\\.json}', async (c) => {
+    const at = [c.req.param('sha').slice(0, 12), parseInt(c.req.param('n'))]
+    const [synced] = await rows('select from atelier_next.tracks where sha=$1', at.slice(0, 1))
+    if (synced || (await state()).mode === 'off')
+      return piece(c, 'select body from atelier_next.track_rooms where sha=$1 and n=$2', at)
+    // Whoever sent the file can take it back, and this goes with it.
+    return piece(c, `select pieces[$2::int+1] as body from ${DRAWN} where w.sha=$1`, at, shortly)
+  })
   app.get('/api/next/maps/:sha{[0-9a-f]{12}\\.json}', (c) =>
     piece(c, 'select body from atelier_next.maps where sha=$1 limit 1', [c.req.param('sha').slice(0, 12)]),
   )
@@ -583,7 +597,7 @@ export function nextRoutes(
     const s = await site()
     const [o, tracks, maps] = await Promise.all([
       s.history(e.chapter),
-      tracksOf(e.chapter),
+      s.mode === 'off' ? tracksOf(e.chapter) : allTracks(e.chapter),
       rows<{ room: string; sha: string }>('select room,sha from atelier_next.maps where chapter=$1', [
         baseline(e.chapter)!.of ?? e.chapter,
       ]),

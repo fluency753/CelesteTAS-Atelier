@@ -46,7 +46,7 @@ import {
   type Block as Change,
   type Files,
 } from '../server/next-diff.js'
-import { cut, mapOf, type RoomMap, type Track } from './next-routes.js'
+import { cut, kept, mapOf, type RoomMap, type Track } from '../server/next-routes.js'
 import { baseline } from '../next/baselines.js'
 import { readLeads, type Lead } from './next-leads.js'
 import { packs, type Packed } from './next-pack.js'
@@ -165,7 +165,6 @@ type Single = Listed & { 单处: string; 不一样的房间: string[] }
  *  the one, by the clock of the computer that makes the list. */
 type Earlier = Listed & { 文件: string; 改自: string; 上线: string; 换下?: string }
 const DAY = /^\d{4}-\d\d-\d\d(?:[ T]\d\d:\d\d(?::\d\d)?)?$/
-const gzip = (o: unknown) => gzipSync(JSON.stringify(o), { level: 9 })
 
 type Spot = Pick<Entry, 'rooms' | 'part' | 'frames' | 'after'>
 /** Which stored change each of these is. It keeps its address, and what was noted down about it, for as
@@ -915,11 +914,8 @@ export async function build(
     must(track.格式 === 'celeste-route/2', `${t.路线}：格式是 ${track.格式}，要用现在的工具重导`)
     const timed = track.t.split('1').length - 1 + track.没放的
     must(timed === t.总计时, `${t.路线}：逐帧加起来 ${timed} 帧，应该是 ${t.总计时} 帧`)
-    const all = cut(track, flat(lines, reads, path), plan.rooms)
-    const labels = Object.entries(all.labels).filter(([id]) => !only || only.includes(id))
-    const lost = only?.filter((id) => !(id in all.labels)) ?? []
+    const { lost, d, pieces } = kept(cut(track, flat(lines, reads, path), plan.rooms), only)
     if (lost.length) notes.push(`${t.路线}：里面没有 ${lost.join('、')}，页面上只比按键`)
-    const visits = only ? [...new Set(labels.map(([, n]) => n))] : all.visits.map((_, n) => n)
     tracks.push({
       sha,
       chapter: t.章,
@@ -928,11 +924,9 @@ export async function build(
         source: commit ? 'official' : 'atelier',
         commit,
         frames: t.总计时,
-        labels: Object.fromEntries(labels.map(([id, n]) => [id, visits.indexOf(n)])),
-        rooms: visits.map((n) => all.visits[n].name),
-        without: only ? [] : all.without,
+        ...d,
       },
-      pieces: visits.map((n) => gzip(all.visits[n].body)),
+      pieces,
     })
   }
   type Whole = Listed & { 提交?: string }
