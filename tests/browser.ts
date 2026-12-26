@@ -528,6 +528,13 @@ try {
     assert.match(both, /单独套在收录版（402帧）上就行/)
     assert.match(both, /另外1间（r-02）按键和收录版一样，这里不比。/)
     await fits(p, 'one with a room that is not another way')
+    // As many as are written out: on a phone they go on in the next line.
+    await rooms(JSON.stringify(Array.from({ length: 12 }, (_, i) => 'room-' + (i + 10))))
+    await env.db.pool.query('update atelier_next.state set rev=rev+1')
+    await go(p, '/#updates')
+    const long = p.locator(`.came a[href="#${id}"]`)
+    assert.match(await long.innerText(), /^\[room-10, room-11, .*, room-21\]$/)
+    await fits(p, 'the updates with many rooms')
     await rooms('["r-03"]')
     await env.db.pool.query('update atelier_next.state set rev=rev+1')
     // On the page of the chapter it is a frame, beside those of ours.

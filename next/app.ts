@@ -331,7 +331,9 @@ function batch(b: Batch) {
   const lead = (e: Spot) => e.status === 'lead'
   const at = (e: Spot) => {
     const spot = e.flag ? ', ' + e.flag.replace('～', '~') : e.part ? ' ' + e.part : ''
-    const text = `[${esc(placeName(e.rooms, ', ', ', ') + spot)}]`
+    // Many rooms take more than one line on a phone. It breaks between two of them, and not at the hyphen of one.
+    const rooms = placeName(e.rooms, ', ', ', ').split(', ')
+    const text = `[${rooms.map((r) => `<span class="r">${esc(r)}</span>`).join(', ')}${esc(spot)}]`
     return byId(e.id) ? `<a href="#${e.id}">${text}</a>` : text
   }
   const saves = (n: number) => change(-n)
