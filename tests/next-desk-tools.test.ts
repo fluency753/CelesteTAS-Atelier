@@ -835,8 +835,29 @@ test('what visitors sent in: the commands, their account and the backup', async 
     const [mineOfThree, theirsOfFour] = (await Promise.all([id3, id].map((id) => ask<Page>('Kai', id + '.json')))).map((p) => names(p.answer)) // prettier-ignore
     eq(mineOfThree, [['这处的改法', '收录版'], ['这处的改法', '收录版'], ['这处的改法']])
     eq(theirsOfFour, [['这处的改法', '收录版'], ['收录版']])
+    // The next one puts a room back to how it was before the last, for more in another one, and one more goes on there.
+    const [back, files, places] = [[] as string[], [first, text, next], [...list]]
+    for (const less of [2, 3]) {
+      const file5 = file([[0, 1, 2], [1, 1, 1], [3, 0, 5], [4, 0, less]]) // prettier-ignore
+      const one = await decide(await send({ kind: 'tas', text: file5, how: '第五间再快一点' }), true)
+      const { entry: e } = (await row(one)).d
+      eq([e.rooms, e.frames, e.on.sha], [less === 2 ? ['r-01', 'r-05'] : ['r-05'], 1, hash(files.at(-1)!)])
+      await played(mine, [one], true)
+      const place = {
+        room: e.rooms.join('、'),
+        frames: 1,
+        single: `single/6C_${less}.tas`,
+        text: file5,
+        sent: one,
+      }
+      places.push(place)
+      await sync([...ours('r-01'), { chapter: '6C', text: file5, changes: places }], { texts }, files, true)
+      files.push(file5)
+      back.push(one)
+      eq((await states()).map((m) => m!.state), ['now', 'before']) // prettier-ignore
+    }
     eq(await sync(ours('r-01')), [[], [id3]])
-    await host.query('delete from atelier_desk.submissions where id=any($1)', [[id, later]])
+    await host.query('delete from atelier_desk.submissions where id=any($1)', [[id, later, ...back]])
   })
 
   await t.test('one that is several changes, each of which works without the others', async () => {

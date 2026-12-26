@@ -346,23 +346,24 @@ const keyIn = (keys: Fingerprint[] | undefined, room: string) => keys?.find(([r]
  *  came of that. `gone`: ours has a file that somebody made without ours, or what came of that one. Nothing when it is
  *  there as it is, or put together with something else of ours. */
 function fate(e: Brief, room: string, ours: Ours | undefined, others: Brief[]): 'on' | 'gone' | undefined {
-  const mine = keyIn(e.after, room)
-  let key = keyIn(ours?.rooms, room)
-  if (!mine || !key || key === mine) return undefined
+  const [mine, now] = [keyIn(e.after, room), keyIn(ours?.rooms, room)]
+  if (!mine || !now || now === mine) return undefined
   const all = others.filter((x) => x.after && x.status !== 'lead')
   /** Theirs is in ours, and was made from the official file. A room that they left alone, or put back, is the official
    *  one there. */
   const whole = all.filter((x) => x.sender && !x.on && ours!.sent?.includes(sentAs(x)))
   const [label, was] = [room.split('#')[0], keyIn(e.before, room)]
   const plays = (x: Brief) => keyIn(x.after, room) ?? (x.rooms.includes(label) ? was : undefined)
-  // From the way it is today back to the one before, as often as somebody went on from another one.
-  for (let n = 0; n <= all.length; n++) {
-    if (key === mine) return 'on'
-    const from = all.find((x) => keyIn(x.after, room) === key && (keyIn(x.on?.keys, room) ?? key) !== key)
-    if (!from) break
-    key = keyIn(from.on!.keys, room)!
-  }
-  return whole.some((x) => plays(x) === key) ? 'gone' : undefined
+  // From the way it is today to all of those before it, as often as somebody went on from another one. Whoever puts
+  // a room back leads to a way that was here already.
+  const seen = new Set([now])
+  for (const key of seen)
+    for (const x of all) {
+      const from = keyIn(x.after, room) === key && keyIn(x.on?.keys, room)
+      if (from) seen.add(from)
+    }
+  if (seen.has(mine)) return 'on'
+  return whole.some((x) => seen.has(plays(x)!)) ? 'gone' : undefined
 }
 
 /** Whether our file has a change. All of ours are in it but those that gave way to the official version, or to a file
