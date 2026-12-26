@@ -5,7 +5,6 @@ import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'nod
 import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import type { Pool, PoolClient } from 'pg'
-import type { Fingerprint } from '../next/core.js'
 import { HIDDEN, LIMITS, simulatedOf, type Event, type Kind, type Mode, type Stage } from '../next/desk.js'
 import { here } from '../next/time.js'
 import { Problem, hash, now } from '../server/core.js'
@@ -13,6 +12,7 @@ import { again, fromFile } from '../server/next-check.js'
 import type { Brief, Detail, Entry } from '../server/next-data.js'
 import { COME_BACK } from '../server/next-desk.js'
 import { moment, type Fetch } from '../server/next-official.js'
+import { counted } from '../server/next-verdict.js'
 import { Refused } from './next-build.js'
 import { knownOf } from './next-judge.js'
 
@@ -193,18 +193,7 @@ export async function count(db: Pool, c: Count, write: boolean, github: Fetch) {
       throw new Refused(
         `${chapter} 的那份收录版（${into?.frames} 帧）里已经有他这一处，并进去以前的是更早的一份`,
       )
-    const keys = (list: Fingerprint[]) => list.filter(([r]) => keep(r))
-    const only = <T>(all: Record<string, T>) =>
-      Object.fromEntries(Object.entries(all).filter(([r]) => keep(r)))
-    const now: Brief & Detail = {
-      ...entry,
-      ...{ rooms, frames, before: keys(entry.before), after: keys(entry.after!) },
-      ...(entry.on && { on: { ...entry.on, keys: keys(entry.on.keys) } }),
-      into: { sha: into?.sha, frames: into?.frames ?? entry.base.frames },
-      blocks: entry.blocks!.filter((b) => keep(b.room)),
-      places: only(entry.places),
-      starts: entry.starts && only(entry.starts),
-    }
+    const now = counted(entry, rooms, frames, { sha: into?.sha, frames: into?.frames ?? entry.base.frames })
     const was = `  ${id}：${said(d.entry)}${held ? '，待算' : ''}`
     const is = `    写成 ${said(now)}，并进去以前是 ${now.into!.frames} 帧${held ? '，写完就公开' : ''}`
     if (!write) return [was, is, NOT_YET]

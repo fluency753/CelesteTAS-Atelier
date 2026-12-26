@@ -7,7 +7,7 @@
 // 1. every check of the site is made once more, and nothing the database says about the file is believed;
 // 2. it is put into an empty folder with the official files it reads, and can read nothing else;
 // 3. next-judge.py plays it with so much memory and so much time, and what it takes too much of ends it;
-// 4. what the programs print stays here. The database gets one of the sentences of `told`;
+// 4. what the programs print stays here. The database gets one of the sentences of `told`, in next-verdict.ts;
 // 5. one file at a time, with a low priority.
 import { spawn } from 'node:child_process'
 import {
@@ -22,15 +22,16 @@ import {
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { gunzipSync } from 'node:zlib'
 import type { Pool, PoolClient } from 'pg'
 import { z } from 'zod'
-import { split, type Fingerprint, type Kind } from '../next/core.js'
-import { LIMITS, type Event, type Mode } from '../next/desk.js'
-import { Problem, hash, now } from '../server/core.js'
-import { allRooms, already, collected, fromFile, type FromFile, type Known } from '../server/next-check.js'
+import type { Fingerprint } from '../next/core.js'
+import { CLOUD, type Event, type Mode } from '../next/desk.js'
+import { Problem, now } from '../server/core.js'
+import { allRooms, already, type FromFile, type Known } from '../server/next-check.js'
 import { visitor, type Brief, type Chapter, type Detail, type Other } from '../server/next-data.js'
-import { CHAPTERS, moment, officialText, type Fetch, type Official } from '../server/next-official.js'
+import { ASIDE, putAside } from '../server/next-desk.js'
+import { CHAPTERS, moment, type Fetch, type Official } from '../server/next-official.js'
+import { Answer, ready, told, tried, verdict, type Ran, type Verdict } from '../server/next-verdict.js'
 import { Refused } from './next-build.js'
 
 /* ---------- where it all is ---------- */
@@ -72,27 +73,6 @@ export function config(folder: string): Config {
 /* ---------- playing one file ---------- */
 /** A chapter takes 4 seconds and 110 MB. `wait`: for something that hangs without doing anything. */
 export const CAPS = { memory: 2 ** 30, seconds: 60, wait: 180_000 }
-const Part = z.object({
-  start: z.string(),
-  stop: z.string(),
-  detail: z.string(),
-  room: z.string(),
-  /** It came to an end: the level is left, or the heart taken. */
-  over: z.boolean(),
-  /** The two clocks of the game, in frames. */
-  file: z.int(),
-  chapter: z.int(),
-  deaths: z.array(z.tuple([z.string(), z.int()])),
-  /** How often the level was saved, left and entered again. */
-  leaves: z.int(),
-  /** A fingerprint of the keys that were left when it stopped. */
-  rest: z.string(),
-})
-const Answer = z.union([
-  z.object({ failed: z.enum(['cut', 'play', 'memory']) }),
-  z.object({ of: z.int(), parts: z.array(Part) }),
-])
-export type Ran = z.infer<typeof Answer> | { failed: 'time' | 'silent' }
 
 /** A folder with these files and nothing else. A path that leads out of it is refused. */
 export function lay(folder: string, files: Record<string, string[]>) {
@@ -188,122 +168,14 @@ const json = (text: string) => {
   }
 }
 
-/* ---------- what came of it ---------- */
-export type Verdict =
-  | { is: 'passed' }
-  /** In which room, and how many frames after it was entered. */
-  | { is: 'dead'; room: string; frame: number }
-  | { is: 'unfinished'; room: string }
-  /** The file says it saves so many frames, and it saves so many. */
-  | { is: 'off'; says: number; saves: number }
-  /** The site does not take it. `say`: what it tells whoever sends it in. */
-  | { is: 'refused'; say: string }
-  /** Nobody can tell. That says nothing against the file. */
-  | { is: 'unsure'; why: Unsure; room?: string }
-type Unsure =
-  'cut' | 'play' | 'memory' | 'time' | 'official' | 'parts' | 'leaves' | 'scene' | 'beyond' | 'kept'
-
-/** The file against the official one it was made from: both are played, so that whatever the simulator counts
- *  differently is in both. `says`: how many frames faster it is by what is written in the two. */
-export function verdict(official: Ran, sent: Ran, says: number, kind: Kind): Verdict {
-  const unsure = (why: Unsure, room?: string): Verdict => ({ is: 'unsure', why, room })
-  const [o, s] = [official, sent].map((r) => ('failed' in r ? undefined : r.parts.at(-1)))
-  // Where the official one does not get to the end, nobody knows about the rest of the other.
-  const ends = o && (o.over ? !GAVE_UP.includes(o.stop) : o.detail === LAST_SCENE)
-  if ('failed' in official || !ends || official.parts.length < official.of) return unsure('official')
-  if ('failed' in sent) return unsure(sent.failed === 'silent' ? 'play' : sent.failed)
-  if (!s) return unsure('cut')
-  // An official file can die on purpose, because that is faster. That one may be in here too.
-  const fine = official.parts.flatMap((p) => p.deaths.map(([room]) => room))
-  for (const [room, frame] of sent.parts.flatMap((p) => p.deaths)) {
-    const n = fine.indexOf(room)
-    if (n < 0) return { is: 'dead', room, frame }
-    fine.splice(n, 1)
-  }
-  if (
-    s.stop !== o.stop ||
-    s.detail !== o.detail ||
-    sent.parts.length < sent.of ||
-    (!o.over && s.room !== o.room)
-  )
-    return GAVE_UP.includes(s.stop) ? { is: 'unfinished', room: s.room } : unsure('beyond', s.room)
-  if (!o.over && s.rest !== o.rest) return unsure('scene')
-  const starts = (r: typeof sent) => r.parts.map((p) => p.start).join()
-  if (starts(sent) !== starts(official)) return unsure('parts')
-  const gained = (what: 'file' | 'chapter' | 'leaves') => {
-    const total = (r: typeof sent) => r.parts.reduce((n, p) => n + p[what], 0)
-    return total(official) - total(sent)
-  }
-  const saves = gained(kind === '文件计时' ? 'file' : 'chapter')
-  // It can skip a scene or carry her to a door. The game allows that and the community does not.
-  if (saves === says && gained('leaves') < 0) return unsure('leaves')
-  return saves === says && says > 0 ? { is: 'passed' } : { is: 'off', says, saves }
-}
-/** The end of the last chapter, which the simulator does not have. Whoever stands before it and has the same keys
- *  left as the official one ends like that one. */
-const LAST_SCENE = 'ch9_end_golden'
-/** The keys are used up, or the level is left before it is over. */
-const GAVE_UP = ['done', 'return_to_map', 'restart', 'save_quit']
-
-const WHY: Record<Unsure, string> = {
-  cut: '模拟器读不了这份稿子的写法',
-  play: '模拟器放到一半自己出错了',
-  memory: '模拟器放的时候占的内存太多，停掉了',
-  time: '模拟器放得太久，停掉了',
-  official: '官方版的这一章，模拟器自己也放不到底，没法比',
-  parts: '出图再进的地方和官方版不一样，模拟器比不了',
-  leaves: '保存并退出的次数比官方版多，社区不收这样省的帧，要管理员看',
-  scene: '结尾那一段的按键和官方版不一样，模拟器放不了那一段，要管理员看',
-  beyond: '后面的内容模拟器还放不了',
-  kept: '网站记下来的和文件对不上',
-}
-/** The only sentences that leave this computer. A room is let through when it looks like the name of one. */
-export function told(v: Verdict): string {
-  const at = (room?: string) => (room && /^[\w-]{1,30}$/.test(room) ? room : '')
-  switch (v.is) {
-    case 'passed':
-      return '从头放到尾，没死，计时对得上'
-    case 'dead':
-      return at(v.room) ? `死在 ${at(v.room)}，进房后第 ${v.frame} 帧` : '半路死了'
-    case 'unfinished':
-      return `按键放完了，没到结尾${at(v.room) && `，停在 ${at(v.room)}`}`
-    case 'off':
-      return `文件里写的是快 ${v.says} 帧，放出来${v.saves > 0 ? `快 ${v.saves} 帧` : v.saves ? `慢 ${-v.saves} 帧` : '一样快'}`
-    case 'refused':
-      return v.say.replace(/。$/, '').slice(0, 300)
-    case 'unsure':
-      return `${v.room && at(v.room) ? `放到 ${at(v.room)}，` : ''}${WHY[v.why]}`
-  }
-}
-
 /* ---------- which ones ---------- */
-/** One of the same person that saves more in the same place takes the place of the other: every spot the older
- *  one changes is changed by the better one too, on rooms that were the same. One that ran in the real game stays
- *  until the better one did, and one that is in our file until the better one is: the sync looks for it. For one that
- *  was made on our file the rooms are those in there. */
-const ASIDE = `select distinct on (a.id) a.id,a.played,a.listed,b.id as "to"
-  from atelier_desk.submissions a join atelier_desk.submissions b
-    on b.owner=a.owner and b.chapter=a.chapter and b.id<>a.id and b.stage='listed' and b.kind='tas'
-  where a.stage='listed' and a.kind='tas' and (b.played or not a.played)
-    and (b.d->'entry'->>'frames')::int>(a.d->'entry'->>'frames')::int
-    and b.d#>>'{entry,into,sha}' is not distinct from a.d#>>'{entry,into,sha}'
-    and coalesce(b.d#>'{entry,on,keys}',b.d->'entry'->'before')
-      @>coalesce(a.d#>'{entry,on,keys}',a.d->'entry'->'before')
-    and not exists(select from jsonb_array_elements(a.d->'entry'->'blocks') x where not exists(
-      select from jsonb_array_elements(b.d->'entry'->'blocks') y
-      where y->>'room'=x->>'room' and y->>'file'=x->>'file'
-        and (x->>'from')::int-(a.d#>>array['entry','places',x->>'room','1'])::int
-          <=(y->>'to')::int-(b.d#>>array['entry','places',y->>'room','1'])::int
-        and (y->>'from')::int-(b.d#>>array['entry','places',y->>'room','1'])::int
-          <=(x->>'to')::int-(a.d#>>array['entry','places',x->>'room','1'])::int))
-    and not exists(select from atelier_next.chapters c,jsonb_array_elements(c.d->'ours') o
-      where c.id=a.chapter and (o->'sent' ? a.id) and not (o->'sent' ? b.id))
-  order by a.id,(b.d->'entry'->>'frames')::int desc,b.id`
 /** The one row that is read when there is nothing to do. A file that was played is not played again before it
- *  is sent again, or there is another version of the simulator. */
+ *  is sent again, or there is another version of the simulator. What did not get through in the cloud is not played
+ *  here as well. What did is: then somebody has to count what it saves in ours. */
 const TODO = `select (select mode from atelier_desk.state) as mode,
   array(select s.id from atelier_desk.submissions s where s.stage='waiting' and s.kind='tas'
     and s.log->-1->>'sim' is distinct from $1
+    and not (s.log->-1->>'what'='tried' and s.log->-1->>'sim' like '${CLOUD}%')
     and not exists(select from atelier.accounts a where a.id=s.owner and (a.d->>'suspended')::boolean)
     order by s.sent,s.id limit 50) as files,
   exists(${ASIDE}) as aside`
@@ -370,20 +242,6 @@ export const kept =
     writeFileSync(at, text)
     return new Response(text)
   }
-/** The text, if it is what its checksum says and no longer than the site takes. */
-function unpack(body: Buffer | null, sha: string) {
-  try {
-    const text = gunzipSync(body!, { maxOutputLength: LIMITS.file })
-    return hash(text) === sha ? text.toString() : undefined
-  } catch {
-    return undefined
-  }
-}
-const same = (a: Pick<Brief, 'chapter' | 'rooms' | 'frames' | 'after' | 'on'>, b: typeof a) =>
-  [a, b]
-    .map((e) => JSON.stringify([e.chapter, e.rooms, e.frames, e.after, e.on?.sha]))
-    .every((s, _, all) => s === all[0])
-
 export type Options = {
   /** Where judge.json is, and where official files are kept. */
   folder: string
@@ -446,29 +304,12 @@ export async function judge(db: Pool, { folder, write, hold = false, say, fetche
     if (wrong) throw new Refused(`有 ${wrong} 份没核完`)
 
     async function look(row: Row): Promise<{ v: Verdict; made?: FromFile }> {
-      const text = unpack(row.body, row.sha)
-      if (text === undefined) return { v: { is: 'unsure', why: 'kept' } }
-      // Our file can have become another one since it was sent. It is held against the one it was then.
-      const on = row.d.entry.on?.sha ?? null
-      const known = { ...(await knownOf(sql, github)), on }
-      if (on && !collected(known.chapters.get(row.chapter)).some((f) => f.sha === on))
-        return { v: { is: 'unsure', why: 'kept' } }
-      let made: FromFile
-      try {
-        made = await fromFile(text, row.chapter, known)
-      } catch (e) {
-        if (!(e instanceof Problem)) throw e
-        if (e.status >= 500) throw new Refused('官方仓库这会儿连不上，下次再核')
-        return { v: { is: 'refused', say: String(e.details.say ?? '网站不收这样的文件') } }
-      }
-      const { entry } = made
-      if (entry.chapter !== row.chapter || !same(entry, row.d.entry))
-        return { v: { is: 'unsure', why: 'kept' } }
-      const { base, chapter } = entry
-      // What ours saves already is in both numbers, and only the rest is told.
-      const had = entry.on ? base.frames - entry.on.frames : 0
-      const saves = base.frames - entry.download!.frames
-      const o = await officialText(github, await known.history(chapter), base.commit)
+      const r = await ready(row, await knownOf(sql, github)).catch((e) => {
+        throw e instanceof Problem && e.status >= 500 ? new Refused('官方仓库这会儿连不上，下次再核') : e
+      })
+      if ('is' in r) return { v: r }
+      const { made, official: o } = r
+      const { base, chapter } = made.entry
       const name = join(dirname(o.path), chapter + '.tas')
       const key = `${chapter} ${base.commit}`
       if (!officials.has(key)) {
@@ -480,18 +321,16 @@ export async function judge(db: Pool, { folder, write, hold = false, say, fetche
           )
         officials.set(key, ran)
       }
-      const ran = await play(c, name, { ...o.reads, [name]: split(text) }, heard(row.id), caps)
-      const v = verdict(officials.get(key)!, ran, saves, base.timing)
-      if (v.is === 'off') return { v: { ...v, says: v.says - had, saves: v.saves - had }, made }
-      return { v, made }
+      const ran = await play(c, name, { ...o.reads, [name]: r.lines }, heard(row.id), caps)
+      return { v: verdict(officials.get(key)!, ran, r.says, base.timing, r.had), made }
     }
     /** All of it or nothing. Reviewers decide one after the other, and this counts as one of them. */
-    async function change<T>(work: (event: (e: Omit<Event, 'at'>) => string) => Promise<T>) {
+    async function change<T>(work: (event: (e: Omit<Event, 'at'>) => string, at: string) => Promise<T>) {
       await sql.query('begin')
       try {
         await sql.query("select pg_advisory_xact_lock(hashtextextended('desk decisions',0))")
         const at = moment(now())
-        const out = await work((e) => JSON.stringify({ at, ...e }))
+        const out = await work((e) => JSON.stringify({ at, ...e }), at)
         await sql.query('commit')
         return out
       } catch (e) {
@@ -504,12 +343,7 @@ export async function judge(db: Pool, { folder, write, hold = false, say, fetche
       return change(async (event) => {
         if (v.is !== 'passed') {
           // The file did not change, so whoever has it open can still decide on it, or send it again.
-          const log = event({
-            what: 'tried',
-            reason: told(v),
-            sim: c.version,
-            ...(v.is === 'unsure' && { unsure: true }),
-          })
+          const log = event(tried(v, c.version))
           const q = `update atelier_desk.submissions set log=log||$3::jsonb where id=$1 and rev=$2 and stage='waiting'`
           return (await sql.query(q, [row.id, row.rev, log])).rowCount ? '记下原因了，留在待审。' : stale
         }
@@ -533,14 +367,8 @@ export async function judge(db: Pool, { folder, write, hold = false, say, fetche
     async function aside(): Promise<string[]> {
       const line = (r: { id: string; to: string }) => `  ${r.id}：同一个人的 ${r.to} 在同一处省得更多，`
       if (!write) return (await sql.query(ASIDE)).rows.map((r) => line(r) + '会收起来。')
-      return change(async (event) => {
-        const { rows } = await sql.query(ASIDE)
-        for (const { id, to, listed, played } of rows)
-          await sql.query(
-            `update atelier_desk.submissions set stage='withdrawn',listed=null,played=false,rev=rev+1,log=log||$2::jsonb
-             where id=$1`,
-            [id, event({ what: 'replaced', to, listed, played } as Omit<Event, 'at'>)],
-          )
+      return change(async (_, at) => {
+        const rows = await putAside(sql, at)
         if (rows.length) await sql.query('update atelier_next.state set rev=rev+1')
         return rows.map((r) => line(r) + '收起来了，旧网址跳过去。')
       })

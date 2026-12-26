@@ -15,22 +15,12 @@ import { people, users } from '../scripts/fixtures.js'
 import { local } from '../scripts/local.js'
 import { Refused } from '../scripts/next-build.js'
 import { failed, played, waiting } from '../scripts/next-desk.js'
-import {
-  CAPS,
-  config,
-  judge,
-  kept,
-  lay,
-  play,
-  told,
-  verdict,
-  type Ran,
-  type Verdict,
-} from '../scripts/next-judge.js'
+import { CAPS, config, judge, kept, lay, play } from '../scripts/next-judge.js'
 import { accountSql } from '../scripts/next-online.js'
 import { hash } from '../server/core.js'
 import { makeApp } from '../server/http.js'
 import { CHAPTERS, saveOfficial } from '../server/next-official.js'
+import { told, verdict, type Ran, type Verdict } from '../server/next-verdict.js'
 import { DB, pool } from '../server/store.js'
 import { at, change, world } from './next-world.js'
 

@@ -62,6 +62,41 @@ export const COME_BACK = `update atelier_desk.submissions set stage='listed',rev
     listed=(log->-1->>'listed')::timestamptz,played=(log->-1->>'played')::boolean
   where stage='withdrawn' and log->-1->>'what'='replaced' and log->-1->>'to'=$1`
 
+/** One of the same person that saves more in the same place takes the place of the other: every spot the older
+ *  one changes is changed by the better one too, on rooms that were the same. One that ran in the real game stays
+ *  until the better one did, and one that is in our file until the better one is: the sync looks for it. For one that
+ *  was made on our file the rooms are those in there. */
+export const ASIDE = `select distinct on (a.id) a.id,a.played,a.listed,b.id as "to"
+  from atelier_desk.submissions a join atelier_desk.submissions b
+    on b.owner=a.owner and b.chapter=a.chapter and b.id<>a.id and b.stage='listed' and b.kind='tas'
+  where a.stage='listed' and a.kind='tas' and (b.played or not a.played)
+    and (b.d->'entry'->>'frames')::int>(a.d->'entry'->>'frames')::int
+    and b.d#>>'{entry,into,sha}' is not distinct from a.d#>>'{entry,into,sha}'
+    and coalesce(b.d#>'{entry,on,keys}',b.d->'entry'->'before')
+      @>coalesce(a.d#>'{entry,on,keys}',a.d->'entry'->'before')
+    and not exists(select from jsonb_array_elements(a.d->'entry'->'blocks') x where not exists(
+      select from jsonb_array_elements(b.d->'entry'->'blocks') y
+      where y->>'room'=x->>'room' and y->>'file'=x->>'file'
+        and (x->>'from')::int-(a.d#>>array['entry','places',x->>'room','1'])::int
+          <=(y->>'to')::int-(b.d#>>array['entry','places',y->>'room','1'])::int
+        and (y->>'from')::int-(b.d#>>array['entry','places',y->>'room','1'])::int
+          <=(x->>'to')::int-(a.d#>>array['entry','places',x->>'room','1'])::int))
+    and not exists(select from atelier_next.chapters c,jsonb_array_elements(c.d->'ours') o
+      where c.id=a.chapter and (o->'sent' ? a.id) and not (o->'sent' ? b.id))
+  order by a.id,(b.d->'entry'->>'frames')::int desc,b.id`
+/** Puts them aside, and says which. Only while nobody else decides on anything. */
+export async function putAside(sql: Pick<PoolClient, 'query'>, at: string) {
+  type Gone = { id: string; to: string; listed: Date; played: boolean }
+  const rows = (await sql.query(ASIDE)).rows as Gone[]
+  for (const { id, to, listed, played } of rows)
+    await sql.query(
+      `update atelier_desk.submissions set stage='withdrawn',listed=null,played=false,rev=rev+1,log=log||$2::jsonb
+       where id=$1`,
+      [id, JSON.stringify({ at, what: 'replaced', to, listed, played })],
+    )
+  return rows
+}
+
 /** What is kept about one submission besides its columns. After it was withdrawn only `entry` with the
  *  rooms and the frames is left. */
 type Kept = {
