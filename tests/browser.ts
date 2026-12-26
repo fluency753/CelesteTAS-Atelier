@@ -596,6 +596,8 @@ try {
     assert.match(await desk.innerText(), /并进收录版快几帧要另外算.*算好自动进列表，不用再交。/)
     await fits(p, 'a file that waits to be counted')
     await env.db.pool.query('delete from atelier_desk.submissions where owner=$1', ['quick-' + width])
+    // Two times nobody answered. After that there is not enough left of the day for another one.
+    await env.db.pool.query("delete from atelier.quotas where id like 'judge-ms:%'")
     await env.db.pool.query('update atelier_next.state set rev=rev+1')
     await p.context().close()
   }
