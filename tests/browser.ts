@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 import { chromium, firefox, webkit, type Locator, type Page } from 'playwright'
 import { local } from '../scripts/local.js'
 import { people } from '../scripts/next-people.js'
-import type { Archive, ArchivePart, Index } from '../next/api.js'
+import type { Archive, ArchivePart, FilePage, Index } from '../next/api.js'
 import { flat, frames, split } from '../next/core.js'
 import { hash, uid } from '../server/core.js'
 import { makeApp } from '../server/http.js'
@@ -315,6 +315,25 @@ try {
     })
     for (const page of ['c-2b', 'c-2bg']) eq(await listed(page), ['r-01', 'r-02'], page)
     await p.unroute(at)
+    // However many are done, they stand open on the page of one file. A whole run has them from everywhere: it folds them.
+    const many = /\/api\/next\/official\/(2bg|any)\.json/
+    await p.route(many, async (route) => {
+      const response = await route.fetch()
+      const json = (await response.json()) as FilePage
+      json.ours!.done = Array<string>(20).fill('2b-r-01')
+      await route.fulfill({ response, json })
+    })
+    for (const [page, open] of [
+      ['c-2bg', true],
+      ['c-any', false],
+    ] as const) {
+      await go(p, '/#' + page)
+      eq(await p.locator('main h2').first().innerText(), '做成 20 处')
+      eq(await p.locator('main .list.more').first().locator('a').count(), 20)
+      eq(await p.locator('main .list.more a').first().isVisible(), open, page)
+      await fits(p, 'many of them')
+    }
+    await p.unroute(many)
     await go(p, '/#c-2bg')
     // What was played can be downloaded, only what is not official.
     const all = p.getByRole('link', { name: /^下载换好的 1 份（\d+ KB）$/ })
