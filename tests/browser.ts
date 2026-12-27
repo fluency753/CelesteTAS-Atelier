@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 import { chromium, firefox, webkit, type Locator, type Page } from 'playwright'
 import { local } from '../scripts/local.js'
 import { people } from '../scripts/next-people.js'
-import type { Archive, ArchivePart, FilePage, Index } from '../next/api.js'
+import type { Archive, ArchivePart, Batch, FilePage, Index, Spot, Updates } from '../next/api.js'
 import { flat, frames, split } from '../next/core.js'
 import { hash, uid } from '../server/core.js'
 import { makeApp } from '../server/http.js'
@@ -404,6 +404,40 @@ try {
     eq(await p.locator('.batch').count(), 3)
     eq(await p.locator('.batch summary').allInnerTexts(), ['线索新增 3 条'])
     await fits(p, 'the updates')
+    // What a batch saved is told for every kind of file, and all of it. Nothing to tell: nothing went into ours.
+    const news = '**/api/next/updates.json*'
+    const spot = (chapter: string, frames: number, status: Spot['status'] = 'verified'): Spot => ({
+      ...{ id: 'none', chapter, rooms: ['r-01'], frames, status, by: ['Lin'] },
+    })
+    const took = (chapter: string, was: number, now: number): Batch['files'][number] => ({
+      ...{ chapter, was: { time: '0:01.000', frames: was }, now: { time: '0:01.000', frames: now } },
+    })
+    const kinds: [string, Partial<Batch>][] = [
+      ['总 -1f', { add: [spot('9S', 1)], files: [took('9S', 900, 899)] }],
+      ['总 -8f', { sent: true, add: [spot('9S', 8)], files: [took('9S', 908, 900)] }],
+      ['', { sent: true, add: [spot('9S', 3, 'unverified')] }],
+      ['', { add: [spot('9S', 2, 'lead')] }],
+      ['总 -0f', { change: [{ ...spot('1D', 1), was: 1 }] }],
+      ['总 -5f', { add: [spot('2B', 3), spot('1D', 2)], files: [took('2B', 9, 6), took('1D', 7, 5)] }],
+    ]
+    await p.route(news, async (route) => {
+      const response = await route.fetch()
+      const json = (await response.json()) as Updates
+      const none = { by: 'Lin', add: [], change: [], gone: [], files: [] }
+      json.batches = kinds.map(([, b], i) => ({ at: `2040-01-0${9 - i}T00:00:00Z`, ...none, ...b }))
+      await route.fulfill({ response, json })
+    })
+    await go(p, '/#updates')
+    await p.reload()
+    await p.locator('.batch').first().waitFor()
+    const sums = await p
+      .locator('.batch')
+      .evaluateAll((all) =>
+        all.map((e) => (e.querySelector('.sum') as HTMLElement | null)?.innerText.trim() ?? ''),
+      )
+    eq(sums.slice(0, kinds.length), kinds.map(([sum]) => sum)) // prettier-ignore
+    await fits(p, 'updates of other kinds')
+    await p.unroute(news)
     await go(p, '/#c-1SH1')
     assert.match(await h1(p), /没有这一页/)
     await go(p, '/#c-1sh1')

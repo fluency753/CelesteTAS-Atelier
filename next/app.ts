@@ -393,12 +393,10 @@ function batch(b: Batch) {
     })
     .join('')
   const count = [found.length && t`新增 ${found.length} 条`, again.length && t`改 ${again.length} 条`]
-  // One a visitor sent in changes no time before it goes into our file, so there is nothing to add up.
-  // Neither does a batch that brought nothing but leads. Only the chapters are added up.
-  const inChapters = (e: { chapter: string }) => CHAPTERS.includes(e.chapter)
-  const files = b.files.filter(inChapters)
-  const only = b.sent || !spots.some((e) => inChapters(e) && !lead(e))
-  const sum = !files.length && (only || b.files.length) ? '' : total(files.reduce((n, f) => n + lost(f), 0))
+  // All the times on the right, whatever kind of file they are of. One a visitor sent in changes no time before it
+  // goes into our file, so there is nothing to add up. Neither does a batch that brought nothing but leads.
+  const counts = b.files.length || (!b.sent && !spots.every(lead))
+  const sum = counts ? total(b.files.reduce((n, f) => n + lost(f), 0)) : ''
   const told =
     b.sent || !open
       ? open
