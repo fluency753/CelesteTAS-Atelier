@@ -9,7 +9,7 @@ import { gunzipSync, gzipSync } from 'node:zlib'
 import pg from 'pg'
 import { CA } from '../server/ca.js'
 import { hash, now } from '../server/core.js'
-import { DB, pool, reach } from '../server/store.js'
+import { DB, Pool, pool, reach } from '../server/store.js'
 import { Refused } from './next-build.js'
 import { counter, follow, inWords, plainly, sums, type Of, type Sum } from './next-copy.js'
 import { local, migrate } from './local.js'
@@ -179,7 +179,7 @@ export function byUrl(url = '', max = 4, trust = [beside('supabase-ca.crt'), CA]
   if (!URL.canParse(url)) throw new Refused('先把新库的连接串放进环境变量 DATABASE_URL')
   const { username, host, hostname, searchParams } = new URL(url)
   const near = ['127.0.0.1', 'localhost'].includes(hostname) && !searchParams.has('sslmode')
-  const db = new pg.Pool({
+  const db = new Pool({
     ...reach(url, trust),
     ...(!near && { ssl: { ca: trust } }),
     max,

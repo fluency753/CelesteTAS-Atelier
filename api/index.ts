@@ -1,8 +1,13 @@
 import { makeApp } from '../server/http.js'
-import { later } from '../server/later.js'
-import { DB, pool } from '../server/store.js'
+import { awake } from '../server/later.js'
+import { DB, sitePool } from '../server/store.js'
 
-let app: ReturnType<typeof makeApp> | undefined
+function start(url: string, origin: string) {
+  const pool = sitePool(url)
+  const { later, answered } = awake(() => pool.rest())
+  return { app: makeApp(new DB(pool), origin, undefined, undefined, undefined, later), answered }
+}
+let site: ReturnType<typeof start> | undefined
 export default {
   async fetch(req: Request) {
     const origin = (
@@ -13,15 +18,18 @@ export default {
       .replace(/\/$/, '')
     if (!process.env.DATABASE_URL)
       return Response.json({ error: { code: 'DATABASE_NOT_CONFIGURED' } }, { status: 503 })
-    const db = () => new DB(pool(process.env.DATABASE_URL!))
-    app ??= makeApp(db(), origin, undefined, undefined, undefined, later)
+    const { app, answered } = (site ??= start(process.env.DATABASE_URL, origin))
     const url = new URL(req.url)
     const path = url.searchParams.get('__route')
     if (path) {
       url.searchParams.delete('__route')
       url.pathname = '/' + path
-      return app.fetch(new Request(url, req))
+      req = new Request(url, req)
     }
-    return app.fetch(req)
+    try {
+      return await app.fetch(req)
+    } finally {
+      answered()
+    }
   },
 }

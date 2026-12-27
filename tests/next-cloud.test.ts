@@ -19,7 +19,7 @@ import { count } from '../scripts/next-desk.js'
 import { CAPS, config, judge } from '../scripts/next-judge.js'
 import { hash, uid } from '../server/core.js'
 import { makeApp } from '../server/http.js'
-import { later } from '../server/later.js'
+import { awake } from '../server/later.js'
 import { A_DAY, DRAWING, LOST, cloudOf, put } from '../server/next-cloud.js'
 import type { Older, Ours } from '../server/next-data.js'
 import { undraw } from '../server/next-drawn.js'
@@ -998,6 +998,7 @@ test('the host is told what still goes on, and where it cannot be told the answe
   const all = globalThis as unknown as Record<symbol, unknown>
   t.after(() => void delete all[at])
   const told: Promise<void>[] = []
+  const { later } = awake(async () => {})
   let ended = 0
   const work = async () => {
     await new Promise((done) => setTimeout(done, 20))
