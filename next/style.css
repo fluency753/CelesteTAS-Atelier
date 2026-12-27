@@ -1457,14 +1457,6 @@ pre.code {
   }
 }
 
-/* What was found of one sort, when it is a lot. */
-.found-in summary {
-  cursor: pointer;
-  padding-block: 4px;
-}
-.found-in h2 {
-  display: inline-block;
-}
 .others {
   display: flex;
   flex-wrap: wrap;

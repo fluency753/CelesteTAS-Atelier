@@ -315,22 +315,23 @@ try {
     })
     for (const page of ['c-2b', 'c-2bg']) eq(await listed(page), ['r-01', 'r-02'], page)
     await p.unroute(at)
-    // However many are done, they stand open on the page of one file. A whole run has them from everywhere: it folds them.
+    // However many there are, they stand open, those of a whole run and the leads as well.
     const many = /\/api\/next\/official\/(2bg|any)\.json/
     await p.route(many, async (route) => {
       const response = await route.fetch()
       const json = (await response.json()) as FilePage
       json.ours!.done = Array<string>(20).fill('2b-r-01')
+      json.ours!.leads = Array<string>(30).fill('2b-r-02')
       await route.fulfill({ response, json })
     })
-    for (const [page, open] of [
-      ['c-2bg', true],
-      ['c-any', false],
-    ] as const) {
+    for (const page of ['c-2bg', 'c-any']) {
       await go(p, '/#' + page)
       eq(await p.locator('main h2').first().innerText(), '做成 20 处')
-      eq(await p.locator('main .list.more').first().locator('a').count(), 20)
-      eq(await p.locator('main .list.more a').first().isVisible(), open, page)
+      for (const [which, many] of [
+        ['2b-r-01', 20],
+        ['2b-r-02', 30],
+      ] as const)
+        eq(await p.locator(`main .list.more a[href="#${which}"]:visible`).count(), many, page)
       await fits(p, 'many of them')
     }
     await p.unroute(many)
