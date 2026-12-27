@@ -18,6 +18,12 @@ export const WORDS: [theirs: RegExp, ours: string][] = [
 export const inOurWords = (text: string) => WORDS.reduce((s, [theirs, ours]) => s.replace(theirs, ours), text)
 /** What a sentence is found by. A full stop at its end and a word that the site replaces make no difference. */
 export const nameOf = (text: string) => inOurWords(text.trim()).replace(/。$/, '')
+/** Mostly Chinese is no English: somebody copied the sentence, or mixed up the two sides. One Chinese character says
+ *  more than two letters do, and numbers are the same in both. */
+export function isEnglish(text: string) {
+  const many = (what: RegExp) => text.match(what)?.length ?? 0
+  return !!text.trim() && many(/[\u4e00-\u9fff]/g) * 2 <= many(/\p{Script=Latin}/gu)
+}
 /** By the name of the Chinese one. */
 export type English = ReadonlyMap<string, string>
 export const englishOf = (text: string, words: English) => {
@@ -36,12 +42,16 @@ type Told = {
   tried?: string[]
 }
 type InEnglish = Pick<Page, 'how_en' | 'gap_en' | 'sure_en' | 'alone_note_en' | 'detail_en' | 'tried_en'>
-/** What is said about an entry, once more in English as far as there is any. */
-export function inEnglish(e: Told, words: English): InEnglish {
-  const one = (text?: string) => (text ? englishOf(text, words) : undefined)
-  const tried = e.tried?.map((t) => one(t) ?? null)
+/** What is said about an entry, once more in English as far as there is any. Whoever sends something in writes both,
+ *  and nobody translates that anew. */
+export function inEnglish(
+  e: Told & { how_en?: string; gap_en?: string; tried_en?: string[] },
+  words: English,
+): InEnglish {
+  const one = (text?: string, own?: string) => (text ? (own ?? englishOf(text, words)) : undefined)
+  const tried = e.tried?.map((t, i) => one(t, e.tried_en?.[i]) ?? null)
   const all = {
-    ...{ how_en: one(e.how), gap_en: one(e.gap), sure_en: one(e.sure) },
+    ...{ how_en: one(e.how, e.how_en), gap_en: one(e.gap, e.gap_en), sure_en: one(e.sure) },
     ...{ alone_note_en: one(e.alone_note), detail_en: one(e.detail) },
     tried_en: tried?.some(Boolean) ? tried : undefined,
   }

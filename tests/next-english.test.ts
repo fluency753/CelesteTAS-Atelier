@@ -175,6 +175,7 @@ test('from the list to the site', async (t) => {
 
   let id = ''
   const HOW = '早几帧就抓住平台'
+  const OWN = 'Grabs it sooner'
   await t.test('what a visitor sent in: once it is public, and until it is withdrawn', async () => {
     const res = await app.request('/api/auth/local', {
       method: 'POST',
@@ -183,12 +184,20 @@ test('from the list to the site', async (t) => {
     })
     cookie = res.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ') // prettier-ignore
     await host.query("update atelier_desk.state set mode='open'")
-    const sent = await ask('submissions', { kind: 'tas', text: faster('4C'), how: HOW, by: 'Model X' })
+    const form = { kind: 'tas', text: faster('4C'), how: HOW, how_en: OWN, by: 'Model X' }
+    const sent = await ask('submissions', form)
     eq(sent.res.status, 201, JSON.stringify(sent.answer))
     id = (sent.answer as { id: string }).id
     const list = { ...(await words()), [HOW]: 'Grab the platform a few frames earlier' }
     eq((await sync(list)).n, 0, 'nobody but the two of them sees it yet')
     await host.query("update atelier_desk.submissions set stage='listed',listed=now() where id=$1", [id])
+    await host.query('update atelier_next.state set rev=rev+1')
+    // Whoever sent it in wrote it in English as well: nobody has to translate it, and nothing takes its place.
+    const full = await sync(list, false)
+    eq([full.open, full.words.add], [['缺英文 0 句'], []])
+    eq((await listed(id)).how_en, OWN)
+    // One from before that was asked for.
+    await host.query("update atelier_desk.submissions set d=d #- '{entry,how_en}' where id=$1", [id])
     await host.query('update atelier_next.state set rev=rev+1')
     const { open } = await sync((await words()) as object, false)
     eq(open.slice(1), [`  ${id} 怎么省的：${HOW}`])
@@ -198,7 +207,7 @@ test('from the list to the site', async (t) => {
     eq(seen.how, HOW)
   })
   await t.test('a refusal says why in both', async () => {
-    const { answer, res } = await ask('submissions', { kind: 'tas', text: faster('4C'), how: '短', by: 'Model X' }) // prettier-ignore
+    const { answer, res } = await ask('submissions', { kind: 'tas', text: faster('4C'), how: '短', how_en: OWN, by: 'Model X' }) // prettier-ignore
     const { details } = (answer as { error: { details: { say: string; say_en: string } } }).error
     eq(res.status, 422)
     eq(details.say, '怎么省的太短了，至少 6 个字。')

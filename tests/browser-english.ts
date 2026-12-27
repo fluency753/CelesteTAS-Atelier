@@ -234,15 +234,19 @@ export async function english({ browser, origin, db, person, faster, errors }: S
     await clean(s, 'a file that is none')
     const chapter = width > 999 ? '8B' : '8C'
     await choose(faster(chapter))
-    await s.getByLabel('How it saves time').fill('短')
+    const [english, zh] = ['How it saves time, in a sentence', 'How it saves time, in Chinese']
+    await s.getByLabel(english).fill('Jumps a frame earlier')
+    eq(await s.locator('.form textarea').evaluateAll((all) => all.map((e) => e.getAttribute('name'))), ['how_en', 'how']) // prettier-ignore
+    await s.getByLabel(zh).fill('短')
     await s.getByRole('button', { name: 'Submit' }).click()
     await s.getByText('How it saves time is too short').waitFor()
     await clean(s, 'a refusal')
-    await s.getByLabel('How it saves time').fill('Jumps a frame earlier')
+    await s.getByLabel(zh).fill('早 1 帧就起跳')
     await s.getByLabel('Credit').fill('Model X')
     await s.getByRole('button', { name: 'Submit' }).click()
     await s.waitForURL(/#mine-/)
     await ready(s)
+    assert.match(await s.locator('.say').innerText(), /^Jumps a frame earlier\.$/)
     await clean(s, 'what was sent')
     await go(s, '/#tokens')
     await s.getByLabel('Who is it for').fill('Model X')

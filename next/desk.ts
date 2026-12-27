@@ -60,6 +60,8 @@ export type Sent = {
   /** What it saves. For a lead what it might save, 0 when nobody said. */
   frames: number
   how: string
+  /** The same in English. Missing in what was sent in before both were asked for. */
+  how_en?: string
   /** Who it is to be credited to, as the sender wrote it. */
   by: string
   /** Public name of the account that sent it, at that time, */
@@ -107,7 +109,9 @@ export type SentPage = Sent & {
   text?: string
   /** What was filled in for a lead, to start from when it is sent again. */
   gap?: string
+  gap_en?: string
   tried?: string[]
+  tried_en?: string[]
   /** Comments in the file that the official one does not have. */
   comments: [line: number, text: string][]
   /** Entries on the site in the same rooms. */
@@ -240,10 +244,12 @@ export type Admin = {
 }
 
 /* ---------- what the pages send ---------- */
-/** POST submissions, and PUT submissions/<id> with the `rev` that was changed. */
+/** POST submissions, and PUT submissions/<id> with the `rev` that was changed. What is said is said in Chinese and in
+ *  English: neither is taken without the other. */
 export type Form = {
   /** How it saves the frames, in a sentence. */
   how: string
+  how_en: string
   by: string
   rev?: number
 } & (
@@ -261,8 +267,11 @@ export type Form = {
       chapter: string
       rooms: string[]
       gap?: string
+      gap_en?: string
       frames?: number
       tried?: string[]
+      /** As many lines as in Chinese. */
+      tried_en?: string[]
       /** A whole .tas with its keys. It is not played: only its size, its lines and its chapter are looked at. */
       text?: string
     }
@@ -297,11 +306,15 @@ export const LIMITS = {
   /** Characters. */
   line: 200,
   how: [6, 400],
+  /** English takes more letters: up to five for one. */
+  how_en: [6, 2000],
   by: [1, 60],
   video: 300,
   gap: 80,
+  gap_en: 400,
   frames: 999,
   tried: [10, 200],
+  tried_en: [10, 1000],
   reason: [4, 500],
   why: [4, 500],
   name: [2, 32],

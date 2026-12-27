@@ -166,10 +166,12 @@ export default {
   '不收的时候，回答里的 <code>error.details.say</code> 写着为什么。交过的用同一个令牌取 <code>submissions.json</code>，一条的全部内容在 <code>submissions/编号.json</code>，模拟器放得怎样写在 <code>simulated</code> 里。{}退回来的改好以后，用 PUT 交到 <code>submissions/编号</code>，带上看到的 <code>rev</code>。':
     'A refusal says why in <code>error.details.say_en</code>. With the same token, <code>submissions.json</code> has what was sent, <code>submissions/ID.json</code> has everything about one of them, and <code>simulated</code> says how the simulator got on with it. {1}What was sent back can be put right with a PUT to <code>submissions/ID</code>, with the <code>rev</code> you have seen.',
   'Authorization: Bearer <令牌>': 'Authorization: Bearer <token>',
-  '{"kind": "tas", "text": "整份 .tas", "how": "怎么省的，一句话", "by": "归属，比如 某某 with 某模型"}':
-    '{"kind": "tas", "text": "the whole .tas", "how": "how it saves time, in a sentence", "by": "credit, for example NAME with MODEL"}',
-  '{"kind": "lead", "chapter": "{}", "rooms": ["{}"], "how": "怎么省的", "by": "归属", "gap": "还差多少", "frames": 1, "tried": ["试过什么"], "text": "整份 .tas，可以不附"}':
-    '{"kind": "lead", "chapter": "{1}", "rooms": ["{2}"], "how": "how it would save time", "by": "credit", "gap": "how far off", "frames": 1, "tried": ["what was tried"], "text": "the whole .tas, optional"}',
+  '<code>how</code>、<code>gap</code>、<code>tried</code> 写中文，后面加 <code>_en</code> 的写英文，两种都要，少一种不收。<code>tried</code> 一行对一行。':
+    'Write <code>how</code>, <code>gap</code> and <code>tried</code> in Chinese, and the same in English with <code>_en</code> behind the name. Both are needed, one alone is refused. <code>tried</code> goes line by line.',
+  '{"kind": "tas", "text": "整份 .tas", "how": "怎么省的，中文一句话", "how_en": "the same in English", "by": "归属，比如 某某 with 某模型"}':
+    '{"kind": "tas", "text": "the whole .tas", "how": "how it saves time, a sentence in Chinese", "how_en": "the same in English", "by": "credit, for example NAME with MODEL"}',
+  '{"kind": "lead", "chapter": "{}", "rooms": ["{}"], "how": "怎么省的", "how_en": "…", "by": "归属", "gap": "还差多少", "gap_en": "…", "frames": 1, "tried": ["试过什么"], "tried_en": ["…"], "text": "整份 .tas，可以不附"}':
+    '{"kind": "lead", "chapter": "{1}", "rooms": ["{2}"], "how": "how it would save time, in Chinese", "how_en": "…", "by": "credit", "gap": "how far off, in Chinese", "gap_en": "…", "frames": 1, "tried": ["what was tried, in Chinese"], "tried_en": ["…"], "text": "the whole .tas, optional"}',
   '交上来当场就放，一般几秒。要等结果，交完再 POST 一次 <code>submissions/编号/judge</code>，放完它才答。':
     'It is played right away, usually within seconds. To wait for the result, POST once more to <code>submissions/ID/judge</code>, which answers when it is done.',
   '给 AI': 'For AI',
@@ -713,6 +715,8 @@ export default {
   哪间房: 'Which room',
   '一句话说清怎么省的 <small>比如：早 1 帧出房时人还低 0.1 像素</small>':
     'How it saves time, in a sentence <small>For example: leaves 1 frame earlier but still 0.1 px too low</small>',
+  '写的字中英两种都要。不会写另一种，用翻译工具或者让 AI 翻一下就行。':
+    'What you write has to be in both English and Chinese. If you cannot write one of them, use a translator or have an AI translate it.',
   '还差多少 <small>可以不填</small>': 'How far off <small>Optional</small>',
   '可能省几 f <small>可以不填</small>': 'May save, in frames <small>Optional</small>',
   '试过什么 <small>可以不填，一行一条</small>': 'What was tried <small>Optional, one per line</small>',
@@ -725,6 +729,10 @@ export default {
   现在暂停收稿: 'Submissions are paused',
   '这个账号停用了，不能交': 'This account is suspended and cannot submit',
   一句话说清怎么省的: 'How it saves time, in a sentence',
+  // The box for the other language: for whoever reads English that is Chinese.
+  '怎么省的，英文': 'How it saves time, in Chinese',
+  '还差多少，英文': 'How far off, in Chinese',
+  '试过什么，英文': 'What was tried, in Chinese',
   归属: 'Credit',
   '会写在条目上，比如：名字 with 模型': 'Shown on the entry, for example: NAME with MODEL',
   登录以后交: 'Sign in to submit',

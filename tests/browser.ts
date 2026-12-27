@@ -420,7 +420,7 @@ try {
     const send = (text: string) =>
       p.request.post(origin + '/api/next/submissions', {
         headers: { authorization: 'Bearer ' + token },
-        data: { kind: 'tas', text, how: '早 1 帧起跳', by: 'Model X' },
+        data: { kind: 'tas', text, how: '早 1 帧起跳', how_en: 'Jumps a frame earlier', by: 'Model X' },
       })
     eq((await send(faster('3B'))).status(), 201)
     await go(p, '/#mine')
@@ -442,7 +442,7 @@ try {
     // What the simulator said to files that were sent, and one that gave way to a better one.
     const p = await open(await person('sender-' + width), width)
     const send = async (text: string) => {
-      const data = { kind: 'tas', text, how: '早几帧就起跳', by: 'Model X' }
+      const data = { kind: 'tas', text, how: '早几帧就起跳', how_en: 'Jumps a frame earlier', by: 'Model X' }
       const res = await p.request.post(origin + '/api/next/submissions', { headers: { origin }, data })
       eq(res.status(), 201)
       return ((await res.json()) as { id: string }).id
@@ -520,7 +520,13 @@ try {
     assert.match(await words(p.locator('.res')), /现在的收录版已经是402帧了，照样能交。/)
     eq((await sides())[0], '甲，以前的收录版（404 帧）')
 
-    const data = { kind: 'tas', text: onOurs, how: '早 1 帧起跳', by: 'Model X' }
+    const data = {
+      kind: 'tas',
+      text: onOurs,
+      how: '早 1 帧起跳',
+      how_en: 'Jumps a frame earlier',
+      by: 'Model X',
+    }
     const res = await p.request.post(origin + '/api/next/submissions', { headers: { origin }, data })
     const { id } = (await res.json()) as { id: string }
     const set = (q: string) => env.db.pool.query(`update atelier_desk.submissions set ${q} where id=$1`, [id])
@@ -651,7 +657,7 @@ try {
         .locator('#file')
         .setInputFiles({ name: 'mine.tas', mimeType: 'text/plain', buffer: Buffer.from(text) })
     const give = async (text: string) => {
-      const data = { kind: 'tas', text, how: '早几帧就起跳', by: 'Model X' }
+      const data = { kind: 'tas', text, how: '早几帧就起跳', how_en: 'Jumps a frame earlier', by: 'Model X' }
       const res = await p.request.post(there + '/api/next/submissions', { headers: { origin: there }, data })
       eq(res.status(), 201)
       return ((await res.json()) as { id: string }).id
@@ -663,6 +669,7 @@ try {
     await p.getByText('交上来当场用模拟器从头放一遍，一般几秒出结果。').waitFor()
     await choose(faster(one))
     await p.getByLabel('一句话说清怎么省的').fill('少走 1 帧就起跳')
+    await p.getByLabel('怎么省的，英文').fill('Jumps after walking 1 frame less')
     let done = () => {}
     wait = new Promise((ok) => (done = ok))
     await p.getByRole('button', { name: '交上去' }).click()
@@ -707,6 +714,7 @@ try {
     await fits(p, 'one that is held against the wrong file')
     await which.selectOption('3HC')
     await p.getByLabel('一句话说清怎么省的').fill('早几帧就能出房')
+    await p.getByLabel('怎么省的，英文').fill('Leaves the room some frames earlier')
     await p.getByRole('button', { name: '交上去' }).click()
     await desk.getByText(`过了，快 ${by} 帧，已经进列表。`).waitFor()
     await to('/#c-3hc')
@@ -772,7 +780,15 @@ try {
     sky.draw = (q) => ({ body: drawnBy(q, ['r-01', 5]) })
     const line = ROOMS['2B'][1][1][1]
     const text = edit(repo.at(repo.head, '2B.tas')!, [[line, [line.replace(/\d+/, (n) => `${+n - by}`)]]], by)
-    const lead = { kind: 'lead', chapter: '2B', rooms: ['r-01', 'r-02'], how: '第二间早起跳', by: 'X', text }
+    const lead = {
+      kind: 'lead',
+      chapter: '2B',
+      rooms: ['r-01', 'r-02'],
+      how: '第二间早起跳',
+      how_en: 'Jumps earlier in the second room',
+      by: 'X',
+      text,
+    }
     const res = await p.request.post(there + '/api/next/submissions', {
       headers: { origin: there },
       data: lead,
@@ -1042,7 +1058,18 @@ try {
     await has.filter({ hasText: 'long.tas 太大了，最多 120 KB' }).waitFor()
     await attach('other.tas', faster('5B'))
     await has.filter({ hasText: '附着 other.tas' }).waitFor()
+    // Beside each other where there is room, and what is missing is told below the first box of it.
+    await q.getByLabel('试过什么', { exact: false }).first().fill('早一帧松手，没用。\n\n晚一帧，也没用。')
+    const [left, right] = await q.locator('[name=how],[name=how_en]').evaluateAll((all) => all.map((e) => e.getBoundingClientRect().toJSON() as DOMRect)) // prettier-ignore
+    eq([left.top === right.top, left.left === right.left], width > 999 ? [true, false] : [false, true])
     await fits(q, 'the form of a lead')
+    await q.getByRole('button', { name: '交上去' }).click()
+    await q.locator('[name=how_en] + #wrong').filter({ hasText: /还缺英文的“怎么省的”（how_en）、英文的“试过什么”（tried_en）/ }).waitFor() // prettier-ignore
+    await fits(q, 'a lead in one language')
+    await q.getByLabel('怎么省的，英文').fill('Jumps early, a little short')
+    await q
+      .getByLabel('试过什么，英文')
+      .fill('Let go a frame earlier: no use.\nA frame later: no use either.')
     await q.getByRole('button', { name: '交上去' }).click()
     await q.locator('#wrong').filter({ hasText: `和 ${chapter} 的哪一版官方文件都差太多` }).waitFor() // prettier-ignore
     await fits(q, 'a file of another chapter')
@@ -1058,9 +1085,15 @@ try {
     // It is still there when somebody puts the words right.
     await go(q, '/#edit-' + id)
     eq(await has.innerText(), `附着 ${chapter}_r-01_lead.tas`)
+    eq(await q.getByLabel('怎么省的，英文').inputValue(), 'Jumps early, a little short')
+    eq((await q.getByLabel('试过什么，英文').inputValue()).split('\n').length, 2)
     const r = await open(await person('reader-' + width, { role: 'admin' }), width)
     await go(r, '/#review-' + id)
     await r.getByText('附了一份 .tas，网站只查了格式').waitFor()
+    assert.match(
+      await r.locator('.desk .facts').innerText(),
+      /English\s+Jumps early, a little short\nLet go a frame earlier/,
+    )
     await fits(r, 'a lead with a file, for a reviewer')
     await q.context().close()
     await r.context().close()

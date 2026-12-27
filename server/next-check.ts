@@ -70,7 +70,7 @@ export const allRooms = (today: FileRooms[], chapters: Map<string, Pick<Chapter,
 export const framesNow = (chapter: string, now: Pick<Now, 'frames'>, known: Pick<Known, 'others'>) =>
   Math.min(now.frames, known.others.get(chapter)?.run?.official ?? now.frames)
 /** An entry without its address, its sentence and its name. */
-export type Made = Omit<Brief, 'id' | 'how' | 'by'> & Detail
+export type Made = Omit<Brief, 'id' | 'how' | 'how_en' | 'by'> & Detail
 export type FromFile = {
   entry: Made
   comments: [line: number, text: string][]
@@ -81,7 +81,7 @@ export type FromFile = {
 /** The entry worked out once more. What somebody wrote about it, and its address, stay. */
 export const again = (made: FromFile, was: Brief & Detail): Brief & Detail => ({
   ...made.entry,
-  ...{ id: was.id, how: was.how, by: was.by },
+  ...{ id: was.id, how: was.how, how_en: was.how_en, by: was.by },
 })
 const no = (code: string, say: string, more: Record<string, unknown> = {}): never => {
   throw new Problem(code, 422, { field: 'text', say, ...more })

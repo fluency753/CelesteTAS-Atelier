@@ -25,7 +25,7 @@ import {
 } from './parts.js'
 import { placeOf } from './place.js'
 import { complain, sheet, told, visit } from './send.js'
-import { t } from './words.js'
+import { EN, t } from './words.js'
 
 const titled = (e: Sent) => `${e.chapter} ${placeName(e.rooms)}`
 /** What visitors see has changed: fetches the list again. Only answers that go with their number are kept on
@@ -117,7 +117,7 @@ export function unlisted(items: Sent[]) {
   const how = (e: Sent) =>
     e.stage === 'withdrawn' && !e.replaced_by
       ? t`文件和写的字都删掉了。`
-      : `${e.replaced_by ? t`<b>你后来交的 ${esc(e.replaced_by)} 省得更多，换成那一条了。</b><br>` : ''}${said(e)}${e.reason ? t`<b>退回的原因：${written(e.reason)}</b><br>` : ''}${written(e.how)}`
+      : `${e.replaced_by ? t`<b>你后来交的 ${esc(e.replaced_by)} 省得更多，换成那一条了。</b><br>` : ''}${said(e)}${e.reason ? t`<b>退回的原因：${written(e.reason)}</b><br>` : ''}${written(e.how, e.how_en)}`
   const by = (e: Sent) => (e.agent ? `<span class="mk has">${t`${esc(e.agent)} 交的`}</span>` : '')
   const rows = (gone: boolean) =>
     items
@@ -136,7 +136,15 @@ async function review(): Promise<Html> {
   const todo = waiting.filter((e) => !e.mine).length
   const own = waiting.length - todo
   const done = listed.map((e) =>
-    row('review', stands(e)[1], e, dotted(stands(e)), written(e.how), named(e.sender, e.person), e.listed),
+    row(
+      'review',
+      stands(e)[1],
+      e,
+      dotted(stands(e)),
+      written(e.how, e.how_en),
+      named(e.sender, e.person),
+      e.listed,
+    ),
   )
   const recent = (rows: string[]) => list(heads(t`状态`, t`进列表`), rows)
   return {
@@ -152,7 +160,7 @@ async function review(): Promise<Html> {
                 e.mine ? 'out' : 'lead',
                 e,
                 mark(e),
-                said(e) + written(e.how),
+                said(e) + written(e.how, e.how_en),
                 named(e.sender, e.person),
               ),
             ),
@@ -357,6 +365,10 @@ function decide(e: SentPage): Html {
     e.mine ? `<a class="btn" href="#mine-${e.id}">${t`改或者撤回`}</a>` : '',
     e.can.decide && !listed ? `<button class="main" id="yes">${t`通过`}</button>` : '',
   ].join('')
+  // The page below has it in one language. Whoever lets it in should see all of what everybody can read then.
+  const other = (
+    EN ? [e.how, e.gap, ...(e.tried ?? [])] : [e.how_en, e.gap_en, ...(e.tried_en ?? [])]
+  ).filter((x) => !!x)
   const since = e.account?.since ? t`，${date(e.account.since)} 注册` : ''
   const facts = [
     [
@@ -365,6 +377,12 @@ function decide(e: SentPage): Html {
     ],
     [t`交的时间`, moment(e.sent)],
     [t`归属`, esc(e.by)],
+    e.how_en
+      ? [
+          EN ? 'Chinese' : 'English',
+          `<span lang="${EN ? 'zh-CN' : 'en'}">${other.map(esc).join('<br>')}</span>`,
+        ]
+      : [],
     e.video && /^https?:/.test(e.video)
       ? [t`录像`, `<a href="${esc(e.video)}" target="_blank" rel="noopener nofollow ugc">${esc(e.video)}</a>`]
       : [],

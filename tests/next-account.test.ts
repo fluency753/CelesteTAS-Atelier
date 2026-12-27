@@ -59,7 +59,14 @@ async function person(account: object = {}, session: object = {}): Promise<Who &
 }
 const account = async (id: string) => (await rowOf(env.db, 'accounts', id))!
 const calm = () => db.query('delete from atelier.quotas')
-const lead = (how: string) => ({ kind: 'lead', chapter: '2B', rooms: ['r-03'], how, by: 'Model X' })
+const lead = (how: string) => ({
+  kind: 'lead',
+  chapter: '2B',
+  rooms: ['r-03'],
+  how,
+  how_en: 'A little higher and it connects',
+  by: 'Model X',
+})
 
 test('a token sends things in for its owner, and does nothing else', async () => {
   const kai = await person()
@@ -78,7 +85,13 @@ test('a token sends things in for its owner, and does nothing else', async () =>
 
   const tool: Who = { id: kai.id, token: one.secret }
   const sent = await ok<{ id: string }>(send(tool, 'submissions', lead('人再高一点就接得上')), 201)
-  const file = { kind: 'tas', text: faster('3B'), how: '早 1 帧起跳', by: 'Model X' }
+  const file = {
+    kind: 'tas',
+    text: faster('3B'),
+    how: '早 1 帧起跳',
+    how_en: 'Jumps a frame earlier',
+    by: 'Model X',
+  }
   await ok(send(tool, 'submissions', file), 201)
   eq((await ok<{ agent: string }>(send(kai, `submissions/${sent.id}.json`))).agent, 'Opus 5.6')
   // It can not look after tokens, rename its owner, or see what administrators see.
@@ -453,14 +466,21 @@ test('the guide for programs says what is true', async () => {
       if (!/[<]/.test(path) && !path.includes('submissions')) eq((await app.request(path)).status, 200, path)
     // The two forms are what the site takes.
     const kai = await person()
-    const forms = [...text.matchAll(/^\s*(\{"kind".*\})$/gm)].map((m) => JSON.parse(m[1]))
+    const forms = [...text.matchAll(/^\s*(\{"kind"[^]*?\})$/gm)].map((m) => JSON.parse(m[1]))
     eq(
       forms.map((f) => f.kind),
       ['tas', 'lead'],
     )
     const [tas, note] = forms
-    await ok(send(kai, 'submissions', { ...tas, text: faster('4B', file === '/join.txt' ? 0 : 1) }), 201)
-    await ok(send(kai, 'submissions', { ...note, chapter: '3B', rooms: ['r-01'], how: '人再高一点就接得上', by: 'X' }), 201) // prettier-ignore
+    await ok(
+      send(kai, 'submissions', {
+        ...tas,
+        how: '早 1 帧起跳',
+        text: faster('4B', file === '/join.txt' ? 0 : 1),
+      }),
+      201,
+    )
+    await ok(send(kai, 'submissions', { ...note, chapter: '3B', rooms: ['r-01'], how: '人再高一点就接得上', how_en: 'A little higher and it connects', by: 'X' }), 201) // prettier-ignore
   }
   const res = await app.request('/api/next/index.json?quick=1')
   assert.match(res.headers.get('link')!, /<http:\/\/localhost:5179\/join\.txt>; rel="help"/)

@@ -2,7 +2,7 @@
 // makes no difference where a sentence comes from. Nothing waits for it: what nobody translated yet is counted and
 // named, and stays in Chinese on the pages.
 import { existsSync, readFileSync } from 'node:fs'
-import { isOpen, nameOf } from '../server/next-words.js'
+import { isEnglish, isOpen, nameOf } from '../server/next-words.js'
 
 export const FILE = '英文.json'
 type Told = {
@@ -12,6 +12,10 @@ type Told = {
   alone_note?: string
   detail?: string
   tried?: string[]
+  /** By whoever sent it in. Nobody has to translate that. */
+  how_en?: string
+  gap_en?: string
+  tried_en?: string[]
 }
 const COLUMNS = {
   how: '怎么省的',
@@ -32,17 +36,14 @@ export function spoken(entries: (Told & { id: string })[], notes: [chapter: stri
     all.get(name)!.at.push(at)
   }
   for (const e of entries)
-    for (const [column, title] of Object.entries(COLUMNS) as [keyof typeof COLUMNS, string][])
-      for (const text of [e[column]].flat()) add(`${e.id} ${title}`, text)
+    for (const [column, title] of Object.entries(COLUMNS) as [keyof typeof COLUMNS, string][]) {
+      const own = [(e as Record<string, unknown>)[`${column}_en`]].flat()
+      for (const [i, text] of [e[column]].flat().entries()) if (!own[i]) add(`${e.id} ${title}`, text)
+    }
   for (const [chapter, note] of notes) add(`${chapter} 实机结果的说明`, note)
   return all
 }
 
-/** Mostly Chinese is no English: somebody copied the sentence, or mixed up the two sides. */
-const isEnglish = (text: string) => {
-  const letters = text.replace(/\s/g, '')
-  return !!letters && (text.match(/[\u4e00-\u9fff]/g)?.length ?? 0) * 2 <= letters.length
-}
 /** What the list has, by name. A string says why it cannot be read: it is written while this looks at it. */
 export function readEnglish(file: string): Map<string, string> | string {
   if (!existsSync(file)) return `没有 ${FILE}`

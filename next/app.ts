@@ -465,10 +465,11 @@ function forAI(): Html {
 ${t`Authorization: Bearer <令牌>`}
 Content-Type: application/json
 
-${t`{"kind": "tas", "text": "整份 .tas", "how": "怎么省的，一句话", "by": "归属，比如 某某 with 某模型"}`}
+${t`{"kind": "tas", "text": "整份 .tas", "how": "怎么省的，中文一句话", "how_en": "the same in English", "by": "归属，比如 某某 with 某模型"}`}
 
-${t`{"kind": "lead", "chapter": "${e.chapter}", "rooms": ["${e.rooms[0]}"], "how": "怎么省的", "by": "归属", "gap": "还差多少", "frames": 1, "tried": ["试过什么"], "text": "整份 .tas，可以不附"}`}`)}</pre>
-<p class="after">${t`不收的时候，回答里的 <code>error.details.say</code> 写着为什么。交过的用同一个令牌取 <code>submissions.json</code>，一条的全部内容在 <code>submissions/编号.json</code>，模拟器放得怎样写在 <code>simulated</code> 里。${INDEX.at_once ? t`交上来当场就放，一般几秒。要等结果，交完再 POST 一次 <code>submissions/编号/judge</code>，放完它才答。` : ''}退回来的改好以后，用 PUT 交到 <code>submissions/编号</code>，带上看到的 <code>rev</code>。`}</p>`
+${t`{"kind": "lead", "chapter": "${e.chapter}", "rooms": ["${e.rooms[0]}"], "how": "怎么省的", "how_en": "…", "by": "归属", "gap": "还差多少", "gap_en": "…", "frames": 1, "tried": ["试过什么"], "tried_en": ["…"], "text": "整份 .tas，可以不附"}`}`)}</pre>
+<p class="after">${t`<code>how</code>、<code>gap</code>、<code>tried</code> 写中文，后面加 <code>_en</code> 的写英文，两种都要，少一种不收。<code>tried</code> 一行对一行。`}</p>
+<p>${t`不收的时候，回答里的 <code>error.details.say</code> 写着为什么。交过的用同一个令牌取 <code>submissions.json</code>，一条的全部内容在 <code>submissions/编号.json</code>，模拟器放得怎样写在 <code>simulated</code> 里。${INDEX.at_once ? t`交上来当场就放，一般几秒。要等结果，交完再 POST 一次 <code>submissions/编号/judge</code>，放完它才答。` : ''}退回来的改好以后，用 PUT 交到 <code>submissions/编号</code>，带上看到的 <code>rev</code>。`}</p>`
   return {
     title: t`给 AI`,
     head: `<h1>${t`给 AI`}</h1><p>${t`页面上看得到的，都有一份同样内容的 JSON。不用登录，直接取。里面的时间都是 UTC。`}</p>`,

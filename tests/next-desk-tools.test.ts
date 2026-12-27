@@ -202,8 +202,9 @@ test('what visitors sent in: the commands, their account and the backup', async 
     if (path[0] === '/') cookies.set(who, res.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ')) // prettier-ignore
     return { status: res.status, answer }
   }
-  const send = async (form: Omit<Form, 'by'> & Record<string, unknown>) => {
-    const { status, answer } = await ask<{ id: string }>('Lin', 'submissions', { by: 'Player C', ...form })
+  const send = async (form: Omit<Form, 'by' | 'how_en'> & Record<string, unknown>) => {
+    const more = { by: 'Player C', how_en: 'Jumps a frame earlier' }
+    const { status, answer } = await ask<{ id: string }>('Lin', 'submissions', { ...more, ...form })
     eq(status, 201, JSON.stringify(answer))
     return answer.id
   }
@@ -513,8 +514,11 @@ test('what visitors sent in: the commands, their account and the backup', async 
     const lying = async () =>
       (await host.query("select id from atelier_desk.listed where kind='tas'")).rows.map((r) => r.id)
     const before = await lying()
-    for (let n = 0; n < 20 && (await lying())[0] === before[0]; n++)
-      await host.query('update atelier_desk.submissions set rev=rev where id=$1', [before[0]])
+    // Where a changed row comes to lie depends on what else has room there, so they are laid out anew.
+    const way = before[0] < before.at(-1) ? 'desc' : 'asc'
+    await host.query(`create index laid_out on atelier_desk.submissions(id ${way})`)
+    await host.query('cluster atelier_desk.submissions using laid_out')
+    await host.query('drop index atelier_desk.laid_out')
     assert.notDeepEqual(await lying(), before, 'they come in another order now')
     await sync(ours('r-01'), { whole })
     eq(changes, 0, 'nothing to write')

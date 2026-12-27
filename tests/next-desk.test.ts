@@ -272,6 +272,7 @@ const file = (text: string, more: object = {}) => ({
   kind: 'tas',
   text,
   how: '早 1 帧起跳，后面接续官方版',
+  how_en: 'Jumps a frame earlier, official inputs from there on',
   by: 'Player C',
   ...more,
 })
@@ -281,6 +282,7 @@ const lead = (more: object = {}) => ({
   chapter: '2B',
   rooms: ['r-03'],
   how: `第 ${++leads} 种接法，差一点就接得上`,
+  how_en: 'Another way to connect, a little short',
   by: 'Player C',
   ...more,
 })
@@ -327,6 +329,12 @@ const PRIVATE = (id = '2b-r-03-x1y2', rev = 1): [method: string, path: string, b
 const TABLES = ['003-desk.sql', '005-people.sql', '006-drawn.sql']
   .map((file) => readFileSync(new URL('../migrations/' + file, import.meta.url), 'utf8'))
   .join('\n')
+/** The way they were stored before both languages were asked for. */
+const rowsWithoutEnglish = (id: string) =>
+  db.query(
+    "update atelier_desk.submissions set d=d #- '{entry,how_en}' #- '{entry,gap_en}' #- '{entry,tried_en}' where id=$1",
+    [id],
+  )
 const row = async (id: string) =>
   (await db.query('select * from atelier_desk.submissions where id=$1', [id])).rows[0]
 const count = async () =>
@@ -522,13 +530,20 @@ test('what waits, came back or was withdrawn shows nowhere', async () => {
   const before = await look()
   const one = await give(
     writer,
-    file(text, { how: 'zqwkvjhow1 早 1 帧起跳', by: 'zqwkvjby1 和 zqwkvjmodel', video, name }),
+    file(text, {
+      how: 'zqwkvjhow1 早 1 帧起跳',
+      how_en: 'zqwkvjhow3 earlier',
+      by: 'zqwkvjby1 和 zqwkvjmodel',
+      video,
+      name,
+    }),
   )
-  const about = { how: 'zqwkvjhow2 人再高一点就接得上', by: 'zqwkvjby2', gap: 'zqwkvjgap 差 0.3 像素' }
-  const two = await give(
-    writer,
-    lead({ chapter: '8A', rooms: ['r-02'], ...about, tried: ['zqwkvjtried1 早一帧', 'zqwkvjtried2 晚一帧'] }),
-  )
+  const about = {
+    ...{ how: 'zqwkvjhow2 人再高一点就接得上', how_en: 'zqwkvjhow4 a little higher', by: 'zqwkvjby2' },
+    ...{ gap: 'zqwkvjgap 差 0.3 像素', gap_en: 'zqwkvjgap2 0.3 px off' },
+    ...{ tried: ['zqwkvjtried1 早一帧', 'zqwkvjtried2 晚一帧'], tried_en: ['zqwkvjtried3', 'zqwkvjtried4'] },
+  }
+  const two = await give(writer, lead({ chapter: '8A', rooms: ['r-02'], ...about }))
   const short = (await sent(writer, one.id)).file!.sha256.slice(0, 12)
   const words = ['zqwkvj', '143.159753', one.id, two.id, short, hash(text).slice(0, 12)]
   const hidden = async (stage: string) => {
@@ -821,12 +836,12 @@ function justNow(time?: string) {
   assert.ok(Math.abs(Date.now() - Date.parse(time!)) < 60e3, time)
 }
 const SENT = [
-  ...['id', 'kind', 'stage', 'played', 'rev', 'chapter', 'rooms', 'frames', 'how', 'by', 'sender', 'agent'],
-  ...['mine', 'pending', 'sent', 'listed', 'reason'],
+  ...['id', 'kind', 'stage', 'played', 'rev', 'chapter', 'rooms', 'frames', 'how', 'how_en', 'by', 'sender'],
+  ...['agent', 'mine', 'pending', 'sent', 'listed', 'reason'],
 ] as (keyof Sent)[]
 const SENT_PAGE = [
-  ...['entry', 'video', 'file', 'text', 'gap', 'tried', 'comments', 'same_room', 'same', 'also_waiting'],
-  ...['account', 'log', 'can', ...SENT],
+  ...['entry', 'video', 'file', 'text', 'gap', 'gap_en', 'tried', 'tried_en', 'comments'],
+  ...['same_room', 'same', 'also_waiting', 'account', 'log', 'can', ...SENT],
 ] as (keyof SentPage)[]
 /** Nothing is told that the contract does not name. */
 function only(o: object, keys: string[]) {
@@ -1216,7 +1231,11 @@ test('a chapter with nothing but a change that waits has a colour of its own', a
 
 test('a lead: sent, let in, shown as what it is', async () => {
   await clean()
-  const about = { gap: '低 0.1 像素', frames: 3, tried: ['早一帧起跳，撞头。', '晚一帧松手，还是低。'] }
+  const about = {
+    ...{ frames: 3, gap: '低 0.1 像素', gap_en: '0.1 px too low' },
+    tried: ['早一帧起跳，撞头。', '晚一帧松手，还是低。'],
+    tried_en: ['Jump a frame earlier: hits her head.', 'Let go a frame later: still too low.'],
+  }
   const was = await index()
   eq(was.chapters['1A'].state, 'nothing_yet')
   const one = await give(Kai, lead({ chapter: '1A', how: '早 1 帧出房，人还低一点', ...about }))
@@ -1871,6 +1890,9 @@ const ADDRESSES = [
 const FORMS: [field: string, ...values: unknown[]][] = [
   ['how', '', '   ', '太短了呀', '长'.repeat(LIMITS.how[1] + 1), 7, null, ['早 1 帧起跳了']],
   ['how', ...UNSEEN.map((c) => `早 1 帧${c}起跳，落地`)],
+  ['how', 'Jumps a frame earlier', '1,R,J 1,R,J'],
+  ['how_en', '', '   ', 'Jumps', 'x'.repeat(LIMITS.how_en[1] + 1), 7, null, ['Jumps earlier']],
+  ['how_en', '早 1 帧起跳，落地', '...，，，', ...UNSEEN.map((c) => `Jumps${c} earlier`)],
   ['by', '', '  ', '名'.repeat(LIMITS.by[1] + 1), 5, null, ...UNSEEN.map((c) => `Ann${c}Bob`)],
   ['video', ...ADDRESSES, ...UNSEEN.map((c) => `https://video.example/a${c}b`)],
 ]
@@ -1880,7 +1902,19 @@ const LEADS: [field: string, ...values: unknown[]][] = [
   ['gap', '差'.repeat(LIMITS.gap + 1), '差\u202e一点'],
   ['frames', LIMITS.frames + 1, -1, 1.5, '3'],
   ['tried', Array(LIMITS.tried[0] + 1).fill('早一帧起跳'), ['试'.repeat(LIMITS.tried[1] + 1)]],
-  ['tried', ['早\u0000一帧'], '早一帧'],
+  ['tried', ['早\u0000一帧'], '早一帧', [], ['Jump a frame earlier']],
+  ['gap', '', 'Too low by 0.1 px'],
+  ['gap_en', '', 'x'.repeat(LIMITS.gap_en + 1), '低 0.1 像素', 'a\u202elittle', 3],
+  [
+    'tried_en',
+    undefined,
+    [],
+    [''],
+    ['早一帧起跳'],
+    ['Earlier', 'Later'],
+    ['x'.repeat(LIMITS.tried_en[1] + 1)],
+  ],
+  ['tried_en', 'Earlier', ['Ear\u0000lier'], Array(LIMITS.tried_en[0] + 1).fill('Earlier'), [5]],
 ]
 
 test('the words around it', async () => {
@@ -1896,14 +1930,19 @@ test('the words around it', async () => {
     if (!answer.say && typeof form !== 'string') wrong.push(`nothing is said: ${about}`)
     if (field && answer.field && answer.field !== field) wrong.push(`about ${answer.field}: ${about}`)
   }
-  const about = (field: string, value: unknown) => `${field} = ${JSON.stringify(value).slice(0, 60)}`
+  const about = (field: string, value: unknown) => `${field} = ${JSON.stringify(value)?.slice(0, 60)}`
   for (const [field, ...values] of FORMS)
     for (const v of values) {
       await refuse(file(text, { [field]: v }), field, about(field, v))
       if (field !== 'video') await refuse(lead({ [field]: v }), field, 'lead, ' + about(field, v))
     }
+  /** What it says is right, for as long as it is not that what is tried. */
+  const both = {
+    ...{ gap: '低 0.1 像素', gap_en: '0.1 px too low' },
+    ...{ tried: ['早一帧起跳'], tried_en: ['Jump a frame earlier'] },
+  }
   for (const [field, ...values] of LEADS)
-    for (const v of values) await refuse(lead({ [field]: v }), field, 'lead, ' + about(field, v))
+    for (const v of values) await refuse(lead({ ...both, [field]: v }), field, 'lead, ' + about(field, v))
 
   // There is no place in it to say what the server works out.
   for (const more of [
@@ -1926,8 +1965,9 @@ test('the words around it', async () => {
     await refuse(file(text, more))
   for (const more of [{ text }, { status: 'verified' }, { sender: 'Admin' }, { played: true }])
     await refuse(lead(more))
-  for (const key of ['kind', 'how', 'by', 'text']) await refuse(file(text, { [key]: undefined }))
-  for (const key of ['kind', 'how', 'by', 'chapter', 'rooms']) await refuse(lead({ [key]: undefined }))
+  for (const key of ['kind', 'how', 'how_en', 'by', 'text']) await refuse(file(text, { [key]: undefined }))
+  for (const key of ['kind', 'how', 'how_en', 'by', 'chapter', 'rooms'])
+    await refuse(lead({ [key]: undefined }))
   await refuse(lead({ chapter: '', rooms: [], how: '', by: '' }), 'chapter', 'the first field that is wrong')
   await refuse(file(text, { kind: 'other' }))
   await refuse(file(text, { kind: 'lead' }))
@@ -1973,10 +2013,87 @@ test('words come back as they were written', async () => {
     '<b>0.1</b> 像素',
     ['<i>早一帧</i>'],
   ]
-  const back = await give(Kai, lead({ gap, tried }))
+  const [gap_en, tried_en] = ['<b>0.1</b> px', ['<i>Earlier</i>']]
+  const back = await give(Kai, lead({ gap, gap_en, tried, tried_en }))
   await ok(decide(Admin, back, false, reason))
   const page = await sent(Kai, back.id)
   eq([page.reason, page.gap, page.tried], [reason, gap, tried])
+  eq([page.gap_en, page.tried_en], [gap_en, tried_en])
+})
+
+test('what is said is there in both languages', async () => {
+  await clean()
+  const text = faster('3C', 1)
+  const said = {
+    ...{ how: '早 1 帧起跳。', how_en: 'Jumps a frame earlier.' },
+    ...{ gap: '还低 0.1 像素。', gap_en: '0.1 px too low.' },
+    ...{
+      tried: ['早一帧松手，', '', '晚一帧'],
+      tried_en: ['Let go a frame earlier', '', null, 'A frame later'],
+    },
+  }
+  // All that is missing is told at once, in both languages, by the names of the fields.
+  const told = async (form: object) => {
+    await calm()
+    const res = await send(Kai, 'submissions', form)
+    const { details } = ((await res.json()) as { error: { details: Record<string, string> } }).error
+    return [res.status, details.field, details.say, details.say_en]
+  }
+  const { how, gap, tried, how_en, gap_en, tried_en } = said
+  const rest = '不会写的话，用翻译工具或者让 AI 翻一下，补上再交。'
+  const also = 'If you cannot write that, use a translator or have an AI translate it, then submit again.'
+  const start = 'It has to be written in both Chinese and English. Still missing: '
+  eq(await told(lead({ how, how_en: undefined, gap, tried })), [
+    ...[422, 'how_en'],
+    `中英两种都要写，还缺英文的“怎么省的”（how_en）、英文的“还差多少”（gap_en）、英文的“试过什么”（tried_en）。${rest}`,
+    `${start}“How it saves time” in English (how_en), “How far off” in English (gap_en), “What was tried” in English (tried_en). ${also}`,
+  ])
+  eq(await told(lead({ how, how_en, gap_en, tried, tried_en: [] })), [
+    ...[422, 'gap'],
+    `中英两种都要写，还缺中文的“还差多少”（gap）、英文的“试过什么”（tried_en）。${rest}`,
+    `${start}“How far off” in Chinese (gap), “What was tried” in English (tried_en). ${also}`,
+  ])
+  eq(await told(file(text, { how: how_en, how_en: how })), [
+    ...[422, 'how'],
+    '中文的“怎么省的”（how）里没有汉字。中文写在 how，英文写在 how_en。',
+    '“How it saves time” in Chinese (how) has no Chinese in it. Chinese goes into how, English into how_en.',
+  ])
+  eq(await told(file(text, { how, how_en: how })), [
+    ...[422, 'how_en'],
+    '英文的“怎么省的”（how_en）大半是汉字。中文写在 how，英文写在 how_en。',
+    '“How it saves time” in English (how_en) is mostly Chinese. Chinese goes into how, English into how_en.',
+  ])
+  eq(await told(lead({ ...said, tried_en: ['All in one line'] })), [
+    ...[422, 'tried_en'],
+    '试过什么，中文 2 行，英文 1 行，要一行对一行。',
+    'What was tried has 2 lines in Chinese and 1 in English. Both need the same lines.',
+  ])
+  eq((await told(file(text, { how: '', how_en: '' })))[2], '怎么省的没写。')
+
+  // What needs no words is the same in both.
+  await ok(withdraw(Kai, await give(Kai, lead({ gap: '0.3 px', gap_en: '0.3 px' }))))
+  // An answer to whoever sent it, to those who look at it, and in the list.
+  const one = await give(Kai, lead(said))
+  const stored = { how: '早 1 帧起跳', gap: '还低 0.1 像素', tried: ['早一帧松手，', '晚一帧'] }
+  const english = { how_en: 'Jumps a frame earlier', gap_en: '0.1 px too low', tried_en: ['Let go a frame earlier', 'A frame later'] } // prettier-ignore
+  const all = { ...stored, ...english }
+  const of = (e: object) =>
+    Object.fromEntries(Object.keys(all).map((k) => [k, (e as Record<string, unknown>)[k]]))
+  const page = await sent(Kai, one.id)
+  eq([of(page), of(page.entry!)], [all, all])
+  eq([(await own(Kai))[0].how_en, (await ok<Review>(send(Admin, 'review.json'))).waiting[0].how_en], [all.how_en, all.how_en]) // prettier-ignore
+  await ok(decide(Admin, one, true))
+  eq(of(await get<Page>(one.id + '.json')), all)
+  const head = (await index()).entries.find((e) => e.id === one.id)!
+  eq([head.how_en, head.gap_en], [all.how_en, all.gap_en])
+
+  // One from before both were asked for: it can still be let in, but not be sent once more without.
+  const old = await give(Mira, lead({ how }))
+  await rowsWithoutEnglish(old.id)
+  eq([(await sent(Mira, old.id)).how_en, (await sent(Admin, old.id)).how], [undefined, stored.how])
+  eq((await no(again(Mira, old, lead({ how, how_en: undefined })), 422)).field, 'how_en')
+  await ok(decide(Admin, old, true))
+  eq((await index()).entries.find((e) => e.id === old.id)!.how_en, undefined)
 })
 
 /* ========== how often ========== */

@@ -45,7 +45,7 @@ import {
   type Html,
 } from './parts.js'
 import { clear, compare } from './place.js'
-import { t, the, word } from './words.js'
+import { EN, t, the, word } from './words.js'
 
 /** Browsers may still have the answer from before there were others than the chapters in it, under the shorter name. */
 const known = () => get<RoomList>(`rooms.json${rev()}&all`)
@@ -78,6 +78,10 @@ const zone = (say: string) => `${say && `<p class="after">${say}</p>`}
 <details><summary>${t`没有文件，直接贴全文`}</summary><label class="vh" for="paste">${t`.tas 全文`}</label><textarea id="paste" spellcheck="false"></textarea><p class="after"><button id="read">${t`看看这份`}</button></p></details></div>
 <div id="res" role="status"></div>`
 const WHOLE = t`传整份文件就行，不用挑出改了哪几行。`
+const BOTH = t`写的字中英两种都要。不会写另一种，用翻译工具或者让 AI 翻一下就行。`
+/** Two boxes beside each other, first the one in the language of the page. */
+const pair = (box: (english: boolean) => string) =>
+  `<div class="g2 both">${[EN, !EN].map((english) => `<div>${box(english)}</div>`).join('')}</div>`
 const TAKEN = `<br><span class="sub">${t`单章、无冲、收集、金草莓都收。`}${word(WHOLE_RUN)}</span>`
 /** A file was chosen, dropped, or pasted as text. */
 function dropped(look: (text: string, name: string) => void) {
@@ -113,6 +117,7 @@ function shut(lead: boolean): Html {
       html: `${tabs(lead)}<form class="form"><fieldset disabled><legend class="vh">${t`一条线索要写什么`}</legend>
 <div class="g2"><div><label for="lc">${t`哪一份`}</label><input id="lc"></div><div><label for="lr">${t`哪间房`}</label><input id="lr"></div></div>
 <label for="lh">${t`一句话说清怎么省的 <small>比如：早 1 帧出房时人还低 0.1 像素</small>`}</label><textarea id="lh"></textarea>
+<p class="sub">${BOTH}</p>
 <div class="g2"><div><label for="lg">${t`还差多少 <small>可以不填</small>`}</label><input id="lg"></div><div><label for="ln">${t`可能省几 f <small>可以不填</small>`}</label><input id="ln"></div></div>
 <label for="lt">${t`试过什么 <small>可以不填，一行一条</small>`}</label><textarea id="lt"></textarea>
 <label for="lf">${t`附一份 .tas <small>可以不附</small>`}</label><input id="lf">
@@ -215,9 +220,12 @@ export async function sheet(lead: boolean, old?: SentPage): Promise<Html> {
           video: old.video ?? '',
           rooms: old.rooms.join(t`、`),
           gap: old.gap ?? '',
+          gap_en: old.entry?.gap_en ?? '',
           frames: String(old.frames || ''),
           tried: old.tried?.join('\n') ?? '',
+          tried_en: old.entry?.tried_en?.map((x) => x ?? '').join('\n') ?? '',
           how: old.how,
+          how_en: old.entry?.how_en ?? '',
           by: old.by,
         }
       : {},
@@ -229,7 +237,15 @@ export async function sheet(lead: boolean, old?: SentPage): Promise<Html> {
     `<label for="f-${name}">${label}${hint && ` <small>${hint}</small>`}</label><input id="f-${name}" name="${name}" value="${esc(now[name])}"${more}>`
   const area = (name: string, label: string, hint = '', more = '') =>
     `<label for="f-${name}">${label}${hint && ` <small>${hint}</small>`}</label><textarea id="f-${name}" name="${name}"${more}>${esc(now[name])}</textarea>`
-  const how = (hint: string) => area('how', t`一句话说清怎么省的`, hint, ' required')
+  /** The same thing in both languages. `other`: what the second box is called, the one that is not in the language of
+   *  the page. */
+  const twice = (box: typeof area, name: string, label: string, other: string, hint: string, more = '') =>
+    pair((english) =>
+      box(english ? name + '_en' : name, english === EN ? label : other, english === EN ? hint : '', more),
+    )
+  const how = (hint: string) =>
+    twice(area, 'how', t`一句话说清怎么省的`, t`怎么省的，英文`, hint, ' required') +
+    `<p class="sub">${BOTH}</p>`
   const by = input('by', t`归属`, t`会写在条目上，比如：名字 with 模型`, ' required')
   const press = () => (ME?.signed_in ? t`交上去` : t`登录以后交`)
   const end =
@@ -265,7 +281,8 @@ export async function sheet(lead: boolean, old?: SentPage): Promise<Html> {
       }
     }
   }
-  const words = () => ({ how: now.how, by: now.by })
+  const words = () => ({ how: now.how, how_en: now.how_en, by: now.by })
+  const lines = (text: string) => text.split('\n').filter((t) => t.trim())
 
   const intro = paused
     ? `<b>${t`现在暂停收稿，过一阵再来交。`}</b>${lead ? '' : t`可以先在你的浏览器里和官方版比。`}`
@@ -349,8 +366,9 @@ export async function sheet(lead: boolean, old?: SentPage): Promise<Html> {
 <div class="g2"><div><label for="f-chapter">${t`哪一份`}</label><select id="f-chapter" name="chapter" required${old ? ' disabled' : ''}>${choices(now.chapter)}</select></div>
 <div><label for="f-rooms">${t`哪间房`}</label><select id="f-rooms" name="rooms" required>${places()}</select></div></div>
 ${how(t`比如：早 1 帧出房时人还低 0.1 像素`)}
-<div class="g2"><div>${input('gap', t`还差多少`, t`比如：高度差 0.3 像素`)}</div><div>${input('frames', t`可能省几 f`, t`可以不填`, ' inputmode="numeric"')}</div></div>
-${area('tried', t`试过什么`, t`可以不填，一行一条`)}
+${twice(input, 'gap', t`还差多少`, t`还差多少，英文`, t`比如：高度差 0.3 像素`)}
+${twice(area, 'tried', t`试过什么`, t`试过什么，英文`, t`可以不填，一行一条`)}
+<div class="g2"><div>${input('frames', t`可能省几 f`, t`可以不填`, ' inputmode="numeric"')}</div></div>
 <p class="lb">${t`附一份 .tas <small>可以不附。要整份文件，没做完的那几间留着原来的按键</small>`}</p>
 <p class="do" data-field="text" tabindex="-1"><input type="file" id="f-file" class="vh" accept=".tas,.txt,text/plain"><label for="f-file" class="btn">${t`选一份§附`}</label><button type="button" id="none">${t`不附了`}</button><span class="sub" id="has" role="status"></span></p>
 ${by}${end()}</fieldset></form>`,
@@ -384,9 +402,11 @@ ${by}${end()}</fieldset></form>`,
         chapter: now.chapter,
         rooms: now.rooms ? now.rooms.split('、') : [],
         gap: now.gap || undefined,
+        gap_en: now.gap_en || undefined,
         // What is not a number goes along as it is, so that the server can say so.
         frames: (/^\d+$/.test(now.frames.trim()) ? +now.frames : now.frames.trim() || undefined) as number,
-        tried: now.tried.split('\n').filter((t) => t.trim()),
+        tried: lines(now.tried),
+        tried_en: lines(now.tried_en),
         text: now.text || undefined,
       }))
       $<HTMLSelectElement>('#f-chapter').onchange = (e) => {

@@ -155,7 +155,13 @@ async function ask<T>(who: Who, path: string, body?: object, method = body ? 'PO
   })
   return { status: res.status, answer: (await res.json().catch(() => null)) as T }
 }
-const form = (text: string) => ({ kind: 'tas', by: 'Player C', how: '早几帧就起跳', text })
+const form = (text: string) => ({
+  kind: 'tas',
+  by: 'Player C',
+  how: '早几帧就起跳',
+  how_en: 'Jumps a frame earlier',
+  text,
+})
 async function send(text: string, who = Lin) {
   const { status, answer } = await ask<{ id: string; rev: number }>(who, 'submissions', form(text))
   eq(status, 201, JSON.stringify(answer))
@@ -347,7 +353,14 @@ test('the keys of a lead are drawn once somebody let it in, up to where she dies
   sky.draw = (q) => ({ body: drawnBy(q, ['r-01', 5]) })
   // It names two rooms and changes the second, where she never comes.
   const text = faster(official('7A'), 'r-02', 1)
-  const lead = { kind: 'lead', chapter: '7A', rooms: ['r-01', 'r-02'], how: '早 1 帧出房', by: 'X' }
+  const lead = {
+    kind: 'lead',
+    chapter: '7A',
+    rooms: ['r-01', 'r-02'],
+    how: '早 1 帧出房',
+    how_en: 'Leaves a frame earlier',
+    by: 'X',
+  }
   const give = async (more: object, who = Lin) => {
     const { status, answer } = await ask<{ id: string }>(who, 'submissions', { ...lead, ...more })
     eq(status, 201, JSON.stringify(answer))
@@ -937,7 +950,13 @@ test('sent once more it is played once more, and a lead is not played, only draw
   eq((await sendTo(faster(official('2B'), 'r-02', 2), Lin, 'PUT', 'submissions/' + id, { rev: 1 })).status, 200) // prettier-ignore
   await done()
   eq([(await row(id)).stage, sky.asked.length, going.length], ['listed', 2, 2])
-  const lead = { kind: 'lead', chapter: '3A', rooms: ['r-02'], how: '再高一点就够到了' }
+  const lead = {
+    kind: 'lead',
+    chapter: '3A',
+    rooms: ['r-02'],
+    how: '再高一点就够到了',
+    how_en: 'A little higher and she gets there',
+  }
   sky.draw = (q) => ({ body: drawnBy(q, ['r-02', 5]) })
   const two = await sendTo(faster(official('3A'), 'r-02', 1), Lin, 'POST', 'submissions', lead)
   eq([two.status, going.length, sky.asked.length], [201, 2, 2])
@@ -1005,7 +1024,14 @@ test('only whoever sent it can ask', async () => {
   const away = await app.request(`/api/next/submissions/${id}/judge`, { method: 'POST', headers: { cookie: Lin.cookie! } }) // prettier-ignore
   eq(away.status, 403, 'not from a page of another site')
   // A lead is not played, also when there is a file with it.
-  const lead = { kind: 'lead', chapter: '3A', rooms: ['r-02'], how: '再高一点就够到了', by: 'X' }
+  const lead = {
+    kind: 'lead',
+    chapter: '3A',
+    rooms: ['r-02'],
+    how: '再高一点就够到了',
+    how_en: 'A little higher and she gets there',
+    by: 'X',
+  }
   const text = faster(official('3A'), 'r-02', 1)
   for (const more of [{}, { how: '再高一点，按键附在后面', text }]) {
     const { answer } = await ask<{ id: string }>(Lin, 'submissions', { ...lead, ...more })

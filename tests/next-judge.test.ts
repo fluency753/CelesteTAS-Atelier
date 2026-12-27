@@ -369,7 +369,7 @@ test('files that wait', async (t) => {
   }
   for (const id of ['Lin', 'Kai', 'Admin']) eq((await ask(id, '/api/auth/local', { id })).status, 200)
   const send = async (text: string, who = 'Lin') => {
-    const form = { kind: 'tas', by: 'Player C', how: '早几帧就起跳', text }
+    const form = { kind: 'tas', by: 'Player C', how: '早几帧就起跳', how_en: 'Jumps a frame earlier', text }
     const { status, answer } = await ask<{ id: string }>(who, 'submissions', form)
     eq(status, 201, JSON.stringify(answer))
     return answer.id
@@ -410,7 +410,7 @@ test('files that wait', async (t) => {
   const purpose = await send(faster('6B', 3, 1))
   const scene = await send(faster('9', 1, 1), 'Kai')
   const uncut = await send(faster('7C', 1, 1), 'Kai')
-  const lead = (await ask<{ id: string }>('Kai', 'submissions', { kind: 'lead', chapter: '3A', rooms: ['r-02'], how: '再高一点就够到了', by: 'X' })).answer.id // prettier-ignore
+  const lead = (await ask<{ id: string }>('Kai', 'submissions', { kind: 'lead', chapter: '3A', rooms: ['r-02'], how: '再高一点就够到了', how_en: 'A little higher and she gets there', by: 'X' })).answer.id // prettier-ignore
   const reasons = {
     [dead]: ['failed', '死在 r-02，进房后第 7 帧'],
     [short]: ['failed', '按键放完了，没到结尾，停在 r-02'],
@@ -477,7 +477,14 @@ test('files that wait', async (t) => {
   })
   await t.test('once is enough, until it is sent again or the simulator is another one', async () => {
     eq(await run(), ['没有新稿。'])
-    const put = { kind: 'tas', by: 'Player C', how: '早几帧就起跳', text: faster('2C', 2, 1), rev: 1 }
+    const put = {
+      kind: 'tas',
+      by: 'Player C',
+      how: '早几帧就起跳',
+      how_en: 'Jumps a frame earlier',
+      text: faster('2C', 2, 1),
+      rev: 1,
+    }
     eq((await ask('Lin', 'submissions/' + dead, put, 'PUT')).status, 200)
     eq((await page(dead)).simulated, undefined)
     eq(await run(), [`  ${dead}：通过，从头放到尾，没死，计时对得上。进列表了，待实机。`])

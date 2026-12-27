@@ -131,7 +131,8 @@ export async function load(db: Pool, folder?: string) {
     const words = told ? await long<{ zh: string; en: string }>('words') : undefined
     const theirs = (await hasDesk(sql))
       ? await rows(
-          `select id,entry->>'how' as how,entry->>'gap' as gap,entry->>'sure' as sure,entry->'tried' as tried
+          `select id,entry->>'how' as how,entry->>'gap' as gap,entry->>'sure' as sure,entry->'tried' as tried,
+             entry->>'how_en' as how_en,entry->>'gap_en' as gap_en,entry->'tried_en' as tried_en
            from atelier_desk.listed order by id collate "C"`,
         )
       : []

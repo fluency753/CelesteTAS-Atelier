@@ -136,11 +136,20 @@ export default {
   '官方仓库里没有这一份。': 'The official repository has no such file.',
   '没选是哪一份。': 'It does not say which file.',
   '没选是哪间房，最多写四间。': 'It does not say which room. At most four.',
-  '怎么省的没写。': 'How it saves time is missing.',
   '没有文件。': 'There is no file.',
   '可能省几帧要写 1 到 {} 的整数，不知道就空着。':
     'The frames it may save have to be a whole number from 1 to {1}. Leave them out if you do not know.',
-  '试过什么最多写 {} 行。': 'What was tried takes at most {1|line}.',
+  '{}最多写 {} 行。': '{1} takes at most {2|line}.',
+  '试过什么，中文 {} 行，英文 {} 行，要一行对一行。':
+    'What was tried has {1|line} in Chinese and {2} in English. Both need the same lines.',
+  '英文的“{}”（{}_en）': '“{1}” in English ({2}_en)',
+  '中文的“{}”（{}）': '“{1}” in Chinese ({2})',
+  '中英两种都要写，还缺{}。不会写的话，用翻译工具或者让 AI 翻一下，补上再交。':
+    'It has to be written in both Chinese and English. Still missing: {1}. If you cannot write that, use a translator or have an AI translate it, then submit again.',
+  '{}里没有汉字。中文写在 {}，英文写在 {}_en。':
+    '{1} has no Chinese in it. Chinese goes into {2}, English into {3}_en.',
+  '{}大半是汉字。中文写在 {}，英文写在 {}_en。':
+    '{1} is mostly Chinese. Chinese goes into {2}, English into {3}_en.',
   '令牌不对，或者已经作废了。': 'The token is wrong or no longer works.',
   '发来的不是一份 JSON，或者里面缺东西。': 'What was sent is not JSON, or something is missing in it.',
   '发来的东西太大了。': 'What was sent is too large.',

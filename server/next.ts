@@ -92,7 +92,7 @@ const ABOUT_FILES =
   'json 里有 zip 的，是整份放过的那一套里和官方不一样的几份，盖到官方仓库 commit 那一次提交上就能放，里面的 说明.txt 写着怎么用。'
 const ABOUT_DESK =
   '有 sender 的条目是访客交的，在模拟器里从头放到尾、计时对得上，或者管理员看过，才放进来：' +
-  'sender 是交的时候的账号名，person 是那个账号现在的名字，how 和 by 是他自己写的，不论写了谁都算 person 的。moved 里是换成了更快的一条的旧编号。' +
+  'sender 是交的时候的账号名，person 是那个账号现在的名字，how、how_en 和 by 是他自己写的，不论写了谁都算 person 的。moved 里是换成了更快的一条的旧编号。' +
   '还没过实机的是 unverified。没并进收录版的不算进 chapters 里的 fastest。' +
   '一份里有几处分得开的，拆成几条放在 entries 或者 other_kinds 里，带 sent_with：whole 是交来的那一份的编号，' +
   '说明只在那一份的 json 里。那一份自己在 wholes 里，pieces 是拆成的几条，别再数一遍。'

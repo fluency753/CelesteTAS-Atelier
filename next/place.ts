@@ -37,7 +37,7 @@ import {
   stop,
   written,
 } from './parts.js'
-import { counted, t, the, word } from './words.js'
+import { EN, counted, t, the, word } from './words.js'
 
 /** What the copy buttons of the page hold. */
 export let copies: string[] = []
@@ -354,7 +354,7 @@ export function placeOf(e: Place, crumb: string, view: View = {}, top?: string):
     : t`收录版在${where}还有${others.length > 1 ? t`几` : t`另一`}处改动：${near}。下面的收录版里都有，画面从这一处开始放。`
   const say = e.sent_with
     ? t`和另外 ${e.sent_with.of - 1} 条<a href="#${esc(e.sent_with.whole)}">一起交的</a>，说明在总的那一页。`
-    : `${how(e)}${/[！？!?]$/.test(e.how) ? '' : stop(e.how, e.how_en)}${open(e.how, e.how_en)}`
+    : `${how(e)}${/[！？!?]$/.test((EN && e.how_en) || e.how) ? '' : stop(e.how, e.how_en)}${open(e.how, e.how_en)}`
   return {
     title: name(e),
     head: `${crumb}

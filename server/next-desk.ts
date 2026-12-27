@@ -57,7 +57,7 @@ import { IS_DRAWN, canDraw, drawing, undraw } from './next-drawn.js'
 import { visitor, type Brief, type Detail } from './next-data.js'
 import { moment, type Fetch } from './next-official.js'
 import { tried } from './next-verdict.js'
-import { told } from './next-words.js'
+import { isEnglish, told } from './next-words.js'
 import { requestBody, source, whoIs } from './session.js'
 import type { DB } from './store.js'
 
@@ -189,8 +189,44 @@ function address(value: unknown) {
     : bad('video', '录像链接要是 http 或 https 开头的网址。')
 }
 const FIELDS = {
-  tas: ['kind', 'text', 'name', 'chapter', 'how', 'by', 'video', 'rev'],
-  lead: ['kind', 'chapter', 'rooms', 'how', 'by', 'gap', 'frames', 'tried', 'text', 'rev'],
+  tas: ['kind', 'text', 'name', 'chapter', 'how', 'how_en', 'by', 'video', 'rev'],
+  lead: [
+    ...['kind', 'chapter', 'rooms', 'how', 'how_en', 'by', 'gap', 'gap_en', 'frames', 'tried', 'tried_en'],
+    ...['text', 'rev'],
+  ],
+}
+/** What is said in Chinese and in English. The English stands in a field with _en behind the name. */
+const SAID = { how: '怎么省的', gap: '还差多少', tried: '试过什么' }
+type Said = keyof typeof SAID
+const side = (field: Said, english: boolean) =>
+  english ? `英文的“${SAID[field]}”（${field}_en）` : `中文的“${SAID[field]}”（${field}）`
+const there = (value: unknown): boolean =>
+  Array.isArray(value) ? value.some(there) : typeof value === 'string' ? !!value.trim() : !empty(value)
+/** Whether both are there, each in its own language. All that is missing is told at once: a program would come back
+ *  for each. How good a translation is nobody looks at. */
+function inBoth(body: any, fields: Said[]) {
+  const gone = fields.flatMap((f) => {
+    const chinese = there(body[f])
+    return chinese === there(body[`${f}_en`]) ? [] : [{ at: chinese ? `${f}_en` : f, name: side(f, chinese) }]
+  })
+  if (gone.length)
+    bad(
+      gone[0].at,
+      `中英两种都要写，还缺${gone.map((g) => g.name).join('、')}。不会写的话，用翻译工具或者让 AI 翻一下，补上再交。`,
+    )
+  for (const f of fields) {
+    const [chinese, english] = [body[f], body[`${f}_en`]].map((value) =>
+      [value]
+        .flat()
+        .filter((x) => typeof x === 'string')
+        .join('\n'),
+    )
+    // 0.3 px is the same in both.
+    if (chinese && !/[\u4e00-\u9fff]/.test(chinese) && (f === 'how' || /\p{L}{3}/u.test(chinese)))
+      bad(f, `${side(f, false)}里没有汉字。中文写在 ${f}，英文写在 ${f}_en。`)
+    if (english && !isEnglish(english))
+      bad(`${f}_en`, `${side(f, true)}大半是汉字。中文写在 ${f}，英文写在 ${f}_en。`)
+  }
 }
 /** Without the mark that some programs begin a file with. */
 const bare = (text: string) => text.replace(/^\uFEFF/, '')
@@ -209,20 +245,35 @@ function readForm(body: any) {
     if (!Array.isArray(r) || !r.length || r.length > 4 || !r.every((x) => x && typeof x === 'string'))
       bad('rooms', '没选是哪间房，最多写四间。')
   }
-  const how = words(body.how, 'how', '怎么省的', LIMITS.how).replace(/[\s。．.；;，,、]+$/, '')
-  const shared = { how: how || bad('how', '怎么省的没写。'), by: words(body.by, 'by', '归属', LIMITS.by) }
+  inBoth(body, kind === 'lead' ? ['how', 'gap', 'tried'] : ['how'])
+  const [how, how_en] = (['how', 'how_en'] as const).map((f) => {
+    const name = f === 'how' ? SAID.how : side('how', true)
+    return words(body[f], f, name, LIMITS[f]).replace(/[\s。．.；;，,、]+$/, '') || bad(f, `${name}没写。`)
+  })
+  const shared = { how, how_en, by: words(body.by, 'by', '归属', LIMITS.by) }
   if (kind === 'tas') {
     if (typeof body.text !== 'string' || !body.text.trim()) bad('text', '没有文件。')
     const name = typeof body.name === 'string' ? body.name.slice(0, 100) : ''
     const of = { name, chapter: empty(chapter) ? undefined : (chapter as string) }
     return { kind, ...shared, text: bare(body.text), of, video: address(body.video) }
   }
-  const { rooms, frames, text, tried = [] } = body
+  const { rooms, frames, text } = body
   if (!empty(frames) && !(Number.isInteger(frames) && frames > 0 && frames <= LIMITS.frames))
     bad('frames', `可能省几帧要写 1 到 ${LIMITS.frames} 的整数，不知道就空着。`)
-  const [many, long] = LIMITS.tried
-  if (!Array.isArray(tried) || tried.length > many) bad('tried', `试过什么最多写 ${many} 行。`)
-  const lines = (tried as unknown[]).filter((t) => !empty(t))
+  const lines = (f: 'tried' | 'tried_en') => {
+    const [many, long] = LIMITS[f]
+    const name = f === 'tried' ? SAID.tried : side('tried', true)
+    const list: unknown[] = body[f] ?? []
+    if (!Array.isArray(list) || list.length > many) bad(f, `${name}最多写 ${many} 行。`)
+    return list.filter((t) => !empty(t)).map((t) => words(t, f, name, [1, long]))
+  }
+  const [tried, tried_en] = [lines('tried'), lines('tried_en')]
+  if (tried.length !== tried_en.length)
+    bad('tried_en', `试过什么，中文 ${tried.length} 行，英文 ${tried_en.length} 行，要一行对一行。`)
+  const gap = (f: 'gap' | 'gap_en') =>
+    empty(body[f])
+      ? undefined
+      : words(body[f], f, f === 'gap' ? SAID.gap : side('gap', true), [1, LIMITS[f]]).replace(/[。.]+$/, '')
   if (!empty(text) && (typeof text !== 'string' || !text.trim())) bad('text', '没有文件。')
   return {
     kind,
@@ -230,10 +281,8 @@ function readForm(body: any) {
     chapter: chapter as string,
     rooms: [...new Set(rooms as string[])],
     frames: empty(frames) ? 0 : (frames as number),
-    gap: empty(body.gap)
-      ? undefined
-      : words(body.gap, 'gap', '还差多少', [1, LIMITS.gap]).replace(/[。.]+$/, ''),
-    tried: lines.map((t) => words(t, 'tried', '试过什么', [1, long])),
+    ...{ gap: gap('gap'), gap_en: gap('gap_en') },
+    ...{ tried, tried_en: tried_en.length ? tried_en : undefined },
     text: empty(text) ? undefined : bare(text as string),
   }
 }
@@ -406,6 +455,7 @@ export function deskRoutes(
       rooms: entry.rooms,
       frames: entry.frames,
       how: entry.how ?? '',
+      how_en: entry.how_en,
       by: entry.by?.[0] ?? '',
       sender: sender ?? '',
       person: (r.person && known?.has(r.person) && r.person) || undefined,
@@ -535,8 +585,8 @@ export function deskRoutes(
           sha256: r.sha!,
         },
       }),
-      gap: entry.gap,
-      tried: entry.tried,
+      ...{ gap: entry.gap, gap_en: entry.gap_en },
+      ...{ tried: entry.tried, tried_en: entry.tried_en },
       comments,
       ...(reviewer(a) && {
         account: await account(r.owner),
@@ -594,11 +644,14 @@ export function deskRoutes(
     const { chapter } = made.entry
     check(maySend(a, chapter), 'SCOPE_DENIED', 403, { say: `这个令牌不能交 ${chapter}。` })
     const { entry, ...found } = made
-    const kept: Omit<Kept, 'entry'> & { entry: Made & Pick<Brief, 'how' | 'by'> } = {
+    const kept: Omit<Kept, 'entry'> & { entry: Made & Pick<Brief, 'how' | 'how_en' | 'by'> } = {
       entry: {
         ...entry,
-        ...(sent.kind === 'lead' && { gap: sent.gap, tried: sent.tried }),
-        ...{ how: sent.how, by: [sent.by] },
+        ...(sent.kind === 'lead' && {
+          ...{ gap: sent.gap, gap_en: sent.gap_en },
+          ...{ tried: sent.tried, tried_en: sent.tried_en },
+        }),
+        ...{ how: sent.how, how_en: sent.how_en, by: [sent.by] },
       },
       sender: a.user.name,
       agent: a.agent?.name,

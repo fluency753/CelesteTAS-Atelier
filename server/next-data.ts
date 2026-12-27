@@ -24,6 +24,8 @@ export type Brief = {
   frames: number
   status: Status
   how: string
+  /** The same in English, by whoever sent it in. For ours it is in a list of its own: see next-words.ts. */
+  how_en?: string
   by: string[]
   /** The account that sent it in, for one that is not from our own list. */
   sender?: string
@@ -50,6 +52,7 @@ export type Brief = {
   alone?: boolean | null
   with?: string[]
   gap?: string
+  gap_en?: string
   gap_size?: number
   /** For a lead that came true: the change that did it. */
   done_by?: string
@@ -74,6 +77,8 @@ export type Detail = {
   /** `needs`: official files it reads, to be put beside it. */
   download?: Timing & { sha: string; name: string; needs: string[]; replayed: 'game' | 'simulator' | null }
   tried?: string[]
+  /** Line by line. */
+  tried_en?: string[]
   sure?: string
 }
 export type Entry = Brief & Detail
