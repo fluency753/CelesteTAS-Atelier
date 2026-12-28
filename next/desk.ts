@@ -205,7 +205,8 @@ export type Account = {
   keeper: boolean
   discord: boolean
   password: boolean
-  /** How many of its submissions wait, came back, or are listed. */
+  /** How many are on the page about them, and how many of these they sent in. */
+  listed: number
   sent: number
   /** The reader's own: somebody else has to change it. */
   mine: boolean

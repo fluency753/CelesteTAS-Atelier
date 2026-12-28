@@ -223,6 +223,9 @@
 .who summary > * {
   margin-inline-end: 12px;
 }
+.who summary > .sub {
+  display: inline-block;
+}
 .who .facts {
   border: 0;
   padding: 0 0 10px;

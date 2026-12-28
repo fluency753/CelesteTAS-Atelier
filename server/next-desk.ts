@@ -56,6 +56,7 @@ import {
 import { IS_DRAWN, canDraw, drawing, undraw } from './next-drawn.js'
 import { visitor, type Brief, type Detail } from './next-data.js'
 import { moment, type Fetch } from './next-official.js'
+import type { Score } from './next-people.js'
 import { tried } from './next-verdict.js'
 import { isEnglish, told } from './next-words.js'
 import { requestBody, source, whoIs } from './session.js'
@@ -152,8 +153,8 @@ export type Site = {
   known: () => Promise<Omit<Known, 'github'>>
   /** The page of an entry, as visitors see it or would see it. */
   page: (e: Brief & Detail, uploaded: string) => Promise<NonNullable<SentPage['entry']>>
-  /** By public name: how many changes in the list are theirs. Whoever has nothing there at all is not in it. */
-  done: () => Promise<Map<string, number>>
+  /** By public name: what their page counts and lists. Whoever has nothing there at all is not in it. */
+  people: () => Promise<Map<string, Score>>
 }
 const COLUMNS = `id,owner,agent,kind,stage,played,chapter,rev,sent,listed,d,log,sha,
   (select a.d->>'name' from atelier.accounts a where a.id=owner) as person`
@@ -498,7 +499,7 @@ export function deskRoutes(
     on(async (c) => {
       const a = await person(c)
       check(reviewer(a), 'SCOPE_DENIED', 403, { say: '只有管理员能看。' })
-      const known = new Set((await site.done()).keys())
+      const known = new Set((await site.people()).keys())
       const [waiting, listed] = await Promise.all([
         rows<Row>(
           `select ${COLUMNS} from atelier_desk.submissions where stage='waiting' order by sent,id limit 200`,
@@ -529,7 +530,7 @@ export function deskRoutes(
     const id = c.req.param('id')!.slice(0, -5)
     const [found] = await rows<Row>(`select ${COLUMNS},body from atelier_desk.submissions where id=$1`, [id])
     const r = visible(found, a)
-    const base = sent(r, a, new Set((await site.done()).keys()))
+    const base = sent(r, a, new Set((await site.people()).keys()))
     const log = r.log.map(({ at, what, reason, sim, unsure, to }) => ({ at, what, reason, sim, unsure, to }))
     const may = own(r, a) && !a.user.suspended
     const other = !a.ids.includes(r.owner)
@@ -1048,12 +1049,7 @@ export function deskRoutes(
       return c.json({ id: c.req.param('id') })
     }),
   )
-  /** For somebody who asks to become an administrator: what they have done here. */
-  const doneBy = async (name: string) => {
-    const done = (await site.done()).get(name)
-    return { done: done ?? 0, known: done !== undefined }
-  }
-  return { on, person, writer, form, doneBy }
+  return { on, person, writer, form, people: site.people }
 }
 /** What the other private addresses need as well. */
 export type Desk = ReturnType<typeof deskRoutes>

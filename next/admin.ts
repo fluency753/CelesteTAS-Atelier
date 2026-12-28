@@ -37,6 +37,9 @@ const SURE: Partial<Record<Change['action'], string>> = {
 }
 /** What was just done, for the page that is drawn anew. */
 let news = ''
+/** The same as on the page about them. One that is closed or was joined to another has no such page. */
+const count = ({ listed, sent }: Account) =>
+  listed ? t`列表里 ${listed} 条，其中自己交的 ${sent} 条` : t`列表里 0 条`
 function card(a: Account) {
   const is = [
     a.keeper && t`站长`,
@@ -53,7 +56,7 @@ function card(a: Account) {
     [t`每天能交`, a.admitted ? t`30 条` : t`5 条，有一条进了列表就是 30 条`],
   ]
   const buttons = can(a).map((k) => `<button data-do="${k}">${DID[k]}</button>`)
-  return `<details class="who" data-id="${esc(a.id)}"><summary><b>${esc(a.name)}</b>${is.map((t) => `<span class="mk has">${t}</span>`).join('')}<span class="sub">${t`交过 ${a.sent} 条`}</span></summary>
+  return `<details class="who" data-id="${esc(a.id)}"><summary><b>${esc(a.name)}</b>${is.map((t) => `<span class="mk has">${t}</span>`).join('')}${a.retired ? '' : `<span class="sub">${count(a)}</span>`}</summary>
 <dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
 ${
   buttons.length

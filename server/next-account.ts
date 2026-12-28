@@ -17,6 +17,7 @@ import {
 } from './accounts.js'
 import { Problem, check, uid } from './core.js'
 import { isFresh, matches } from './login.js'
+import type { Brief } from './next-data.js'
 import { bad, reviewer, withDiscord, words, type Desk } from './next-desk.js'
 import { moment } from './next-official.js'
 import type { DB } from './store.js'
@@ -31,7 +32,13 @@ const TAKE_BACK = `update atelier_desk.submissions set stage='withdrawn',rev=rev
     log=(select jsonb_agg(e-'reason'-'sim'-'unsure' order by n) from jsonb_array_elements(log) with ordinality l(e,n))||$2::jsonb
   where owner=any($1) and stage in ('waiting','returned')`
 
-export function accountRoutes(app: Hono, db: DB, { on, person, writer, form, doneBy }: Desk) {
+/** What of somebody's is in the list, and how much of it they sent in. The rest is signed with their name. */
+const listed = (entries: Brief[] = []) => ({
+  listed: entries.length,
+  sent: entries.filter((e) => e.sender).length,
+})
+
+export function accountRoutes(app: Hono, db: DB, { on, person, writer, form, people }: Desk) {
   const rows = async <T>(sql: string, values: unknown[] = []) =>
     (await db.pool.query(sql, values)).rows as T[]
   const missing = (say: string): never => {
@@ -202,27 +209,32 @@ export function accountRoutes(app: Hono, db: DB, { on, person, writer, form, don
          from atelier_desk.asks s join atelier.accounts a on a.id=s.account
          order by s.stage='waiting' desc,coalesce(s.decided,s.asked) desc,s.id limit 50`,
       )
+      // There can be administrators before there is anything else.
+      const scores = await people().catch((e): Awaited<ReturnType<typeof people>> => {
+        if (!(e instanceof Problem) || e.code !== 'NOT_READY') throw e
+        return new Map()
+      })
       return c.json({
-        asks: await Promise.all(
-          asks.map(async ({ id, stage, why, by, answer, d, name, asked, decided }) => ({
-            ...{ id, stage, why, by: by ?? undefined, answer: answer ?? undefined, name },
-            since: moment(d.time),
-            at: moment(asked.toISOString()),
-            decided: decided ? moment(decided.toISOString()) : undefined,
-            ...(await doneBy(name)),
-            mine: a.ids.includes(d.id),
-          })),
-        ),
-        ...(keeper && { all: await everything(a) }),
+        asks: asks.map(({ id, stage, why, by, answer, d, name, asked, decided }) => ({
+          ...{ id, stage, why, by: by ?? undefined, answer: answer ?? undefined, name },
+          since: moment(d.time),
+          at: moment(asked.toISOString()),
+          decided: decided ? moment(decided.toISOString()) : undefined,
+          done: scores.get(name)?.done ?? 0,
+          known: scores.has(name),
+          mine: a.ids.includes(d.id),
+        })),
+        ...(keeper && { all: await everything(a, scores) }),
       } satisfies Admin)
     }),
   )
   /** What only the keepers see. */
-  async function everything(a: Person): Promise<NonNullable<Admin['all']>> {
-    const accounts = await rows<{ d: Account; sent: number; keeper: boolean }>(
-      `select a.d,exists(select from atelier_desk.keepers k where k.account=a.id) as keeper,
-         (select count(*)::int from atelier_desk.submissions s
-           where s.owner=a.id and s.stage<>'withdrawn') as sent
+  async function everything(
+    a: Person,
+    scores: Awaited<ReturnType<typeof people>>,
+  ): Promise<NonNullable<Admin['all']>> {
+    const accounts = await rows<{ d: Account; keeper: boolean }>(
+      `select a.d,exists(select from atelier_desk.keepers k where k.account=a.id) as keeper
        from atelier.accounts a order by a.d->>'time' desc,a.id limit 500`,
     )
     const failures = await rows<{ code: string; times: number; last: Date; request_id: string }>(
@@ -241,7 +253,7 @@ export function accountRoutes(app: Hono, db: DB, { on, person, writer, form, don
       'select pg_database_size(current_database())::float8 as bytes',
     )
     return {
-      accounts: accounts.map(({ d, sent, keeper }) => ({
+      accounts: accounts.map(({ d, keeper }) => ({
         id: d.id,
         name: d.name,
         since: moment(d.time),
@@ -254,7 +266,7 @@ export function accountRoutes(app: Hono, db: DB, { on, person, writer, form, don
         closed: !!d.closed,
         discord: withDiscord(d),
         password: !!d.credentials,
-        sent,
+        ...listed(scores.get(d.name)?.entries),
         mine: a.ids.includes(d.id),
       })),
       failures: failures.map((f) => ({ ...f, last: moment(f.last.toISOString()) })),

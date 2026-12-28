@@ -724,7 +724,7 @@ export function nextRoutes(
         }
       },
       page: pageOf,
-      done: async () => new Map([...(await (await site()).score())].map(([name, s]) => [name, s.done])),
+      people: async () => (await site()).score(),
     },
     tryOut,
     cloud,

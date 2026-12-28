@@ -973,6 +973,13 @@ try {
     eq(await p.locator('.list.more .row').count(), 5, 'two of 2B and the leads')
     await fits(p, 'the page about somebody')
     eq(await p.locator('.ways, .asking').count(), 0)
+    // As many as there, on the page that only keepers see. Nothing of it came from the account itself.
+    const boss = await open(await person('boss-' + width, { role: 'admin' }), width)
+    await go(boss, '/#admin')
+    const says = (id: string) => boss.locator(`.who[data-id="${id}"] summary .sub`).allInnerTexts()
+    eq(await says('p_ada'), ['列表里 5 条，其中自己交的 0 条'])
+    eq(await says('boss-' + width), ['列表里 0 条'])
+    await boss.context().close()
     await p.locator('.tabs a').filter({ hasText: '线索' }).click()
     await p.locator('.tabs a[aria-current]').filter({ hasText: '线索' }).waitFor()
     await ready(p)

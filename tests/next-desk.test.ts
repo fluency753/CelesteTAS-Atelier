@@ -19,6 +19,7 @@ import type {
 import { clock, fingerprints, flat, frames, rooms, split } from '../next/core.js'
 import {
   LIMITS,
+  type Admin as AdminPage,
   type Me,
   type Mine as Own,
   type Mode,
@@ -2533,6 +2534,19 @@ test('the page about somebody', async () => {
   eq((await page('阿达')).entries.length, 3)
   eq((await index()).entries.find((e) => e.id === own.id)?.person, 'Kai')
   assert.ok(!JSON.stringify([await index(), await page('Kai')]).includes(waits.id))
+  // The list of accounts says as many, and how many of them the account sent in itself. What waits is in no list.
+  await tell('keep', 'Admin')
+  const counted = async (name: string) => {
+    const { all } = await ok<AdminPage>(ask(Admin, 'admin.json'))
+    const { listed, sent } = all!.accounts.find((a) => a.name === name)!
+    return [listed, sent]
+  }
+  eq([await counted('阿达'), await counted('Kai'), await counted('Mira')], [[3, 0], [2, 2], [0, 0]]) // prettier-ignore
+  const both = await listed(who, lead())
+  eq([await counted('阿达'), (await page('阿达')).entries.length], [[4, 1], 4])
+  await withdraw(who, await now(both.id))
+  eq(await counted('阿达'), [3, 0])
+  await tell('unkeep', 'Admin')
   await withdraw(Kai, await now(own.id))
   eq((await page('Kai')).entries, [idea.id])
 

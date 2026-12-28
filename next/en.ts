@@ -1290,7 +1290,8 @@ export default {
   每天能交: 'Submissions a day',
   '30 条': '30',
   '5 条，有一条进了列表就是 30 条': '5, and 30 once one of them is listed',
-  '交过 {} 条': '{1} submitted',
+  '列表里 {} 条，其中自己交的 {} 条': '{1} on the lists, {2} submitted by this account',
+  '列表里 0 条': '0 on the lists',
   '原因 <small>只有站长看得到</small>': 'Reason <small>Only the site owner sees this</small>',
   '站长的账号在这里谁都动不了，要用命令改。':
     'Nobody can change the account of a site owner here. That takes a command.',
