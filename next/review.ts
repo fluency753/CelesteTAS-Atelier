@@ -196,7 +196,7 @@ const card = (color: string, label: string, first: string, buttons: string, more
 function own(e: SentPage): Html {
   const crumb = `<p class="crumb"><a href="#mine">${t`‹ 我交的`}</a></p>`
   const [before, last] = e.log.slice(-2).map((x) => x.what)
-  const out = before === 'listed' || before === 'played' || before === 'back'
+  const out = ['listed', 'played', 'back', 'restored'].includes(before)
   const lead = e.kind === 'lead'
   const sim = e.simulated?.is
   const cloud = !!e.simulated?.sim.startsWith(CLOUD)
@@ -260,6 +260,7 @@ function own(e: SentPage): Html {
   const came = (say: string, url: string, chapter: string) =>
     `<p>${say}<a href="${esc(here(url))}" download>${t`下载你交的那份 ${chapter}.tas`}</a></p>`
   const more = [
+    e.restored ? `<p>${t`上次退回是流水线量错了，已经放回来了，不用再交。`}</p>` : '',
     e.moved_from ? came(counts(e), e.moved_from.url, e.moved_from.chapter) : '',
     e.retimed ? came(righted(e), e.retimed.url, e.chapter) : '',
     e.reason ? `<p class="alert"><b>${t`退回的原因：`}</b>${written(e.reason)}</p>` : '',

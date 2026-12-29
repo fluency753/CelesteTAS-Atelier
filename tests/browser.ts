@@ -1334,6 +1334,46 @@ try {
   }
   console.log('One whose time was put right: OK')
 
+  for (const width of [1280, 390]) {
+    // One that failed by mistake and was put back: whoever sent it reads that, and nothing calls it returned.
+    const who = 'back-' + width
+    const p = await open(await person(who), width)
+    const data = { kind: 'tas', text: shorter([width === 390 ? 1 : 2], 2), how: '早 2 帧起跳', how_en: 'Jumps 2f earlier', by: who } // prettier-ignore
+    const res = await p.request.post(origin + '/api/next/submissions', { headers: { origin }, data })
+    const { id } = (await res.json()) as { id: string }
+    const at = '2030-01-05T00:00:00Z'
+    const say = '上次退回是流水线量错了，已经放回来了，不用再交。'
+    const set = async (stage: string, ...log: object[]) => {
+      const q = `update atelier_desk.submissions set stage=$2,listed=case when $2='listed' then now() end,rev=rev+1,log=log||$3::jsonb where id=$1` // prettier-ignore
+      await env.db.pool.query(q, [id, stage, JSON.stringify(log)])
+      await env.db.pool.query('update atelier_next.state set rev=rev+1')
+    }
+    await set('returned', { at, what: 'listed' }, { at, what: 'failed', reason: '并进来不省帧' })
+    await go(p, '/#mine')
+    await p.getByText('1 条退回了，等你改。').waitFor()
+    await set('listed', { at, what: 'restored' })
+    await go(p, '/#mine')
+    const note = p.locator('.found').filter({ hasText: say })
+    assert.doesNotMatch(await p.locator('body').innerText(), /退回了|退回的原因|不省帧/)
+    await fits(p, 'the own page with one that was put back')
+    await note.getByRole('link').click()
+    await p.locator('.desk').getByText(say).waitFor()
+    assert.match(await p.locator('.desk').innerText(), /进列表了，待实机。/)
+    assert.doesNotMatch(await p.locator('main').innerText(), /退回了|退回的原因|不省帧/)
+    await fits(p, 'one that was put back')
+    await go(p, `/?lang=en#mine-${id}`)
+    await p.getByText('It is on the list again, and you do not have to send it again.').waitFor()
+    await fits(p, 'one that was put back, in English')
+    await p.context().close()
+    const q = await open('', width)
+    await go(q, '/#' + id)
+    assert.doesNotMatch(await q.locator('main').innerText(), /退回|量错/)
+    await q.context().close()
+    await env.db.pool.query('delete from atelier_desk.submissions where id=$1', [id])
+    await env.db.pool.query('update atelier_next.state set rev=rev+1')
+  }
+  console.log('One that failed by mistake: OK')
+
   await english({ browser, origin, db: env.db, person, faster, errors })
   // The browser itself writes down every answer that is a refusal. Those were asked for here.
   eq(

@@ -14,6 +14,7 @@ import {
   WHOLE_RUN,
   movedTo,
   replacedBy,
+  restoredIn,
   retimedOf,
   simulatedOf,
   type Ask,
@@ -494,6 +495,7 @@ export function deskRoutes(
       replaced_by: replacedBy(r.log),
       moved_from: from && { id: from.id, chapter: from.chapter, url: file(from.id) },
       retimed: right && { was: right.was, is: right.is, url: file(r.id) },
+      restored: (r.stage === 'listed' && !r.played && restoredIn(r.log)) || undefined,
     }
   }
   /** Only for its owner and for reviewers. For everybody else it does not exist. */

@@ -402,7 +402,7 @@ export function openapi(origin: string, cloud = false) {
   add(
     'get',
     '/submissions/{id}.json',
-    'One of them: where it is at, what the simulator made of it, why it came back.',
+    'One of them: where it is at, what the simulator made of it, why it came back. "restored": it came back by mistake and is on the list again, so there is nothing to do.',
     { token: true },
   )
   add('get', '/submissions/{id}/file.tas', 'The file that was sent, with the right time in it.', {

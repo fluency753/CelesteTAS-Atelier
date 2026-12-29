@@ -129,6 +129,12 @@ export async function person<Tab extends string>(
     (e) =>
       `<p class="found">${t`<a href="#mine-${esc(e.id)}">${titled(e.id)}</a> 拆成了 ${e.pieces.length} 条，分开列在下面。要撤回，到交来的那一份里撤。`}</p>`,
   )
+  const again = sent
+    .filter((e) => e.restored)
+    .map(
+      (e) =>
+        `<p class="found">${t`<a href="#mine-${esc(e.id)}">${titled(e.id)}</a> 上次退回是流水线量错了，已经放回来了，不用再交。`}</p>`,
+    )
   // The name in our own list, where that is another one.
   const signs = Object.entries(INDEX.people ?? {}).flatMap(([sign, name]) =>
     name === (found?.name ?? who) && sign !== name ? [sign] : [],
@@ -148,7 +154,7 @@ export async function person<Tab extends string>(
     head: `<h1 class="person" tabindex="-1">${esc(found?.name ?? who)}</h1>${signs.length ? `<p>${t`署名写作 ${signs.map(esc).join(t`、`)}。`}</p>` : ''}${own ? `<p>${t`${news}这是你的主页，别人只看得到公开的。${state}${own.suspended ? `<b>${t`这个账号停用了，只能看。`}</b>` : ''}`}</p>` : ''}`,
     html: `${own ? ways(own) : ''}${sums(p)}
 ${open.length ? `<h2>${t`还没公开的`}</h2>${unlisted(open)}` : ''}
-${es.length ? `${open.length ? `<h2>${t`公开的`}</h2>` : ''}${tabs(es, tab, here, '/')}<p class="found">${t`新的在前。`}</p>` : ''}${whole.join('')}
+${es.length ? `${open.length ? `<h2>${t`公开的`}</h2>` : ''}${tabs(es, tab, here, '/')}<p class="found">${t`新的在前。`}</p>` : ''}${again.join('')}${whole.join('')}
 ${hit.length ? list(hit, false, (e) => (mine.has(e.id) ? '#mine-' + e.id : '#' + e.id)) : own && open.length && !es.length ? '' : none}
 ${own && es.length + open.length ? `<p class="next"><a class="btn" href="#submit">${t`再交一份`}</a></p>` : ''}
 ${own ? asking(own) : ''}`,

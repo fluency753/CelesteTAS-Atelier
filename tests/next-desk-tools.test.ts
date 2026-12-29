@@ -16,11 +16,22 @@ import type {
   Updates,
 } from '../next/api.js'
 import { split, times } from '../next/core.js'
-import type { Form, SentPage } from '../next/desk.js'
+import type { Form, Sent, SentPage } from '../next/desk.js'
 import { people as accounts, users } from '../scripts/fixtures.js'
 import { local } from '../scripts/local.js'
 import { Refused, build, type Extra } from '../scripts/next-build.js'
-import { NOT_YET, count, desk, failed, played, spot, turn, useless, waiting } from '../scripts/next-desk.js'
+import {
+  NOT_YET,
+  count,
+  desk,
+  failed,
+  played,
+  relist,
+  spot,
+  turn,
+  useless,
+  waiting,
+} from '../scripts/next-desk.js'
 import { accountSql, keep, putBack } from '../scripts/next-online.js'
 import { fileOf, load, missing, plan, theirsOf, total, write } from '../scripts/next-sync.js'
 import { hash } from '../server/core.js'
@@ -1174,6 +1185,65 @@ test('what visitors sent in: the commands, their account and the backup', async 
       const { answer } = await ask<SentPage>('Lin', `submissions/${id}.json`)
       eq([answer.stage, answer.reason, answer.can.edit], ['returned', '第 3 间房 对不上', true])
     }
+  })
+
+  await t.test('failed by mistake: back on the list, and nothing about it has changed', async () => {
+    const was = await row(one)
+    eq([was.stage, was.log.at(-1).what], ['returned', 'failed'])
+    const listed = await decide(await file('3C', 'r-01', 1), true)
+    const refusedBy = await decide(await file('3C', 'r-02', 1), false)
+    const waits = await file('3C', 'r-03', 1)
+    await quiet(async () => {
+      await refused(relist(mine, '2b-r-02-nope', true), /^交来的里没有 2b-r-02-nope$/)
+      await refused(relist(mine, listed, true), / 就在列表里，不用放回来$/)
+      await refused(relist(mine, waits, true), / 还没审，不用放回来$/)
+      await refused(relist(mine, gone, true), / 撤回了，不用放回来$/)
+      await refused(relist(mine, refusedBy, true), /，是管理员退的，不放回来$/)
+      const said = await relist(mine, one, false)
+      eq([said[0], said.at(-1)], ['放回列表，待实机：', NOT_YET])
+      assert.match(said[1], new RegExp(`${one}：2B .*，-\\d+f，Lin 交的，SHA-256 ${was.sha.slice(0, 12)}$`))
+      assert.match(said[2], /^  \d{4}-\d\d-\d\d \d\d:\d\d:\d\d 退回的，原因写的是：第 3 间房 对不上$/)
+      eq(run('relist', one, listed, '--online', '--write').status, 1)
+    })
+    const before = await rev()
+    eq(run('relist', one, '--online', '--write').said.at(-1), '放回来了。')
+    const is = await row(one)
+    const { at, ...event } = is.log.at(-1)
+    eq(event, { what: 'restored' })
+    // When it was sent, by whom, the file and all that was written: the same.
+    const now = { stage: 'listed', played: false, listed: is.listed, rev: was.rev + 1 }
+    eq(is, { ...was, ...now, log: [...was.log, is.log.at(-1)] })
+    assert.ok(Date.now() - +is.listed < 60_000)
+    eq(await rev(), before + 1)
+    eq((await ask<Page>('Kai', one + '.json')).answer.status, 'unverified')
+    const own = async () => {
+      const { items } = (await ask<{ items: Sent[] }>('Lin', 'submissions.json')).answer
+      const { stage, reason, restored } = items.find((e) => e.id === one)!
+      const page = (await ask<SentPage>('Lin', `submissions/${one}.json`)).answer
+      eq([page.stage, page.reason, page.restored], [stage, reason, restored])
+      return [stage, reason, restored]
+    }
+    eq(await own(), ['listed', undefined, true])
+    // It waits for the real game like any other.
+    const dir = join(empty(), 'x')
+    await waiting(mine, dir)
+    const list = JSON.parse(readFileSync(join(dir, '清单.json'), 'utf8')) as { 编号: string }[]
+    assert.ok(list.some((e) => e.编号 === one))
+    await quiet(() => refused(relist(mine, one, true), /就在列表里/))
+    // Off again for a reason, and back: that one counts. Sent again since, it is another file.
+    await failed(mine, one, '这回真的没对上', true)
+    eq(await own(), ['returned', '这回真的没对上', undefined])
+    await relist(mine, one, true)
+    await played(mine, [one], true)
+    eq(await own(), ['listed', undefined, undefined], 'nobody has to know any more')
+    await failed(mine, one, '第 3 间房 对不上', true)
+    // Somebody else was let in with the same keys in the meantime.
+    const theirs = `insert into atelier_desk.submissions(id,owner,kind,stage,chapter,listed,d,sha,body)
+      select '2b-r-01-same','Kai',kind,'listed',chapter,now(),d,sha,body from atelier_desk.submissions where id=$1`
+    await host.query(theirs, [one])
+    await quiet(() => refused(relist(mine, one, true), / 和列表里的 2b-r-01-same 按键一样，不放回来$/))
+    for (const id of ['2b-r-01-same', listed, refusedBy, waits])
+      await host.query('delete from atelier_desk.submissions where id=$1', [id])
   })
 
   await t.test('the account can do no more than that', async () => {

@@ -160,6 +160,47 @@ export async function failed(db: Pool, id: string, why: string, write: boolean) 
   })
 }
 
+/** Puts one back on the list that `failed` took off by mistake. Nobody sent it again since: that is what its record
+ *  ends with. The file, what was written about it, whose it is and when it was sent stay, and it waits for the real
+ *  game once more. */
+export const relist = (db: Pool, id: string, write: boolean) =>
+  run(db, write, async (sql) => {
+    const [row] = (
+      await sql.query(
+        `select id,kind,stage,d,log,sha from atelier_desk.submissions where id=$1${write ? ' for update' : ''}`,
+        [id],
+      )
+    ).rows as Row[]
+    if (!row) throw new Refused(`交来的里没有 ${id}`)
+    if (row.stage !== 'returned')
+      throw new Refused(`${id} ${row.stage === 'listed' ? '就在列表里' : STAGES[row.stage]}，不用放回来`)
+    const last = row.log.at(-1)!
+    if (last.what !== 'failed') throw new Refused(`${id} 不是用 failed 退回的，是管理员退的，不放回来`)
+    const { chapter, after } = row.d.entry
+    const [same] = (
+      await sql.query(
+        `select id from atelier_desk.listed where kind='tas' and chapter=$1 and entry->'after'=$2::jsonb
+         union all select id from atelier_next.entries where status<>'lead' and chapter=$1 and brief->'after'=$2::jsonb`,
+        [chapter, JSON.stringify(after)],
+      )
+    ).rows
+    if (same) throw new Refused(`${id} 和列表里的 ${same.id} 按键一样，不放回来`)
+    if (write) {
+      await sql.query(
+        `update atelier_desk.submissions
+         set stage='listed',played=false,listed=now(),rev=rev+1,log=log||$2::jsonb where id=$1`,
+        [id, event({ what: 'restored' })],
+      )
+      await changed(sql)
+    }
+    return [
+      '放回列表，待实机：',
+      line(row),
+      `  ${here(last.at).join(' ')} 退回的，原因写的是：${last.reason}`,
+      write ? '放回来了。' : NOT_YET,
+    ]
+  })
+
 /** What the simulator made of a file in ours. `rooms`: the ones that are another way in our file with it, and
  *  `frames`: by how much that is faster. `into`: our file before that, and `on`: the one it was made on, each by its
  *  checksum or the first letters of it, or `OFFICIAL`. A file of another kind can have what was found in the chapters

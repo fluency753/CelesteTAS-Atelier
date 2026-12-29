@@ -22,6 +22,7 @@
 //   npm run next -- move <id> <chapter> <file> <sha>   has a file about collecting that waits count for the
 //                                            chapter that plays the same rooms. `sha`: of what was sent in
 //   npm run next -- failed <id> "<reason>"   takes one that did not off the list, back to who sent it
+//   npm run next -- relist <id>              puts one back that failed took off by mistake
 //   npm run next -- people                   says whose the names in our own credits are, and who the keepers are
 //   npm run next -- people sign <name> <public name of the account>   (also: unsign, keep, unkeep)
 //   npm run next -- tables                   makes the tables in the public database that came after the move
@@ -45,7 +46,19 @@ import { pool } from '../server/store.js'
 import { gather, officialFile, type Text } from '../server/next-official.js'
 import { Away, Refused, build, type Extra } from './next-build.js'
 import { inWords } from './next-copy.js'
-import { MODES, NOT_YET, count, desk, failed, move, played, turn, useless, waiting } from './next-desk.js'
+import {
+  MODES,
+  NOT_YET,
+  count,
+  desk,
+  failed,
+  move,
+  played,
+  relist,
+  turn,
+  useless,
+  waiting,
+} from './next-desk.js'
 import { history } from './next-history.js'
 import {
   READER,
@@ -340,6 +353,9 @@ try {
   } else if (command === 'failed') {
     if (given.length !== 2) throw new Refused('要写明编号和原因，原因放在一对引号里')
     await on((db) => failed(db, folder, second, flag('write')))
+  } else if (command === 'relist') {
+    if (given.length !== 1) throw new Refused('要写明编号，一次一条')
+    await on((db) => relist(db, folder, flag('write')))
   } else if (command === 'judge') {
     // Each result is said when it is there: the next file can take some seconds.
     await on(async (db) => {
@@ -382,7 +398,7 @@ try {
   } else
     throw new Refused(
       '可用的命令：sync <清单文件夹>，english <清单文件夹>，history <官方仓库副本>，account <项目编号> <地区>，backup，' +
-        'restore <备份文件夹>，desk [off|paused|open]，waiting <空文件夹>，played <编号>…，count <编号> <房间> <帧数> <并之前> <照哪一份>，move <编号> <章> <文件> <原来的 SHA-256>，failed <编号> "<原因>"，' +
+        'restore <备份文件夹>，desk [off|paused|open]，waiting <空文件夹>，played <编号>…，count <编号> <房间> <帧数> <并之前> <照哪一份>，move <编号> <章> <文件> <原来的 SHA-256>，failed <编号> "<原因>"，relist <编号>，' +
         'judge，tables，vault account|take|put，' +
         HOW,
     )

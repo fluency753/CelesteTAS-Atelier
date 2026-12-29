@@ -625,6 +625,8 @@ export default {
   登录: 'Sign in',
   没有这个人: 'No such person',
   '名字可能改过，或者还没有公开的东西。': 'The name may have changed, or nothing of theirs is public yet.',
+  '<a href="#mine-{}">{}</a> 上次退回是流水线量错了，已经放回来了，不用再交。':
+    '<a href="#mine-{1}">{2}</a> came back last time because the pipeline measured it wrong. It is on the list again, and you do not have to send it again.',
   '<a href="#mine-{}">{}</a> 拆成了 {} 条，分开列在下面。要撤回，到交来的那一份里撤。':
     '<a href="#mine-{1}">{2}</a> was split into {3}, listed below one by one. To take it back, use the page of the whole file.',
   '{} 条退回了，等你改。': '{1} sent back, waiting for your changes.',
@@ -952,6 +954,8 @@ export default {
     'Submitted as {1}. Chapter {2} plays these rooms too, so it counts for {3}.',
   '这几间单章 {} 也读，换成 {} 记。': 'Chapter {1} plays these rooms too, so it counts for {2}.',
   '下载你交的那份 {}.tas': 'Download the {1}.tas you submitted',
+  '上次退回是流水线量错了，已经放回来了，不用再交。':
+    'It came back last time because the pipeline measured it wrong. It is on the list again, and you do not have to send it again.',
   '末行计时原来写的 {}，放出来是 {}，已经改过来了。':
     'The last line said {1}, but the file plays as {2}, so the time was corrected.',
   都审完了: 'All reviewed',

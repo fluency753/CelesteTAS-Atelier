@@ -88,6 +88,8 @@ export type Sent = {
   /** Only the time in its last line was wrong, and the site put the right one there: how many frames it said, and how
    *  many it says now. `url` has the file as it was sent. */
   retimed?: { was: number; is: number; url: string }
+  /** It came back by mistake, and was put on the list again. There is nothing to do about it. Until it was played. */
+  restored?: true
 }
 export type Simulated = {
   /** `unsure`: it could not be played, or nobody can compare it. That says nothing against the file. */
@@ -137,7 +139,8 @@ export type Event = {
    *  and `back`: that one is gone again. `passed`: the simulator let it through, and nobody but its sender and the
    *  reviewers sees it before it is `counted`: then its rooms and its frames are what they are in our file.
    *  `moved`: it counts for another file now. That is an entry of its own, and both have this event. `retimed`: the
-   *  simulator took another time for it than it said, and the site wrote that one into the file. */
+   *  simulator took another time for it than it said, and the site wrote that one into the file. `restored`: it was
+   *  `failed` by mistake, and is on the list again. */
   what:
     | 'sent'
     | 'returned'
@@ -152,6 +155,7 @@ export type Event = {
     | 'counted'
     | 'moved'
     | 'retimed'
+    | 'restored'
   reason?: string
   /** The version of the simulator, for `tried`, and for `listed` when that was enough to let it in. */
   sim?: string
@@ -176,6 +180,9 @@ export function retimedOf(log: Event[]) {
   const time = sinceSent(log).findLast((e) => e.time)?.time
   return time && time.was !== time.is ? time : undefined
 }
+/** Whether it was taken off the list by mistake since it was last sent, and put back. */
+export const restoredIn = (log: Event[]) =>
+  sinceSent(log).findLast((e) => e.what === 'failed' || e.what === 'restored')?.what === 'restored'
 /** What the simulator said to a file since it was last sent. */
 export function simulatedOf(log: Event[]): Simulated | undefined {
   const e = sinceSent(log).findLast((e) => e.sim && e.what !== 'retimed')

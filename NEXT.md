@@ -253,6 +253,7 @@ npm run next -- desk off|paused|open       # 拨总开关
 npm run next -- waiting <空文件夹>         # 导出进了列表、待实机的文件
 npm run next -- played <编号>…             # 实机从头跑到尾了
 npm run next -- failed <编号> "<原因>"     # 实机没过，退回去，原因交的人看得到
+npm run next -- relist <编号>              # 上一条退错了，放回列表，待实机。只认最后一步是 failed 的，他改过重交的不认
 npm run next -- count <编号> <房间> <帧数> <并进去以前的收录版> <照哪一份改的>   # 并进收录版快几帧，照流水线算的写
 npm run next -- count <编号> 0             # 并进来不快，退回给交的人
 npm run next -- move <编号> <章> <文件> <他交的那份的 SHA-256>   # 交的是 5S，换成 5A 记；8S 换 8A、9S 换 9 也一样
