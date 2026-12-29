@@ -3,14 +3,18 @@
 // BROWSER=firefox or webkit takes another browser, if it is installed for Playwright.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { gzipSync } from 'node:zlib'
 import { chromium, firefox, webkit, type Locator, type Page } from 'playwright'
 import { local } from '../scripts/local.js'
 import { move } from '../scripts/next-desk.js'
+import { knownOf } from '../scripts/next-judge.js'
 import { people } from '../scripts/next-people.js'
 import type { Archive, ArchivePart, Batch, FilePage, Index, Spot, Updates } from '../next/api.js'
-import { flat, frames, split } from '../next/core.js'
+import { flat, frames, split, times, type Kind, type Timing } from '../next/core.js'
 import { hash, uid } from '../server/core.js'
 import { makeApp } from '../server/http.js'
+import { fromFile, instead } from '../server/next-check.js'
+import { withTime } from '../server/next-verdict.js'
 import type { Page as Entry } from '../next/api.js'
 import { english } from './browser-english.js'
 import { cloud, drawnBy } from './next-cloud.js'
@@ -1220,6 +1224,56 @@ try {
     await r.context().close()
   }
   console.log('One that counts for another file: OK')
+
+  for (const width of [1280, 390]) {
+    // Its keys hold and the time in it was wrong. The simulator is not here, so what it does is written down by hand.
+    const who = 'hasty-' + width
+    const session = await person(who)
+    const right = shorter([width === 390 ? 1 : 2], 3)
+    const [[kind, { frames: is }]] = Object.entries(times(split(right))) as [Kind, Timing][]
+    const came = withTime(right, kind, is + 1)!
+    const p = await open(session, width)
+    const data = { kind: 'tas', text: came, how: '走上面，早 2 帧', how_en: 'Takes the top', by: who }
+    const res = await p.request.post(origin + '/api/next/submissions', { headers: { origin }, data })
+    const { id } = (await res.json()) as { id: string }
+    const known = { ...(await knownOf(env.db.pool, repo.fetch)), on: null }
+    const made = await fromFile(right, { chapter: '5S' }, known)
+    const find = 'select d from atelier_desk.submissions where id=$1'
+    const { d } = (await env.db.pool.query(find, [id])).rows[0]
+    const at = '2030-01-05T00:00:00Z'
+    const time = { was: is + 1, is, sha: hash(came) }
+    const log = [{ at, what: 'retimed', sim: 'cloud-x', time }, { at, what: 'passed', sim: 'cloud-x' }] // prettier-ignore
+    await env.db.pool.query(
+      'update atelier_desk.submissions set d=$2,sha=$3,body=$4,rev=rev+1,log=log||$5::jsonb where id=$1',
+      [id, JSON.stringify(instead(d, made)), hash(right), gzipSync(right), JSON.stringify(log)],
+    )
+    const say = `末行计时原来写的 ${is + 1}，放出来是 ${is}，已经改过来了。`
+    await go(p, '/#mine')
+    eq(await p.locator('.row').filter({ hasText: say }).count(), 1)
+    await fits(p, 'the own page with one that got the right time')
+    await go(p, '/#mine-' + id)
+    await p.getByText(say).waitFor()
+    const all = (await p.locator('main').innerText()).replace(/\s+/g, '')
+    assert.match(all, /放过了。模拟器里从头放到尾，没死。并进收录版快几帧要另外算/)
+    assert.doesNotMatch(all, /退回|没放通过|计时是交的人写的/)
+    const load = p.waitForEvent('download')
+    await p.getByRole('link', { name: '下载你交的那份 5S.tas' }).click()
+    eq(readFileSync(await (await load).path(), 'utf8'), came)
+    await fits(p, 'one that got the right time')
+    await go(p, `/?lang=en#mine-${id}`)
+    await p.getByText(`The last line said ${is + 1}, but the file plays as ${is}, so the time was corrected.`).waitFor() // prettier-ignore
+    await fits(p, 'one that got the right time, in English')
+    await p.context().close()
+    const r = await open(await person('hasty-boss-' + width, { role: 'admin' }), width)
+    await go(r, '/#review-' + id)
+    await r.locator('.desk .facts').getByText(`5S.tas ${say}`).waitFor()
+    const checked = (await r.locator('.desk').innerText()).replace(/\s+/g, '')
+    assert.match(checked, /计时是模拟器里从头放到尾的（模拟器版本cloud-x）。/)
+    assert.doesNotMatch(checked, /退回过/)
+    await fits(r, 'one that got the right time, for a reviewer')
+    await r.context().close()
+  }
+  console.log('One whose time was put right: OK')
 
   await english({ browser, origin, db: env.db, person, faster, errors })
   // The browser itself writes down every answer that is a refusal. Those were asked for here.

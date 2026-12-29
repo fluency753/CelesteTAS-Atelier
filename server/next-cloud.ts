@@ -5,7 +5,7 @@
 import { basename } from 'node:path'
 import { z } from 'zod'
 import { fingerprints, flat, rooms, split, times } from '../next/core.js'
-import { CLOUD } from '../next/desk.js'
+import { CLOUD, type Event } from '../next/desk.js'
 import { Problem } from './core.js'
 import { again, framesNow, type Known } from './next-check.js'
 import type { Brief, Detail } from './next-data.js'
@@ -19,8 +19,10 @@ import {
   gain,
   lacks,
   ready,
+  retime,
   verdict,
   type Ran,
+  type Retimed,
   type Unsure,
   type Verdict,
   type Waiting,
@@ -136,28 +138,34 @@ export async function route(
 /** `later`: nobody knows anything about the file now, and nothing is written down. The other simulator plays it.
  *  `passed`: it holds, and what it saves in ours has to be counted elsewhere. */
 export type Outcome =
-  { is: 'later' } | { is: 'tried'; v: Verdict; sim: string } | { is: 'passed'; sim: string; entry?: Entry }
+  | { is: 'later' }
+  | { is: 'tried'; v: Verdict; sim: string }
+  /** `right`: the file with the time that it takes, where it had another one. */
+  | { is: 'passed'; sim: string; entry?: Entry; right?: Retimed }
 type Entry = Brief & Detail
 /** Without an answer: there is none to be had now. */
 export type Player = (q: Question) => Promise<Played | undefined>
 
 /** For these somebody has to look at the file. The others are about the simulator, or for the other one to say. */
 const FOR_PEOPLE: (Unsure | 'glitch')[] = ['leaves', 'scene', 'beyond', 'parts', 'glitch']
-export async function judged(row: Waiting, known: Known, play: Player): Promise<Outcome> {
+export async function judged(row: Waiting & { log: Event[] }, known: Known, play: Player): Promise<Outcome> {
   const r = await ready(row, known)
   if ('is' in r) return { is: 'later' }
-  const { made, lines, official } = r
-  const { chapter, base } = made.entry
+  const { lines, official } = r
+  const { chapter, base } = r.made.entry
   const played = await play({ chapter, lines, official })
   if (!played) return { is: 'later' }
-  const v = verdict(chapter, played.official, played.sent, r.says, base.timing, r.had)
+  let v = verdict(chapter, played.official, played.sent, r.says, base.timing, r.had)
+  const right = v.is === 'mistimed' ? await retime(row, r, v, known) : undefined
+  if (right) v = { is: 'passed' }
+  const { made } = right ?? r
   if (v.is === 'unsure' && !FOR_PEOPLE.includes(v.why)) return { is: 'later' }
   if (v.is !== 'passed') return { is: 'tried', v, sim: played.sim }
   const entry = await worth(again(made, row.d.entry), lines, known, play).catch((e) => {
     if (e instanceof Problem) return undefined // GitHub does not answer. It holds all the same.
     throw e
   })
-  return { is: 'passed', sim: played.sim, entry }
+  return { is: 'passed', sim: played.sim, entry, right }
 }
 
 /** What it is put into: our file of today, or the official one where there is none. A file of another kind can also

@@ -341,7 +341,11 @@ try {
   } else if (command === 'judge') {
     // Each result is said when it is there: the next file can take some seconds.
     await on(async (db) => {
-      await judge(db, { folder: extraAt, write: flag('write'), hold: flag('hold'), say })
+      const owner = () => asOwner(extraAt, '改交来的内容要用管理账号，这台电脑上没有')
+      await judge(db, {
+        ...{ folder: extraAt, write: flag('write'), hold: flag('hold'), only: given, say },
+        ...(flag('online') && { owner }),
+      })
       return []
     })
   } else if (command === 'tables') {

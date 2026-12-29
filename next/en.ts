@@ -950,6 +950,8 @@ export default {
     'Submitted as {1}. Chapter {2} plays these rooms too, so it counts for {3}.',
   '这几间单章 {} 也读，换成 {} 记。': 'Chapter {1} plays these rooms too, so it counts for {2}.',
   '下载你交的那份 {}.tas': 'Download the {1}.tas you submitted',
+  '末行计时原来写的 {}，放出来是 {}，已经改过来了。':
+    'The last line said {1}, but the file plays as {2}, so the time was corrected.',
   都审完了: 'All reviewed',
   '有人再交，会列在这里，先交的在前。': 'New ones are listed here, the oldest first.',
   '还没有。': 'Nothing yet.',
@@ -963,8 +965,9 @@ export default {
     'You can change it and submit again at once, the result comes within seconds. If you leave it, it waits for an administrator.',
   '改好再交，会重新审一遍。不改的话，等管理员看。':
     'Change it and submit again, and it is checked again. If you leave it, it waits for an administrator.',
-  '模拟器里从头放到尾，没死，计时也对得上。并进收录版快几帧要另外算，有时要等几个小时，算好自动进列表，不用再交。':
-    'It played from start to end in the simulator, alive and with matching timing. What it saves in the Atelier version is counted separately, and sometimes that takes hours. Then it is listed automatically, no need to submit again.',
+  '，计时也对得上': ' and with matching timing',
+  '模拟器里从头放到尾，没死{}。并进收录版快几帧要另外算，有时要等几个小时，算好自动进列表，不用再交。':
+    'It played from start to end in the simulator, alive{1}. What it saves in the Atelier version is counted separately, and sometimes that takes hours. Then it is listed automatically, no need to submit again.',
   '模拟器里从头放到尾过了，正在算并进收录版快几帧，算完就公开。':
     'It played from start to end in the simulator. What it saves in the Atelier version is being counted, then it becomes public.',
   '正在用模拟器从头放一遍，一般几秒出结果，最多一分钟。':
@@ -1027,8 +1030,10 @@ export default {
     'A .tas is attached. The site only checked its form: it is a file of {1}, made on {2}, without commands the official version never uses. It was not played. Whether what it says is right is for you to judge.',
   '网站只查了官方版里有这间房。说得对不对，要你看。':
     'The site only checked that the official version has this room. Whether what it says is right is for you to judge.',
-  '网站查过：是 {}，改自{}，{}，没有官方没用过的指令{}。计时是文件里写的{}。':
-    'Checked by the site: a file of {1}, made on {2}, {3}, without commands the official version never uses{4}. The timing is what the file says{5}.',
+  '网站查过：是 {}，改自{}，{}，没有官方没用过的指令{}。计时是{}。':
+    'Checked by the site: a file of {1}, made on {2}, {3}, without commands the official version never uses{4}. The timing is {5}.',
+  '文件里写的{}': 'what the file says{1}',
+  '模拟器里从头放到尾的{}': 'what it takes in the simulator, played from start to end{1}',
   并进收录版快几帧还没算: 'what it saves in the Atelier version is not counted yet',
   '计时快 {} 帧': '{1|frame} faster by its timing',
   '，按键和已经收的不重': ', and these inputs are new here',

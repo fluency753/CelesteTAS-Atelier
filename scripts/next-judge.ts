@@ -22,12 +22,13 @@ import {
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { gzipSync } from 'node:zlib'
 import type { Pool, PoolClient } from 'pg'
 import { z } from 'zod'
 import { SENDABLE } from '../next/baselines.js'
 import { CLOUD, type Event, type Mode } from '../next/desk.js'
-import { Problem, now } from '../server/core.js'
-import { allRooms, already, type FromFile, type Known } from '../server/next-check.js'
+import { Problem, hash, now } from '../server/core.js'
+import { allRooms, already, instead, type FromFile, type Known } from '../server/next-check.js'
 import { visitor, type Brief, type Chapter, type Detail, type Other } from '../server/next-data.js'
 import { ASIDE, putAside } from '../server/next-desk.js'
 import { fileRooms, moment, type Fetch, type Now, type Official } from '../server/next-official.js'
@@ -35,10 +36,12 @@ import {
   Answer,
   asPlayed,
   ready,
+  retime,
   told,
   tried,
   verdict,
   type Ran,
+  type Retimed,
   type Verdict,
 } from '../server/next-verdict.js'
 import { Refused } from './next-build.js'
@@ -178,13 +181,15 @@ const json = (text: string) => {
 }
 
 /* ---------- which ones ---------- */
+const righted = ({ was, is }: Retimed['time']) => `末行计时原来写的 ${was}，放出来是 ${is}`
 /** The one row that is read when there is nothing to do. A file that was played is not played again before it
  *  is sent again, or there is another version of the simulator. What did not get through in the cloud is not played
- *  here as well. What did is: then somebody has to count what it saves in ours. */
+ *  here as well. What did is: then somebody has to count what it saves in ours. Those that are named, $2, are
+ *  played whatever came of them before. */
 const TODO = `select (select mode from atelier_desk.state) as mode,
   array(select s.id from atelier_desk.submissions s where s.stage='waiting' and s.kind='tas'
-    and s.log->-1->>'sim' is distinct from $1
-    and not (s.log->-1->>'what'='tried' and s.log->-1->>'sim' like '${CLOUD}%')
+    and case when $2::text[] is null then s.log->-1->>'sim' is distinct from $1
+      and not (s.log->-1->>'what'='tried' and s.log->-1->>'sim' like '${CLOUD}%') else s.id=any($2) end
     and not exists(select from atelier.accounts a where a.id=s.owner and (a.d->>'suspended')::boolean)
     order by s.sent,s.id limit 50) as files,
   exists(${ASIDE}) as aside`
@@ -197,6 +202,7 @@ type Row = {
   sha: string
   body: Buffer
   d: { entry: Brief & Detail }
+  log: Event[]
 }
 
 /** What the site holds a file against, read from the tables once more for every file: it may be the same as the
@@ -266,24 +272,33 @@ export type Options = {
   write: boolean
   /** What passes is not public before somebody has counted what it saves in our file. */
   hold?: boolean
+  /** Only these. */
+  only?: string[]
+  /** The database as its administrator. The account that this runs with may not change a file, see 003-desk.sql. */
+  owner?: () => Pool
   say: (line: string) => void
   fetcher?: Fetch
   caps?: typeof CAPS
 }
 /** Plays everything that waits, one after the other, and writes each result down before the next. */
-export async function judge(db: Pool, { folder, write, hold = false, say, fetcher = fetch, caps }: Options) {
+export async function judge(
+  db: Pool,
+  { folder, write, hold = false, only, owner, say, fetcher = fetch, caps }: Options,
+) {
   const c = config(folder)
   const sql = await db.connect()
   let mine = false
   try {
     const todo = (
-      await sql.query(TODO, [c.version]).catch((e) => {
+      await sql.query(TODO, [c.version, only?.length ? only : null]).catch((e) => {
         if (/^(42P01|3F000)$/.test(e.code))
           throw new Refused('库里还没有交稿的表。先跑 migrations/003-desk.sql')
         throw e
       })
     ).rows[0] as { mode: Mode; files: string[]; aside: boolean }
     if (todo.mode === 'off') return say('总开关关着，不核。')
+    const gone = only?.filter((id) => !todo.files.includes(id)) ?? []
+    if (gone.length) throw new Refused(`待审的文件里没有 ${gone.join('、')}`)
     if (!todo.files.length && !todo.aside) return say('没有新稿。')
     mine = (await sql.query("select pg_try_advisory_lock(hashtextextended('desk judge',0)) as ok")).rows[0].ok
     if (!mine) return say('上一次还没核完，这次先不核。')
@@ -292,22 +307,25 @@ export async function judge(db: Pool, { folder, write, hold = false, say, fetche
     const heard = (id: string) => (s: string) =>
       appendFileSync(join(folder, 'judge.log'), `${now()} ${id}\n${s.trimEnd()}\n\n`)
     const officials = new Map<string, Ran>()
+    /** What is written down about one that gets through, and what else that changes. */
+    const passed = { what: hold ? 'passed' : 'listed', sim: c.version } as const
+    const LISTED = hold ? '' : ",stage='listed',listed=now(),played=false"
     let wrong = 0
     for (const id of todo.files) {
-      const find = `select id,rev,chapter,sha,body,d from atelier_desk.submissions where id=$1 and stage='waiting'`
+      const find = `select id,rev,chapter,sha,body,d,log from atelier_desk.submissions where id=$1 and stage='waiting'`
       const row: Row | undefined = (await sql.query(find, [id])).rows[0]
       if (!row) continue
       try {
-        const { v, made } = await look(row)
+        const { v, made, right } = await look(row)
         const done = write
-          ? await settle(row, v, made)
+          ? await settle(row, v, made, right)
           : v.is === 'passed'
             ? hold
               ? '会等着算快几帧'
               : '会进列表'
             : '会记下原因，留在待审'
         say(
-          `  ${id}：${v.is === 'passed' ? '通过，' : v.is !== 'unsure' ? '没通过，' : v.why === 'glitch' ? '' : '没核成，'}${told(v)}。${done}`,
+          `  ${id}：${v.is === 'passed' ? '通过，' : v.is !== 'unsure' ? '没通过，' : v.why === 'glitch' ? '' : '没核成，'}${right ? `${righted(right.time)}，${write ? '改过来了' : '会改过来'}` : told(v)}。${done}`,
         )
       } catch (e) {
         if (e instanceof Refused) throw e
@@ -321,10 +339,12 @@ export async function judge(db: Pool, { folder, write, hold = false, say, fetche
     if (!write) say('还没有写。看过没问题，在后面加上 --write 再跑一遍。')
     if (wrong) throw new Refused(`有 ${wrong} 份没核完`)
 
-    async function look(row: Row): Promise<{ v: Verdict; made?: FromFile }> {
-      const r = await ready(row, await knownOf(sql, github)).catch((e) => {
+    async function look(row: Row): Promise<{ v: Verdict; made?: FromFile; right?: Retimed }> {
+      const known = await knownOf(sql, github)
+      const away = (e: unknown) => {
         throw e instanceof Problem && e.status >= 500 ? new Refused('官方仓库这会儿连不上，下次再核') : e
-      })
+      }
+      const r = await ready(row, known).catch(away)
       if ('is' in r) return { v: r }
       const { made, official: o } = r
       const { base, chapter } = made.entry
@@ -344,24 +364,57 @@ export async function judge(db: Pool, { folder, write, hold = false, say, fetche
         officials.set(key, ran)
       }
       const ran = await play(c, name, files(r.lines), heard(row.id), caps)
-      return { v: verdict(chapter, officials.get(key)!, ran, r.says, base.timing, r.had), made }
+      const v = verdict(chapter, officials.get(key)!, ran, r.says, base.timing, r.had)
+      const right = v.is === 'mistimed' ? await retime(row, r, v, known).catch(away) : undefined
+      return right ? { v: { is: 'passed' }, made: right.made, right } : { v, made }
     }
     /** All of it or nothing. Reviewers decide one after the other, and this counts as one of them. */
-    async function change<T>(work: (event: (e: Omit<Event, 'at'>) => string, at: string) => Promise<T>) {
-      await sql.query('begin')
+    async function change<T>(
+      work: (event: (...e: Omit<Event, 'at'>[]) => string, at: string) => Promise<T>,
+      on: Sql = sql,
+    ) {
+      await on.query('begin')
       try {
-        await sql.query("select pg_advisory_xact_lock(hashtextextended('desk decisions',0))")
+        await on.query("select pg_advisory_xact_lock(hashtextextended('desk decisions',0))")
         const at = moment(now())
-        const out = await work((e) => JSON.stringify({ at, ...e }), at)
-        await sql.query('commit')
+        const out = await work((...all) => JSON.stringify(all.map((e) => ({ at, ...e }))), at)
+        await on.query('commit')
         return out
       } catch (e) {
-        await sql.query('rollback')
+        await on.query('rollback')
         throw e
       }
     }
-    async function settle(row: Row, v: Verdict, made?: FromFile) {
+    /** With the right time in the file it is another file, and only the administrator may change one. */
+    async function put(row: Row, { made, body, time }: Retimed) {
+      const pool = owner?.()
+      const on = pool ? await pool.connect() : sql
+      try {
+        return await change(async (event) => {
+          if (already(made.entry.after!, row.chapter, await knownOf(on, github))) return false
+          const log = [{ what: 'retimed', sim: c.version, time }, passed] as const
+          const { rowCount } = await on.query(
+            `update atelier_desk.submissions set d=$4,sha=$5,body=$6,rev=rev+1,log=log||$3::jsonb${LISTED}
+             where id=$1 and rev=$2 and stage='waiting'`,
+            [
+              ...[row.id, row.rev, event(...log), JSON.stringify(instead(row.d, made)), hash(body)],
+              gzipSync(body, { level: 9 }),
+            ],
+          )
+          if (rowCount && !hold) await on.query('update atelier_next.state set rev=rev+1')
+          return !!rowCount
+        }, on)
+      } finally {
+        if (pool) {
+          ;(on as PoolClient).release()
+          await pool.end()
+        }
+      }
+    }
+    async function settle(row: Row, v: Verdict, made?: FromFile, right?: Retimed) {
       const stale = '刚刚变过，下次再核。'
+      const done = hold ? '等着算快几帧，先不公开。' : '进列表了，待实机。'
+      if (right) return (await put(row, right)) ? done : stale
       return change(async (event) => {
         if (v.is !== 'passed') {
           // The file did not change, so whoever has it open can still decide on it, or send it again.
@@ -371,19 +424,14 @@ export async function judge(db: Pool, { folder, write, hold = false, say, fetche
         }
         // A reviewer may just have let in the same keys.
         if (already(made!.entry.after!, row.chapter, await knownOf(sql, github))) return stale
-        if (hold) {
-          const q = `update atelier_desk.submissions set log=log||$3::jsonb where id=$1 and rev=$2 and stage='waiting'`
-          const log = event({ what: 'passed', sim: c.version })
-          return (await sql.query(q, [row.id, row.rev, log])).rowCount ? '等着算快几帧，先不公开。' : stale
-        }
         const { rowCount } = await sql.query(
-          `update atelier_desk.submissions set stage='listed',listed=now(),played=false,rev=rev+1,log=log||$3::jsonb
+          `update atelier_desk.submissions set log=log||$3::jsonb${hold ? '' : ',rev=rev+1'}${LISTED}
            where id=$1 and rev=$2 and stage='waiting'`,
-          [row.id, row.rev, event({ what: 'listed', sim: c.version })],
+          [row.id, row.rev, event(passed)],
         )
         if (!rowCount) return stale
-        await sql.query('update atelier_next.state set rev=rev+1')
-        return '进列表了，待实机。'
+        if (!hold) await sql.query('update atelier_next.state set rev=rev+1')
+        return done
       })
     }
     async function aside(): Promise<string[]> {

@@ -14,6 +14,7 @@ import {
   WHOLE_RUN,
   movedTo,
   replacedBy,
+  retimedOf,
   simulatedOf,
   type Ask,
   type Event,
@@ -39,7 +40,7 @@ import {
 } from './accounts.js'
 import { Problem, check, hash } from './core.js'
 import { isFresh } from './login.js'
-import { already, fromFile, fromLead, type Known, type Made } from './next-check.js'
+import { already, fromFile, fromLead, instead, type Known, type Made } from './next-check.js'
 import {
   A_DAY,
   DRAWING,
@@ -58,7 +59,7 @@ import { IS_DRAWN, canDraw, drawing, undraw } from './next-drawn.js'
 import { visitor, type Brief, type Detail } from './next-data.js'
 import { moment, type Fetch } from './next-official.js'
 import type { Score } from './next-people.js'
-import { tried } from './next-verdict.js'
+import { asSent, tried } from './next-verdict.js'
 import { isEnglish, told } from './next-words.js'
 import { requestBody, source, whoIs } from './session.js'
 import type { DB } from './store.js'
@@ -75,10 +76,13 @@ export const MOVED = `select id,${last('replaced', 'back', 'moved')}->>'to' as "
   where stage='withdrawn' and (log @> '[{"what":"replaced"}]' or log @> '[{"what":"moved"}]')`
 /** One that counts for another file now. All that it is still there for is the file as it was sent. */
 export const MOVED_ON = "(stage='withdrawn' and log->-1->>'what'='moved')"
+/** The record without anything that was said about a file. */
+export const BLANK = `(select jsonb_agg(e-'reason'-'sim'-'unsure'-'time' order by n)
+    from jsonb_array_elements(log) with ordinality l(e,n))`
 /** Whoever takes it back takes back that file as well, and what was said about it. */
 const FORGET = `update atelier_desk.submissions set rev=rev+1,sha=null,body=null,
     d=jsonb_build_object('entry',jsonb_build_object('rooms',d->'entry'->'rooms','frames',d->'entry'->'frames')),
-    log=(select jsonb_agg(e-'reason'-'sim'-'unsure' order by n) from jsonb_array_elements(log) with ordinality l(e,n))
+    log=${BLANK}
   where ${MOVED_ON} and log->-1->>'to'=$1`
 /** The number of something: which file, the first room, and what tells it from others there. */
 export const numberOf = (chapter: string, room: string, mark: string) => {
@@ -464,6 +468,8 @@ export function deskRoutes(
     const { entry, sender, agent } = r.d
     const back = r.stage === 'returned' ? r.log.findLast((e) => e.reason) : undefined
     const from = r.log.findLast((e) => e.from)?.from
+    const right = retimedOf(r.log)
+    const file = (id: string) => `${origin}/api/next/submissions/${id}/sent.tas`
     return {
       id: r.id,
       kind: r.kind,
@@ -486,10 +492,8 @@ export function deskRoutes(
       reason: back?.reason,
       simulated: r.stage === 'withdrawn' ? undefined : told(simulatedOf(r.log)),
       replaced_by: replacedBy(r.log),
-      moved_from: from && {
-        ...{ id: from.id, chapter: from.chapter },
-        url: `${origin}/api/next/submissions/${from.id}/file.tas`,
-      },
+      moved_from: from && { id: from.id, chapter: from.chapter, url: file(from.id) },
+      retimed: right && { was: right.was, is: right.is, url: file(r.id) },
     }
   }
   /** Only for its owner and for reviewers. For everybody else it does not exist. */
@@ -572,7 +576,8 @@ export function deskRoutes(
       return { ...base, entry: null, comments: [], same_room: [], also_waiting: [], log, can }
     const text = r.body ? gunzipSync(r.body).toString() : undefined
     const { entry, video, comments = [], bytes, lines } = r.d
-    const simulated = r.stage === 'listed' && base.simulated?.is === 'passed'
+    // Where the time is the one that the simulator took, that one played it from start to end.
+    const simulated = base.simulated?.is === 'passed' && (r.stage === 'listed' || !!base.retimed)
     const page = await site.page(
       visitor({ ...r, simulated, sender: r.d.sender, entry }),
       base.listed ?? base.sent,
@@ -628,21 +633,26 @@ export function deskRoutes(
       can,
     }
   }
-  app.get(
-    '/api/next/submissions/:id{[0-9][a-z0-9-]*}/file.tas',
+  /** The file. `came`: as it was sent, with the time that was in it. */
+  const file = (came: boolean) =>
     on(async (c) => {
       const r = await one(c, await person(c))
       if (!r.body) return missing()
-      const body = gunzipSync(r.body)
-      c.header('Content-Type', 'text/plain; charset=utf-8')
-      c.header(
-        'Content-Disposition',
-        `attachment; filename="${r.d.entry.download!.name.replace(/[^\w .-]/g, '_')}"`,
+      const now = gunzipSync(r.body)
+      const { base, download } = r.d.entry
+      const time = came ? retimedOf(r.log) : undefined
+      const body = time ? asSent(now, base.timing, r.log) : now
+      // The frames that it saves are in the name.
+      const name = download!.name.replace(/_(\d+)f\.tas$/, (all, n: string) =>
+        time ? `_${+n + time.is - time.was}f.tas` : all,
       )
-      c.header('X-SHA256', r.sha!)
+      c.header('Content-Type', 'text/plain; charset=utf-8')
+      c.header('Content-Disposition', `attachment; filename="${name.replace(/[^\w .-]/g, '_')}"`)
+      c.header('X-SHA256', time ? time.sha : r.sha!)
       return c.body(new Uint8Array(body))
-    }),
-  )
+    })
+  app.get('/api/next/submissions/:id{[0-9][a-z0-9-]*}/file.tas', file(false))
+  app.get('/api/next/submissions/:id{[0-9][a-z0-9-]*}/sent.tas', file(true))
 
   /* ---------- sending ---------- */
   /** Limits a person runs into are said in words. */
@@ -906,6 +916,17 @@ export function deskRoutes(
       if (out.is === 'passed' && (await here(sql, is, now))) return
       const at = moment(new Date().toISOString())
       const add = (events: Omit<Event, 'at'>[]) => JSON.stringify(events.map((e) => ({ at, ...e })))
+      const right = out.is === 'passed' ? out.right : undefined
+      if (right) {
+        const { made, body, time } = right
+        await sql.query(
+          'update atelier_desk.submissions set d=$2,sha=$3,body=$4,rev=rev+1,log=log||$5::jsonb where id=$1',
+          [
+            ...[r.id, JSON.stringify(instead(is.d, made)), hash(body), gzipSync(body, { level: 9 })],
+            add([{ what: 'retimed', sim: out.sim, time }]),
+          ],
+        )
+      }
       if (!entry) {
         const event = out.is === 'tried' ? tried(out.v, out.sim) : { what: 'passed' as const, sim: out.sim }
         await sql.query('update atelier_desk.submissions set log=log||$2::jsonb where id=$1', [

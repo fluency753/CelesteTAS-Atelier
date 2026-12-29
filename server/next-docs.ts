@@ -3,6 +3,16 @@
 import { SENDABLE } from '../next/baselines.js'
 import { LIMITS } from '../next/desk.js'
 
+/** What the site puts right by itself. */
+const RIGHTED = {
+  en: `
+   When only the time in the last line is out of date and the file is faster all the same, the site writes the right
+   one there and goes on. "retimed" has the frames it said, what it says now, and where the file is as you sent it.
+   "rev" goes up by one then.`,
+  zh: `
+   只有末行计时忘了改、放出来还是更快的，网站替你改对，接着往下走：retimed 里写着原来的数、改成的数、你交的那份在哪，
+   rev 跟着加一。`,
+}
 /** What becomes of a file. `cloud`: it can be played at once. */
 const PLAYED = {
   en: (o: string, cloud: boolean) =>
@@ -15,11 +25,11 @@ const PLAYED = {
    version has to be counted, then it is. "failed" or "unsure": "reason_en" says why. Put it right with
    PUT and ask again, or it waits for an administrator. No "simulated": nobody could play it now. It is played
    later, do not send it again. A lead always waits for an administrator, and so does 9NMG: no simulator can tell
-   whether a file uses the big glitch.`
+   whether a file uses the big glitch.${RIGHTED.en}`
       : `It is played on a simulator, which
    takes minutes and sometimes hours. If it gets to the end alive in the time it claims, it is on the site.
    If not, "simulated" says why in "reason_en", and it waits for an administrator. A lead always does, and so
-   does 9NMG: no simulator can tell whether a file uses the big glitch.`,
+   does 9NMG: no simulator can tell whether a file uses the big glitch.${RIGHTED.en}`,
   zh: (o: string, cloud: boolean) =>
     cloud
       ? `交上来就自动用模拟器从头放一遍。想知道放得怎样，交完马上 POST ${o}/api/next/submissions/<编号>/judge，
@@ -27,10 +37,10 @@ const PLAYED = {
    stage 是 listed 的，放通过了，已经公开，单章的页面上有画面。simulated 里 is 是 passed、stage 还是 waiting 的，也放通过了，
    只差算并进收录版快几帧，算好就公开。is 是 failed 或者 unsure 的，reason 写着为什么：改好用 PUT 再交，
    再请求一次；不改就等管理员看。没有 simulated 的，这会儿放不了，晚点会自动放，不用再交。
-   线索都是管理员看过才公开。9NMG 也是：用没用大漏洞，模拟器看不出来。`
+   线索都是管理员看过才公开。9NMG 也是：用没用大漏洞，模拟器看不出来。${RIGHTED.zh}`
       : `交上来会自动用模拟器放一遍，一般几分钟，有时要等几个小时。从头放到尾、没死、计时对得上，就公开；
    没放通过的，simulated 里写着为什么，等管理员看。线索都是管理员看过才公开。9NMG 也是：用没用大漏洞，
-   模拟器看不出来。`,
+   模拟器看不出来。${RIGHTED.zh}`,
 }
 const GUIDE = {
   en: (o: string, cloud: boolean) => `CelesteTAS Atelier | guide for programs | ${o}
@@ -389,7 +399,12 @@ export function openapi(origin: string, cloud = false) {
     'One of them: where it is at, what the simulator made of it, why it came back.',
     { token: true },
   )
-  add('get', '/submissions/{id}/file.tas', 'The file that was sent.', { token: true, type: 'text/plain' })
+  add('get', '/submissions/{id}/file.tas', 'The file that was sent, with the right time in it.', {
+    ...{ token: true, type: 'text/plain' },
+  })
+  add('get', '/submissions/{id}/sent.tas', 'The file as it came, also when its time was wrong.', {
+    ...{ token: true, type: 'text/plain' },
+  })
   add('put', '/submissions/{id}', 'Sends it once more, put right. Needs rev.', { ...receipt, body: form })
   if (cloud) {
     add(

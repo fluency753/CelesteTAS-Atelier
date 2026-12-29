@@ -101,6 +101,9 @@ const said = (e: Sent) => against(e) && against(e) + '<br>'
 /** Nobody sent it back. It counts for another file than the one it was sent in as, and whoever sent it should know. */
 const counts = ({ moved_from: from, chapter }: Sent) =>
   from ? t`交的是 ${from.chapter}。这几间单章 ${chapter} 也读，换成 ${chapter} 记。` : ''
+/** Nobody sent it back for that either. */
+const righted = ({ retimed: time }: Sent) =>
+  time ? t`末行计时原来写的 ${time.was}，放出来是 ${time.is}，已经改过来了。` : ''
 const dotted = ([text, , dot]: string[]) => `<span class="st ${dot}">${text}</span>`
 const saves = (e: Sent) =>
   e.pending
@@ -120,7 +123,7 @@ export function unlisted(items: Sent[]) {
   const how = (e: Sent) =>
     e.stage === 'withdrawn' && !e.replaced_by
       ? t`文件和写的字都删掉了。`
-      : `${e.replaced_by ? t`<b>你后来交的 ${esc(e.replaced_by)} 省得更多，换成那一条了。</b><br>` : ''}${e.moved_from ? `<b>${counts(e)}</b><br>` : ''}${said(e)}${e.reason ? t`<b>退回的原因：${written(e.reason)}</b><br>` : ''}${written(e.how, e.how_en)}`
+      : `${e.replaced_by ? t`<b>你后来交的 ${esc(e.replaced_by)} 省得更多，换成那一条了。</b><br>` : ''}${[counts(e), righted(e)].map((x) => x && `<b>${x}</b><br>`).join('')}${said(e)}${e.reason ? t`<b>退回的原因：${written(e.reason)}</b><br>` : ''}${written(e.how, e.how_en)}`
   const by = (e: Sent) => (e.agent ? `<span class="mk has">${t`${esc(e.agent)} 交的`}</span>` : '')
   const rows = (gone: boolean) =>
     items
@@ -207,7 +210,7 @@ function own(e: SentPage): Html {
           : t`改好再交，会重新审一遍。不改的话，等管理员看。`
         : sim === 'passed'
           ? cloud
-            ? t`模拟器里从头放到尾，没死，计时也对得上。并进收录版快几帧要另外算，有时要等几个小时，算好自动进列表，不用再交。`
+            ? t`模拟器里从头放到尾，没死${e.retimed ? '' : t`，计时也对得上`}。并进收录版快几帧要另外算，有时要等几个小时，算好自动进列表，不用再交。`
             : t`模拟器里从头放到尾过了，正在算并进收录版快几帧，算完就公开。`
           : now
             ? t`正在用模拟器从头放一遍，一般几秒出结果，最多一分钟。`
@@ -254,11 +257,11 @@ function own(e: SentPage): Html {
       : '',
     e.can.withdraw ? `<button id="undo">${t`撤回`}</button>` : '',
   ].join('')
-  const from = e.moved_from
+  const came = (say: string, url: string, chapter: string) =>
+    `<p>${say}<a href="${esc(here(url))}" download>${t`下载你交的那份 ${chapter}.tas`}</a></p>`
   const more = [
-    from
-      ? `<p>${counts(e)}<a href="${esc(here(from.url))}" download>${t`下载你交的那份 ${from.chapter}.tas`}</a></p>`
-      : '',
+    e.moved_from ? came(counts(e), e.moved_from.url, e.moved_from.chapter) : '',
+    e.retimed ? came(righted(e), e.retimed.url, e.chapter) : '',
     e.reason ? `<p class="alert"><b>${t`退回的原因：`}</b>${written(e.reason)}</p>` : '',
     against(e) && `<p class="alert">${against(e)}</p>`,
     e.stage === 'listed' && e.can.withdraw ? `<p>${t`要改的话，撤回再重新交。`}</p>` : '',
@@ -351,14 +354,18 @@ function decide(e: SentPage): Html {
     ? e.file
       ? t`附了一份 .tas，网站只查了格式：是 ${e.chapter} 的稿子，改自${from}，没有官方没用过的指令。没放过，说得对不对，要你看。`
       : t`网站只查了官方版里有这间房。说得对不对，要你看。`
-    : t`网站查过：是 ${e.chapter}，改自${from}，${e.pending ? t`并进收录版快几帧还没算` : t`计时快 ${e.frames} 帧`}，没有官方没用过的指令${same.length ? '' : t`，按键和已经收的不重`}。计时是文件里写的${
-        !sim
-          ? t`，模拟器还没放过，${INDEX.at_once ? t`晚点会自动放` : t`一般几分钟，有时要等几个小时`}`
-          : sim.is === 'passed'
-            ? t`，在模拟器里从头放到尾也是这么多${by}`
-            : listed
-              ? `${t`，${outcome(sim)}${by}：`}${reasonOf(sim)}`
-              : ''
+    : t`网站查过：是 ${e.chapter}，改自${from}，${e.pending ? t`并进收录版快几帧还没算` : t`计时快 ${e.frames} 帧`}，没有官方没用过的指令${same.length ? '' : t`，按键和已经收的不重`}。计时是${
+        e.retimed
+          ? t`模拟器里从头放到尾的${by}`
+          : t`文件里写的${
+              !sim
+                ? t`，模拟器还没放过，${INDEX.at_once ? t`晚点会自动放` : t`一般几分钟，有时要等几个小时`}`
+                : sim.is === 'passed'
+                  ? t`，在模拟器里从头放到尾也是这么多${by}`
+                  : listed
+                    ? `${t`，${outcome(sim)}${by}：`}${reasonOf(sim)}`
+                    : ''
+            }`
       }。`
   const first = listed
     ? `<b>${t`已经在列表里${sim?.is === 'passed' ? t`，模拟器自动通过的` : ''}。`}</b>`
@@ -397,6 +404,12 @@ function decide(e: SentPage): Html {
       ? [
           t`交的是`,
           `<a href="${esc(here(e.moved_from.url))}" download>${esc(e.moved_from.chapter)}.tas</a> <small>${t`这几间单章 ${e.chapter} 也读，换成 ${e.chapter} 记。`}</small>`,
+        ]
+      : [],
+    e.retimed
+      ? [
+          t`交的是`,
+          `<a href="${esc(here(e.retimed.url))}" download>${esc(e.chapter)}.tas</a> <small>${righted(e)}</small>`,
         ]
       : [],
     e.file

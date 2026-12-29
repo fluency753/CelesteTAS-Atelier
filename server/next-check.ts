@@ -83,6 +83,12 @@ export const again = (made: FromFile, was: Brief & Detail): Brief & Detail => ({
   ...made.entry,
   ...{ id: was.id, how: was.how, how_en: was.how_en, by: was.by },
 })
+/** What is stored about a file, for another file in its place. Who sent it and what they wrote stay. */
+export const instead = <T extends { entry: Brief & Detail }>(d: T, made: FromFile) => ({
+  ...d,
+  entry: again(made, d.entry),
+  ...{ comments: made.comments, bytes: made.bytes, lines: made.lines },
+})
 const no = (code: string, say: string, more: Record<string, unknown> = {}): never => {
   throw new Problem(code, 422, { field: 'text', say, ...more })
 }

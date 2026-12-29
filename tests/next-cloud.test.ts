@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { inspect } from 'node:util'
 import { fileURLToPath } from 'node:url'
-import { gzipSync } from 'node:zlib'
+import { gunzipSync, gzipSync } from 'node:zlib'
 import type { FilePage, Index, Page, Piece } from '../next/api.js'
 import { baseline } from '../next/baselines.js'
 import { clock, fingerprints, flat, rooms, split, times } from '../next/core.js'
@@ -690,10 +690,10 @@ test('what is wrong with a file is told at once, and it can be put right at once
     eq([await steps(id), (await row(id)).rev, await isPublic(id)], [['sent', 'tried'], 1, false])
   }
   await db.query('delete from atelier_desk.submissions')
-  id = await send(faster(official('2B'), 'r-02', 2, { claim: 3 }))
+  id = await send(faster(official('2B'), 'r-02', -2, { claim: 3 }))
   const off = {
-    ...{ is: 'failed', reason: '文件里写的是快 3 帧，放出来快 2 帧', sim: 'cloud-paper' },
-    reason_en: 'the file says 3 frames faster, but played it is 2 frames faster',
+    ...{ is: 'failed', reason: '文件里写的是快 3 帧，放出来慢 2 帧', sim: 'cloud-paper' },
+    reason_en: 'the file says 3 frames faster, but played it is 2 frames slower',
   }
   eq((await played(id)).simulated, off)
   // Asked again it says the same. The other simulator leaves it alone too.
@@ -709,8 +709,54 @@ test('what is wrong with a file is told at once, and it can be put right at once
 test('one that was made on ours is told only what is new', async () => {
   const mine = faster(official('2B'), 'r-01', 3)
   await ours('2B', [mine])
-  const id = await send(faster(mine, 'r-02', 1, { claim: 2 }))
-  eq((await played(id)).simulated!.reason, '文件里写的是快 2 帧，放出来快 1 帧')
+  const id = await send(faster(mine, 'r-02', -1, { claim: 2 }))
+  eq((await played(id)).simulated!.reason, '文件里写的是快 2 帧，放出来慢 1 帧')
+})
+test('only the time in it is wrong: it goes on with the right one', async () => {
+  const mine = faster(official('2B'), 'r-01', 3)
+  const cases = [
+    { text: faster(official('2B'), 'r-02', 2, { claim: 3 }), ours: [], frames: 2 },
+    { text: faster(mine, 'r-02', 2, { claim: 1 }), ours: [mine], frames: 2 },
+    // Ours plays that room in another way: what it saves there is counted elsewhere.
+    { text: faster(official('2B'), 'r-01', 2, { claim: 1 }), ours: [mine], frames: 2, waits: true },
+  ]
+  for (const { text, ours: files, frames: saves, waits } of cases) {
+    await db.query('delete from atelier_desk.submissions')
+    await ours('2B', files)
+    const id = await send(text)
+    const was = await row(id)
+    const said = await played(id)
+    const right = frames(text) + was.d.entry.frames - saves
+    const url = `${ORIGIN}/api/next/submissions/${id}/sent.tas`
+    eq([said.stage, said.frames, said.retimed, said.reason], [waits ? 'waiting' : 'listed', saves, { was: frames(text), is: right, url }, undefined]) // prettier-ignore
+    eq(await steps(id), ['sent', 'retimed', ...(waits ? ['passed'] : ['counted', 'listed'])])
+    const now = await row(id)
+    const fixed = text.replace(/ChapterTime: .*\)/, `ChapterTime: ${clock(right)}(${right})`)
+    eq([gunzipSync(now.body).toString(), now.sha, now.rev, said.rev], [fixed, hash(fixed), waits ? 2 : 3, now.rev]) // prettier-ignore
+    eq([now.d.entry.id, now.d.entry.how, now.d.sender, now.d.entry.download.sha], [id, was.d.entry.how, was.d.sender, now.sha]) // prettier-ignore
+    eq([now.d.entry.after, !!now.d.entry.into], [was.d.entry.after, !waits])
+    const sent = await app.request(`/api/next/submissions/${id}/sent.tas`, { headers: { cookie: Lin.cookie! } }) // prettier-ignore
+    eq([await sent.text(), sent.headers.get('x-sha256')], [text, hash(text)])
+    // The other simulator finds a file like any other.
+    if (!waits) continue
+    const lines: string[] = []
+    await judge(db, { folder, write: true, hold: true, say: (s) => lines.push(s), fetcher: repo.fetch, caps })
+    eq(lines, [`  ${id}：通过，从头放到尾，没死，计时对得上。等着算快几帧，先不公开。`])
+    eq((await row(id)).body, now.body)
+  }
+  // Somebody has to look at these anyway, so they stay as they came.
+  await ours('2B')
+  for (const text of [
+    faster(official('2B'), 'r-02', 2, { claim: 1, paper: 'leave' }),
+    faster(official('9NMG'), 'n-01', 2, { claim: 1 }),
+  ]) {
+    await db.query('delete from atelier_desk.submissions')
+    const id = await send(text)
+    const was = await row(id)
+    eq((await played(id)).simulated!.reason, '文件里写的是快 1 帧，放出来快 2 帧')
+    const { log, ...now } = await row(id)
+    eq([now, log.length], [(({ log, ...r }) => r)(was), 2])
+  }
 })
 test('the last scene of the last chapter is for somebody to look at', async () => {
   const id = await send(faster(official('9'), 'r-03', 1, { paper: 'after 3,R' }))

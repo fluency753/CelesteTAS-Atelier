@@ -6,13 +6,16 @@ import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { gzipSync } from 'node:zlib'
 import type { Index, Page } from '../next/api.js'
+import { split, times, type Kind, type Timing } from '../next/core.js'
 import type { Mine, Refusal, Review, SentPage } from '../next/desk.js'
 import { users } from '../scripts/fixtures.js'
 import { local } from '../scripts/local.js'
 import { Away, Refused } from '../scripts/next-build.js'
 import { NOT_YET, count, desk, move, waiting } from '../scripts/next-desk.js'
 import { hash } from '../server/core.js'
+import { withTime } from '../server/next-verdict.js'
 import { makeApp } from '../server/http.js'
 import { FIVE_A, FIVE_S, asFiveA, fives, shorter } from './next-five.js'
 import { fill } from './next-site.js'
@@ -137,7 +140,7 @@ test('what its sender, a reviewer and everybody else see', async () => {
   await move(db, to(id, theirs), true, repo.fetch)
   const { items } = await ask<Mine>('Lin', 'submissions.json')
   eq(items.filter((e) => [id, now].includes(e.id)).map((e) => [e.id, e.stage, e.chapter, e.reason, e.simulated]), [[now, 'waiting', '5A', undefined, undefined]]) // prettier-ignore
-  const url = `${ORIGIN}/api/next/submissions/${id}/file.tas`
+  const url = `${ORIGIN}/api/next/submissions/${id}/sent.tas`
   const file = async (who: string, one: string) => {
     const res = await get(who, `submissions/${one}/file.tas`)
     return [res.status, res.ok && (await res.text())]
@@ -195,6 +198,24 @@ test('what its sender, a reviewer and everybody else see', async () => {
   eq((await ask<Index>('', 'index.json?quick=1')).moved, undefined)
   // Then it can come in once more.
   await send(theirs)
+})
+
+test('the time in it was put right before: the link still has the file that was sent', async () => {
+  const theirs = shorter([2, 3], 5)
+  const [[kind, { frames }]] = Object.entries(times(split(theirs))) as [Kind, Timing][]
+  const came = withTime(theirs, kind, frames + 1)!
+  const id = await send(came)
+  const time = { was: frames + 1, is: frames, sha: hash(came) }
+  const log = [{ at: '2030-01-05T00:00:00Z', what: 'retimed', sim: 'nine-1', time }]
+  await db.query('update atelier_desk.submissions set log=log||$2::jsonb,sha=$3,body=$4 where id=$1', [id, JSON.stringify(log), hash(theirs), gzipSync(theirs)]) // prettier-ignore
+  await refused(to(id, came), /他后来又交过$/)
+  await move(db, to(id, theirs), true, repo.fetch)
+  const { moved_from, retimed } = await ask<SentPage>('Lin', `submissions/${next(id)}.json`)
+  const res = await get('Lin', new URL(moved_from!.url).pathname)
+  eq([await res.text(), res.headers.get('x-sha256'), retimed], [came, hash(came), undefined])
+  const { rev } = await row(next(id))
+  await ask('Lin', `submissions/${id}/withdraw`, { rev })
+  for (const one of [id, next(id)]) assert.ok(!JSON.stringify((await row(one)).log).includes('sha'))
 })
 
 test('what is not made to count for it', async () => {

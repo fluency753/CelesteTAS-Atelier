@@ -7,21 +7,22 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { gzipSync } from 'node:zlib'
+import { gunzipSync, gzipSync } from 'node:zlib'
 import type { Index, Page } from '../next/api.js'
-import { fingerprints, flat, rooms, split, times } from '../next/core.js'
+import { clock, fingerprints, flat, rooms, split, times } from '../next/core.js'
 import { simulatedOf, type Event, type Mine, type SentPage } from '../next/desk.js'
 import { people, users } from '../scripts/fixtures.js'
 import { local } from '../scripts/local.js'
 import { Refused } from '../scripts/next-build.js'
 import { failed, played, waiting } from '../scripts/next-desk.js'
-import { CAPS, config, judge, kept, lay, play } from '../scripts/next-judge.js'
+import { CAPS, config, judge, kept, knownOf, lay, play } from '../scripts/next-judge.js'
 import { accountSql } from '../scripts/next-online.js'
 import { hash } from '../server/core.js'
 import { makeApp } from '../server/http.js'
+import { fromFile } from '../server/next-check.js'
 import { CHAPTERS, saveOfficial } from '../server/next-official.js'
 import { said as inEnglish } from '../server/next-words.js'
-import { told, verdict, type Ran, type Verdict } from '../server/next-verdict.js'
+import { asSent, retime, told, verdict, withTime, type Ran, type Verdict } from '../server/next-verdict.js'
 import { DB, pool } from '../server/store.js'
 import { at, change, world } from './next-world.js'
 
@@ -80,10 +81,15 @@ test('a file against the official one', () => {
     verdict('2B', official, sent, says, kind)
   const passed: Verdict = { is: 'passed' }
   eq(is(ran(part({ chapter: 897 }))), passed)
-  // One frame more or less in what is written, and it does not hold.
-  eq(is(ran(part({ chapter: 897 })), 2), { is: 'off', says: 2, saves: 3 })
-  eq(is(ran(part({ chapter: 897 })), 4), { is: 'off', says: 4, saves: 3 })
+  // Another number is written there, and it is faster all the same: that can be put right.
+  eq(is(ran(part({ chapter: 897 })), 2), { is: 'mistimed', says: 2, saves: 3 })
+  eq(is(ran(part({ chapter: 897 })), 4), { is: 'mistimed', says: 4, saves: 3 })
+  // Not when it is no faster than what it was made on, or when somebody has to look at it anyway.
   eq(is(ran(part({ chapter: 901 }))), { is: 'off', says: 3, saves: -1 })
+  eq(is(ran(part({ chapter: 900 }))), { is: 'off', says: 3, saves: 0 })
+  eq(is(ran(part({ chapter: 896, leaves: 1 }))), { is: 'off', says: 3, saves: 4 })
+  const on = (chapter: number) => verdict('2B', o, ran(part({ chapter })), 7, '章节计时', 5)
+  eq([on(894), on(895)], [{ is: 'mistimed', says: 2, saves: 1 }, { is: 'off', says: 2, saves: 0 }]) // prettier-ignore
   // The clock that is written in the file is the one that counts.
   eq(is(ran(part({ file: 997 })), 3, o, '文件计时'), passed)
   eq(is(ran(part({ chapter: 897 })), 3, o, '文件计时'), { is: 'off', says: 3, saves: 0 })
@@ -126,6 +132,17 @@ test('a file against the official one', () => {
   eq(is({ failed: 'silent' }), unsure('play'))
   eq(is(ran(part({ chapter: 897 })), 3, { failed: 'cut' }), unsure('official'))
   eq(is(ran(part({ chapter: 897 })), 3, ran(part({ stop: 'done', over: false }))), unsure('official'))
+})
+test('another time in the last line that tells one, and every other byte as it was', () => {
+  const is = (text: string, kind: '章节计时' | '文件计时', n: number, then: string | undefined) =>
+    eq(withTime(text, kind, n), then)
+  is('1,R\nFileTime: 0:17.000(1000)', '文件计时', 999, '1,R\nFileTime: 0:16.983(999)')
+  is('1\r\n #chaptertime :0:01.020 (60) x\r\n\r\n', '章节计时', 59, '1\r\n #chaptertime :0:01.003 (59) x\r\n\r\n') // prettier-ignore
+  // Those of other kinds, one half way, and one of a part that is written out further up stay.
+  const many = 'FileTime: 0:00.170(10)\nMidwayFileTime: 0:00.051(3)\nFileTime: 0:00.340(20)\n#ChapterTime: 0:00.323(19)\nMidwayFileTime: 0:00.051(3)\n' // prettier-ignore
+  is(many, '文件计时', 18, many.replace('0:00.340(20)', '0:00.306(18)'))
+  is(many, '章节计时', 18, many.replace('0:00.323(19)', '0:00.306(18)'))
+  is('1,R\nFileTime: 0:17.000(1000)', '章节计时', 5, undefined)
 })
 const unsure = (why: string, room?: string) => ({ is: 'unsure', why, room })
 test('a file of another kind has to do what that one is there for', () => {
@@ -403,8 +420,8 @@ test('files that wait', async (t) => {
   const good = await send(faster('2B', 1, 2))
   const dead = await send(faster('2C', 2, 1, { paper: 'die r-02 7' }))
   const short = await send(faster('3B', 2, 1, { paper: 'done r-02' }))
-  const less = await send(faster('3C', 2, 1, { claim: 2 }))
-  const more = await send(faster('4B', 2, 2, { claim: 1 }))
+  const less = await send(faster('3C', 2, -1, { claim: 2 }))
+  const more = await send(faster('4B', 2, 2, { claim: 1, paper: 'leave' }))
   const trick = await send(faster('5C', 2, 1, { paper: 'leave' }))
   const hungry = await send(faster('4C', 2, 1, { paper: 'eat' }))
   const purpose = await send(faster('6B', 3, 1))
@@ -414,7 +431,7 @@ test('files that wait', async (t) => {
   const reasons = {
     [dead]: ['failed', '死在 r-02，进房后第 7 帧'],
     [short]: ['failed', '按键放完了，没到结尾，停在 r-02'],
-    [less]: ['failed', '文件里写的是快 2 帧，放出来快 1 帧'],
+    [less]: ['failed', '文件里写的是快 2 帧，放出来慢 1 帧'],
     [more]: ['failed', '文件里写的是快 1 帧，放出来快 2 帧'],
     [hungry]: ['unsure', told({ is: 'unsure', why: catches ? 'memory' : 'play' })],
     [trick]: ['unsure', '保存并退出的次数比官方版多，社区不收这样省的帧，要管理员看'],
@@ -493,6 +510,115 @@ test('files that wait', async (t) => {
     eq((await row(short)).log.length, 3)
     eq(simulatedOf((await row(short)).log)!.sim, 'paper-2')
     eq(await run(), ['没有新稿。'])
+  })
+  await t.test(
+    'only the time in it is wrong: the right one is put there, and nothing else changes',
+    async () => {
+      const whole = (id: string) => ask<SentPage>('Lin', `submissions/${id}.json`)
+      const get = async (who: string, path: string) => {
+        const res = await app.request('/api/next/submissions/' + path, {
+          headers: { cookie: cookies.get(who)! },
+        })
+        return [res.status, res.ok && (await res.text()), res.headers.get('content-disposition')] as const
+      }
+      const owner = () => pool(url('host', 'host'))
+      // It says one frame too few, with the line ends of Windows and something behind the time.
+      const text = faster('2A', 2, 3, { claim: 1 }).replace(/\n/g, '\r\n') + '# the end'
+      const [said, is] = [times(split(text)), 1].map((x) => (typeof x === 'number' ? x : x['章节计时']!.frames)) // prettier-ignore
+      const right = said - 2
+      const fixed = text.replace(/ChapterTime: .*\)/, `ChapterTime: ${clock(right)}(${right})`)
+      eq([is, text === fixed], [1, false])
+      const id = await send(text)
+      const was = await row(id)
+      const line = `  ${id}：通过，末行计时原来写的 ${said}，放出来是 ${right}，`
+      const before = (await host.query('select * from atelier_desk.submissions order by id')).rows
+      eq((await run({ write: false, hold: true, owner }))[0], line + '会改过来。会等着算快几帧')
+      eq((await host.query('select * from atelier_desk.submissions order by id')).rows, before)
+      // The account of this computer may not do that.
+      await assert.rejects(run({ hold: true }), /有 1 份没核完/)
+      eq(await row(id), was)
+      eq(await run({ hold: true, owner }), [line + '改过来了。等着算快几帧，先不公开。'])
+
+      const now = await row(id)
+      const { entry, ...rest } = now.d
+      const { entry: old, ...kept } = was.d
+      eq({ ...rest, bytes: 0 }, { ...kept, bytes: 0 })
+      const { frames, download, ...same } = entry
+      eq(same, (({ frames, download, ...e }) => e)(old))
+      eq([old.frames, frames, download.frames, download.time, download.sha], [1, 3, right, clock(right), hash(fixed)]) // prettier-ignore
+      eq([gunzipSync(now.body).toString(), now.sha, now.rev, now.stage, now.sent], [fixed, hash(fixed), 2, 'waiting', was.sent]) // prettier-ignore
+      const time = { was: said, is: right, sha: hash(text) }
+      const at = now.log.at(-1).at
+      eq(now.log, [...was.log, { at, what: 'retimed', sim: 'paper-2', time }, { at, what: 'passed', sim: 'paper-2' }]) // prettier-ignore
+
+      // Whoever sent it reads that, and still has the file. Nothing was sent back.
+      const { answer: page } = await whole(id)
+      const link = `${origin}/api/next/submissions/${id}/sent.tas`
+      eq([page.retimed, page.reason, page.simulated!.is, page.text], [{ was: said, is: right, url: link }, undefined, 'passed', fixed]) // prettier-ignore
+      eq([page.entry!.download!.replayed, page.entry!.pending], ['simulator', true])
+      const { items } = (await ask<Mine>('Lin', 'submissions.json')).answer
+      eq(items.find((e) => e.id === id)!.retimed!.is, right)
+      for (const who of ['Lin', 'Admin']) {
+        eq(await get(who, id + '/sent.tas'), [200, text, 'attachment; filename="2A_r-02_1f.tas"'])
+        eq(await get(who, id + '/file.tas'), [200, fixed, 'attachment; filename="2A_r-02_3f.tas"'])
+      }
+      eq([(await get('Kai', id + '/sent.tas'))[0], (await get('Kai', id + '/file.tas'))[0]], [404, 404])
+      // The page that was open before that does not write over it.
+      const form = { kind: 'tas', by: 'C', how: '早几帧就起跳', how_en: 'Jumps a frame earlier', text }
+      eq((await ask('Lin', 'submissions/' + id, { ...form, rev: 1 }, 'PUT')).status, 409)
+
+      // Whoever runs it in the real game knows it from the list.
+      const to = join(folder, 'waiting-' + id)
+      await waiting(mine, to)
+      const list: any[] = JSON.parse(readFileSync(join(to, '清单.json'), 'utf8'))
+      const one = list.find((e) => e.编号 === id)
+      assert.ok(list.length > 1 && list.every((e) => e === one || e.改过计时 === null))
+      eq([one.改过计时, one.计时.帧], [{ 原来: said, 改成: right, 'SHA-256': hash(text) }, right])
+      assert.match(
+        readFileSync(join(to, '清单.txt'), 'utf8'),
+        new RegExp(`，原来写的 ${said}，照模拟器改的\n`),
+      )
+
+      // Once more, by another simulator that takes one frame more: what was sent stays what was sent.
+      const known = { ...(await knownOf(host, repo.fetch)), on: null }
+      const made = await fromFile(fixed, { chapter: '2A' }, known)
+      const second = (await retime(now, { made }, { says: 3, saves: 2 }, known))!
+      eq(second.time, { was: said, is: right + 1, sha: hash(text) })
+      const log = [...now.log, { at, what: 'retimed', sim: 'paper-3', time: second.time }]
+      eq(asSent(second.body, '章节计时', log).toString(), text)
+      eq(
+        await retime(now, { made }, { says: 3, saves: 0 }, known),
+        undefined,
+        'the site does not take that one',
+      )
+      // Sent once more, that is all over.
+      eq((await ask('Lin', 'submissions/' + id, { ...form, text: fixed, rev: 2 }, 'PUT')).status, 200)
+      eq([(await whole(id)).answer.retimed, (await get('Lin', id + '/sent.tas'))[1]], [undefined, fixed])
+      eq(await run({ hold: true, owner }), [`  ${id}：通过，从头放到尾，没死，计时对得上。等着算快几帧，先不公开。`]) // prettier-ignore
+      await put(id, 'withdrawn')
+    },
+  )
+  await t.test('one that the cloud did not let through is played here when somebody names it', async () => {
+    const owner = () => pool(url('host', 'host'))
+    const id = await send(faster('2A', 2, 3, { claim: 1 }))
+    const no = [{ at: at(1), what: 'tried', reason: '文件里写的是快 1 帧，放出来快 3 帧', sim: 'cloud-x' }]
+    await host.query('update atelier_desk.submissions set log=log||$2::jsonb where id=$1', [id, JSON.stringify(no)]) // prettier-ignore
+    eq(await run({ owner }), ['没有新稿。'])
+    await assert.rejects(run({ owner, only: [id, '2a-nope'] }), /^Error: 待审的文件里没有 2a-nope$/)
+    const [said] = await run({ owner, only: [id] })
+    assert.match(said, /改过来了。进列表了，待实机。$/)
+    const { stage, rev: n, log, d } = await row(id)
+    eq([stage, n, log.map((e: Event) => e.what)], ['listed', 2, ['sent', 'tried', 'retimed', 'listed']])
+    // It is public with the right time, and what it said is for its sender alone.
+    const { answer: shown } = await ask<Page>('', id + '.json')
+    eq([shown.frames, shown.download!.frames, shown.download!.replayed], [3, d.entry.download.frames, 'simulator']) // prettier-ignore
+    assert.ok(!/retimed|sent\.tas/.test(JSON.stringify(shown)))
+    // Taken back, nothing of it is left.
+    eq((await ask('Lin', `submissions/${id}/withdraw`, { rev: 2 })).status, 200)
+    const gone = await row(id)
+    eq([gone.body, gone.sha, JSON.stringify(gone.log).includes('sha')], [null, null, false])
+    eq((await page(id)).retimed, undefined)
+    eq((await ask('Lin', `submissions/${id}/sent.tas`)).status, 404)
   })
   await t.test('a reviewer still decides, on either side', async () => {
     const say = { rev: 1, accept: true }
@@ -713,14 +839,14 @@ test('files that wait', async (t) => {
     const first = await mineOf(text, '2A.tas')
     await put([first])
     const fine = await send(faster('2A', 2, 2, { text }))
-    const wrong = await send(faster('2A', 3, 1, { text, claim: 2 }), 'Kai')
+    const wrong = await send(faster('2A', 3, -1, { text, claim: 2 }), 'Kai')
     eq((await row(fine)).d.entry.on.sha, first.sha)
     // Meanwhile ours is another file. They count from the one it was.
     const next = await mineOf(text2, '2A_next.tas')
     await put([next], [{ ...first, keys: first.rooms, rooms: [], at: '' }])
     eq(await run(), [
       `  ${fine}：通过，从头放到尾，没死，计时对得上。进列表了，待实机。`,
-      `  ${wrong}：没通过，文件里写的是快 2 帧，放出来快 1 帧。记下原因了，留在待审。`,
+      `  ${wrong}：没通过，文件里写的是快 2 帧，放出来慢 1 帧。记下原因了，留在待审。`,
     ])
     const page = (await ask<Page>('', fine + '.json')).answer
     eq([page.rooms, page.frames, page.made_on!.frames], [['r-02'], 2, total - 3])

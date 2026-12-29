@@ -6,10 +6,19 @@ import { join } from 'node:path'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import type { Pool, PoolClient } from 'pg'
 import { baseline } from '../next/baselines.js'
-import { HIDDEN, LIMITS, simulatedOf, type Event, type Kind, type Mode, type Stage } from '../next/desk.js'
+import {
+  HIDDEN,
+  LIMITS,
+  retimedOf,
+  simulatedOf,
+  type Event,
+  type Kind,
+  type Mode,
+  type Stage,
+} from '../next/desk.js'
 import { here } from '../next/time.js'
 import { Problem, hash, now } from '../server/core.js'
-import { again, fromFile } from '../server/next-check.js'
+import { again, fromFile, instead } from '../server/next-check.js'
 import type { Brief, Detail, Entry } from '../server/next-data.js'
 import { COME_BACK, MOVED_ON, numberOf } from '../server/next-desk.js'
 import { undraw } from '../server/next-drawn.js'
@@ -293,11 +302,7 @@ export async function move(db: Pool, { id, chapter, file, sha }: Move, write: bo
     ]
     if (!write) return [...said, `会换成：${next}`, NOT_YET]
     // Whose it is, when it came, and every word of it stay. What a simulator said was about the other file.
-    const d = {
-      ...row.d,
-      entry: again(made, { ...row.d.entry, id: next }),
-      ...{ comments: made.comments, bytes: made.bytes, lines: made.lines },
-    }
+    const d = instead({ ...row.d, entry: { ...row.d.entry, id: next } }, made)
     const from = { id, chapter: row.chapter, sha: row.sha }
     const log = [...row.log.filter((e) => !e.sim), { at: moment(now()), what: 'moved', from }]
     await sql.query(
@@ -343,6 +348,7 @@ export function spot(id: string, name: string) {
 function about({ id, sha, log, d: { entry: e, sender } }: Row) {
   const { name, time, frames, needs } = e.download!
   const from = log.findLast((e) => e.from)?.from
+  const right = retimedOf(log)
   return {
     编号: id,
     章: e.chapter,
@@ -359,6 +365,8 @@ function about({ id, sha, log, d: { entry: e, sender } }: Row) {
     附属文件: needs,
     /** What it was sent in as, when it was made to count for this chapter by `move`. */
     换自: from ? { 编号: from.id, 章: from.chapter, 'SHA-256': from.sha } : null,
+    /** The time that was in it, when that was wrong and the simulator took another one, and the file it was in then. */
+    改过计时: right ? { 原来: right.was, 改成: right.is, 'SHA-256': right.sha } : null,
     /** The version of the simulator that let it in. null: a reviewer did. */
     模拟器: simulatedOf(log)?.is === 'passed' ? simulatedOf(log)!.sim : null,
     说明: e.how,
@@ -370,7 +378,7 @@ const told = (a: ReturnType<typeof about>, i: number) => `
 ${i + 1}. ${a.章} ${a.房间.join('、')}，-${a.省几帧}f
    编号：${a.编号}${a.换自 ? `，交的是 ${a.换自.章}，${a.换自.编号}` : ''}
    文件：${a.文件}
-   计时：${a.计时.时间}（${a.计时.帧} 帧，${a.计时.种类}）
+   计时：${a.计时.时间}（${a.计时.帧} 帧，${a.计时.种类}）${a.改过计时 ? `，原来写的 ${a.改过计时.原来}，照模拟器改的` : ''}
 ${a.照收录版改 ? `   照收录版改：${a.照收录版改.文件名}，${a.照收录版改.帧} 帧，SHA-256 ${a.照收录版改['SHA-256'].slice(0, 12)}\n` : ''}   改自：官方版 ${a.改自.文件}，${here(a.改自.日期)[0]}，提交 ${a.改自.提交}
 ${a.附属文件.length ? `   要放在一起：官方那次提交里的 ${a.附属文件.join('、')}\n` : ''}   模拟器：${a.模拟器 ? `从头放到尾过，版本 ${a.模拟器}` : '没放过，或者没放通过，是管理员放进来的'}
    说明：${plain(a.说明)}

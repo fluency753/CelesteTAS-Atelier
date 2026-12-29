@@ -3,8 +3,8 @@
 import { gunzipSync } from 'node:zlib'
 import { z } from 'zod'
 import { baseline, isNoGlitch } from '../next/baselines.js'
-import { TIME, flat, split, type Fingerprint, type Kind } from '../next/core.js'
-import { HOLDS, LIMITS, type Event } from '../next/desk.js'
+import { TIME, clock, flat, split, type Fingerprint, type Kind } from '../next/core.js'
+import { HOLDS, LIMITS, retimedOf, type Event } from '../next/desk.js'
 import { Problem, hash } from './core.js'
 import { collected, fromFile, type FromFile, type Known } from './next-check.js'
 import type { Brief, Detail } from './next-data.js'
@@ -49,6 +49,8 @@ export type Verdict =
   | { is: 'unfinished'; room: string }
   /** The file says it saves so many frames, and it saves so many. */
   | { is: 'off'; says: number; saves: number }
+  /** The same, and it is faster all the same: only the time in it is wrong. See `retime`. */
+  | { is: 'mistimed'; says: number; saves: number }
   /** It gets there without something that the official one takes along. */
   | { is: 'missing'; what: Got[] }
   /** The site does not take it. `say`: what it tells whoever sends it in. */
@@ -137,7 +139,11 @@ export function verdict(id: string, official: Ran, sent: Ran, says: number, kind
   if (less) return less
   // It can skip a scene or carry her to a door. The game allows that and the community does not.
   if (g.saves === says && g.leaves) return unsure('leaves')
-  if (g.saves !== says || says <= 0) return { is: 'off', says: says - had, saves: g.saves - had }
+  if (g.saves !== says || says <= 0) {
+    // Somebody has to look at one that leaves more often or could be a glitch, whatever its time.
+    const fine = says > 0 && g.saves > had && !g.leaves && !isNoGlitch(id)
+    return { is: fine ? 'mistimed' : 'off', says: says - had, saves: g.saves - had }
+  }
   return isNoGlitch(id) ? { is: 'unsure', why: 'glitch', saves: says - had } : { is: 'passed' }
 }
 /** The end of the last chapter, which the simulator does not have. Whoever stands before it and has the same keys
@@ -179,6 +185,7 @@ export function told(v: Verdict): string {
     case 'unfinished':
       return `按键放完了，没到结尾${at(v.room) && `，停在 ${at(v.room)}`}`
     case 'off':
+    case 'mistimed':
       return `文件里写的是快 ${v.says} 帧，放出来${v.saves > 0 ? `快 ${v.saves} 帧` : v.saves ? `慢 ${-v.saves} 帧` : '一样快'}`
     case 'missing': {
       const all = new Map<string, number>()
@@ -269,6 +276,56 @@ function unpack(body: Buffer | null, sha: string) {
     return undefined
   }
 }
+/* ---------- a file with the wrong time in it ---------- */
+/** A file with another time in the last line that tells one of this kind. Everything else stays, to the byte. */
+export function withTime(text: string, kind: Kind, frames: number): string | undefined {
+  // Every other part is what ends a line.
+  const parts = text.split(/(\r\n|\r|\n)/)
+  const at = parts.findLastIndex((line, i) => {
+    const m = i % 2 ? null : TIME.exec(line)
+    return m && !m[1] && (m[2].toLowerCase() === 'filetime') === (kind === '文件计时')
+  })
+  if (at < 0) return undefined
+  parts[at] = parts[at].replace(
+    /^([^:]*:\s*)[\d:.]+(\s*\()\d+/,
+    (_, before: string, open: string) => before + clock(frames) + open + frames,
+  )
+  return parts.join('')
+}
+export type Retimed = { body: Buffer; made: FromFile; time: NonNullable<Event['time']> }
+/** The file with the time that it takes, and its entry worked out anew. Nothing where the site would not take that one
+ *  or anything but the time is another: then somebody has to look at it. */
+export async function retime(
+  row: Waiting & { log: Event[] },
+  { made: { entry } }: Pick<Ready, 'made'>,
+  v: { says: number; saves: number },
+  known: Known,
+): Promise<Retimed | undefined> {
+  const now = entry.download!.frames
+  const is = now + v.says - v.saves
+  const text = withTime(unpack(row.body, row.sha!)!, entry.base.timing, is)
+  if (text === undefined) return undefined
+  const made = await fromFile(text, { chapter: row.chapter }, { ...known, on: entry.on?.sha ?? null }).catch(
+    (e) => {
+      if (!(e instanceof Problem) || e.status >= 500) throw e
+    },
+  )
+  const rest = (e: FromFile['entry']) =>
+    JSON.stringify([e.chapter, e.rooms, e.before, e.after, e.blocks, e.base, e.on?.sha])
+  if (!made || rest(made.entry) !== rest(entry) || made.entry.download!.frames !== is) return undefined
+  // Another version of the simulator can have put it right before. What was sent is what it said first.
+  const { was, sha } = retimedOf(row.log) ?? { was: now, sha: row.sha! }
+  return { body: Buffer.from(text), made, time: { was, is, sha } }
+}
+/** The file as it was sent. */
+export function asSent(body: Buffer, kind: Kind, log: Event[]): Buffer {
+  const time = retimedOf(log)
+  if (!time) return body
+  const sent = Buffer.from(withTime(body.toString(), kind, time.was) ?? '')
+  if (hash(sent) !== time.sha) throw Error('the file as it was sent cannot be had any more')
+  return sent
+}
+
 const same = (a: Pick<Brief, 'chapter' | 'rooms' | 'frames' | 'after' | 'on'>, b: typeof a) =>
   [a, b]
     .map((e) => JSON.stringify([e.chapter, e.rooms, e.frames, e.after, e.on?.sha]))

@@ -310,6 +310,7 @@ async function listed(who: Who, form: object) {
 const PRIVATE = (id = '2b-r-03-x1y2', rev = 1): [method: string, path: string, body?: object][] => [
   ['GET', `submissions/${id}.json`],
   ['GET', `submissions/${id}/file.tas`],
+  ['GET', `submissions/${id}/sent.tas`],
   ['PUT', `submissions/${id}`, { ...file(faster('3B', 2)), rev }],
   ['POST', `submissions/${id}/withdraw`, { rev }],
   ['POST', `submissions/${id}/decision`, { rev, accept: true }],

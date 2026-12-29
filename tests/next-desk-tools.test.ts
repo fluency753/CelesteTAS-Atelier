@@ -279,6 +279,7 @@ test('what visitors sent in: the commands, their account and the backup', async 
       照收录版改: null,
       附属文件: ['5S.tas'],
       换自: null,
+      改过计时: null,
       模拟器: null,
       说明: '早 2 帧起跳',
       归属: ['Player C'],

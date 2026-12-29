@@ -85,6 +85,9 @@ export type Sent = {
   replaced_by?: string
   /** What it was sent in as, when it counts for a chapter that plays the same rooms. `url` has that file. */
   moved_from?: { id: string; chapter: string; url: string }
+  /** Only the time in its last line was wrong, and the site put the right one there: how many frames it said, and how
+   *  many it says now. `url` has the file as it was sent. */
+  retimed?: { was: number; is: number; url: string }
 }
 export type Simulated = {
   /** `unsure`: it could not be played, or nobody can compare it. That says nothing against the file. */
@@ -133,7 +136,8 @@ export type Event = {
   /** `tried`: the simulator did not let it through. `replaced`: a better one of the same person took its place,
    *  and `back`: that one is gone again. `passed`: the simulator let it through, and nobody but its sender and the
    *  reviewers sees it before it is `counted`: then its rooms and its frames are what they are in our file.
-   *  `moved`: it counts for another file now. That is an entry of its own, and both have this event. */
+   *  `moved`: it counts for another file now. That is an entry of its own, and both have this event. `retimed`: the
+   *  simulator took another time for it than it said, and the site wrote that one into the file. */
   what:
     | 'sent'
     | 'returned'
@@ -147,6 +151,7 @@ export type Event = {
     | 'passed'
     | 'counted'
     | 'moved'
+    | 'retimed'
   reason?: string
   /** The version of the simulator, for `tried`, and for `listed` when that was enough to let it in. */
   sim?: string
@@ -156,15 +161,24 @@ export type Event = {
   to?: string
   /** For `moved`, on the new one. */
   from?: { id: string; chapter: string; sha: string }
+  /** For `retimed`: the frames in the last line, as it was sent and now. The rest of the file is what it was, so this
+   *  is all that is needed to have the one that was sent again. `sha` is that of it. */
+  time?: { was: number; is: number; sha: string }
 }
 /** How the versions of the simulator in the cloud begin. The other one is on the computer of whoever looks after
  *  the site. */
 export const CLOUD = 'cloud-'
 /** How `reason` begins for a file that holds and that somebody has to look at all the same. */
 export const HOLDS = '放得到底，'
+const sinceSent = (log: Event[]) => log.slice(log.findLastIndex((e) => e.what === 'sent'))
+/** What was put right in a file since it was last sent. */
+export function retimedOf(log: Event[]) {
+  const time = sinceSent(log).findLast((e) => e.time)?.time
+  return time && time.was !== time.is ? time : undefined
+}
 /** What the simulator said to a file since it was last sent. */
 export function simulatedOf(log: Event[]): Simulated | undefined {
-  const e = log.slice(log.findLastIndex((e) => e.what === 'sent')).findLast((e) => e.sim)
+  const e = sinceSent(log).findLast((e) => e.sim && e.what !== 'retimed')
   if (!e) return undefined
   return {
     is: e.what === 'listed' || e.what === 'passed' ? 'passed' : e.unsure ? 'unsure' : 'failed',
