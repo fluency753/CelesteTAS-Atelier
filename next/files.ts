@@ -156,11 +156,11 @@ function ruler(all: number[]) {
 
 /** A tile like those of the chapters. Times are on the page of each. */
 function one({ id, name, trip, ours }: FileHead) {
-  const { state, faster_by, done, waiting, stuck, leads } = ours!
+  const { state, faster_by, done, apart, waiting, stuck, leads } = ours!
   return tile({
     ...{ name: name + (trip ? ` <small>${trip}</small>` : ''), to: to(id) },
     ...{ state: colourOf(state), ahead: faster_by },
-    ...{ done: done.length, waiting: waiting.length, leads: stuck.length + leads.length },
+    ...{ done: done.length + apart.length, waiting: waiting.length, leads: stuck.length + leads.length },
   })
 }
 let last: FileHead[] = []
@@ -244,7 +244,7 @@ export async function file(b: Baseline, whole: boolean, list: (es: Head[]) => st
     const time = files.find((x) => x.id === id)?.time
     return `<li>${link(id)}<span>${stretch || time || t`官方没写计时`}</span></li>`
   }
-  const { state, faster_by, run, official = f, done, waiting, stuck, leads } = f.ours!
+  const { state, faster_by, run, official = f, done, apart, waiting, stuck, leads } = f.ours!
   const scale = scaled(whole, f.steps, f.versions ?? [])
   /** Those of one sort, group by group, the newest first in each. All of them stand open, however many there are. */
   const found = (title: string, unit: string, groups: string[][], about = '') => {
@@ -313,6 +313,7 @@ export async function file(b: Baseline, whole: boolean, list: (es: Head[]) => st
 ${passed ? `<p class="note">${passed}</p>` : ''}${download}
 ${others(b.id)}
 ${found(t`做成`, t`处`, [done])}
+${found(t`做成，还没合在一起放`, t`处`, [apart], t`在这一份里从头放过了，还没和别的改动合在一起放。`)}
 ${found(t`待实机`, t`处`, [ownWaiting, waiting.filter((id) => !ownWaiting.includes(id))], untried)}
 ${found(t`线索§多`, t`条`, [stuck, leads], stuck.length ? t`前 ${stuck.length} 条在单章里做成了，直接换进这一份走不通，要重新接。` : '')}
 ${f.parts?.length ? `<h2>${t`由这些拼成`}</h2><ol class="pieces">${f.parts.map(part).join('')}</ol>` : ''}

@@ -280,15 +280,16 @@ export function page(
   top: Head,
   e: Brief & Detail,
   o: Official,
-  ours: Ours | undefined,
+  /** What is ours of the chapter, and what was. */
+  c: Mine | undefined,
   tracks: Track[],
   /** Address of the map of each room, by the name the game has for it. */
   maps: Map<string, string>,
   /** Other changes of the chapter. */
   others: Brief[],
-  older: Older[] = [],
 ): Page {
   const { now } = o
+  const { ours: [ours] = [], older = [] } = c ?? {}
   const place = new Map(now.rooms.map(([room, hash, ...at]) => [room, { hash, at }]))
   const before = new Map(e.before)
   /** How far a line of the base has moved in today's file. null when the room is not the same there. Of a room that
@@ -352,7 +353,7 @@ export function page(
   return {
     ...top,
     detail: e.detail,
-    merged: merged(e, ours, older, others),
+    merged: merged(e, c, others),
     caught_up: caughtUp(e, o),
     flag: e.flag,
     alone_note: e.alone_note,
@@ -395,24 +396,36 @@ function fate(e: Brief, room: string, ours: Ours | undefined, others: Brief[]): 
   return whole.some((x) => seen.has(plays(x)!)) ? 'gone' : undefined
 }
 
-/** Whether our file has a change. All of ours are in it but those that gave way to the official version, or to a file
- *  that somebody made without them. */
-function merged(e: Brief & Detail, ours: Ours | undefined, older: Older[], others: Brief[]): Page['merged'] {
+/** What a change saved into, where it was made on something of ours. Those from before it was written down have no
+ *  `into`. */
+const madeInto = (e: Brief) => e.into?.frames ?? e.on?.frames
+type Mine = Pick<Chapter, 'ours' | 'older' | 'versions'>
+/** Whether our file has a change, or had it once. All of ours are in it but those that gave way to the official
+ *  version, or to a file that somebody made without them. */
+export function inOurs(e: Brief, c: Mine | undefined, others: Brief[]): NonNullable<Page['merged']>['state'] {
+  const { ours: [ours] = [], older = [], versions = [] } = c ?? {}
   const gone = !!e.after?.length && e.after.every(([room]) => fate(e, room, ours, others) === 'gone')
-  if (!e.sender) return { state: ours && !e.taken && !gone ? 'now' : 'before', ours: ours?.frames }
-  // Those from before it was written down have no `into`.
-  const was = e.into?.frames ?? e.on?.frames
+  if (!e.sender) return ours && !e.taken && !gone ? 'now' : 'before'
+  const was = madeInto(e)
   const has = (rooms?: Fingerprint[]) => {
     const keys = new Map(rooms)
     return e.after!.every(([room, h]) => keys.get(room) === h)
   }
-  const now = !!ours && !gone && (!!ours.sent?.includes(sentAs(e)) || has(ours.rooms))
-  const once = gone || older.some((f) => (was === undefined || f.frames < was) && has(f.keys ?? f.rooms))
+  const sent = !!ours?.sent?.includes(sentAs(e))
+  if (ours && !gone && (sent || has(ours.rooms))) return 'now'
+  // Ours can have something else in that room before this one came. That alone does not say that it ever was in there.
+  const written = () => sent || versions.some((v) => v.places.some((x) => x.id === sentAs(e)))
+  const once =
+    (gone && written()) || older.some((f) => (was === undefined || f.frames < was) && has(f.keys ?? f.rooms))
+  return once ? 'before' : 'not_yet'
+}
+function merged(e: Brief, c: Mine | undefined, others: Brief[]): Page['merged'] {
+  const was = madeInto(e)
   return {
-    state: now ? 'now' : once ? 'before' : 'not_yet',
-    ours: ours?.frames,
+    state: inOurs(e, c, others),
+    ours: c?.ours[0]?.frames,
     // One of several went in together with the others, and no file of ours has it alone.
-    ...(was !== undefined && !e.split && { frames: was - e.frames, was }),
+    ...(e.sender && was !== undefined && !e.split && { frames: was - e.frames, was }),
   }
 }
 /** Every way one room was ever played: the official version today, ours, and older official ones. */

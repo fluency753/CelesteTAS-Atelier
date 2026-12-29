@@ -48,6 +48,7 @@ import {
   chapterView,
   credited,
   head,
+  inOurs,
   ourSteps,
   page,
   standing,
@@ -89,9 +90,10 @@ const ABOUT_FILES =
   '每一份的 json 里有计时的每一次变化，整局的 parts 是它依次用了哪几份、从哪一间到哪一间。' +
   'ours 是单章里找到、这一份也用得上的，还有这一份自己的，写的是 index.json 里的编号，单章自己没有这一栏：' +
   'run 是换上我们的以后，整份在真实游戏里从头放到尾的计时，faster_by 是它比官方版快几帧，有 official 的是官方文件里写的计时旧了，照官方版实放的计时算；done 是放的时候在里面的；' +
+  'apart 是在这一份里也从头放过、还没和 done 那几处合在一起放的；' +
   'waiting 是单章里做成了、这一份里按键一样、还没整份放过的；stuck 是单章里做成了、直接换进这一份走不通的；leads 是线索。' +
   '各处的帧数加起来不等于整份快几帧，没有 run 的别自己加。这一份自己有改动的，json 里的 file 是改好的整份。' +
-  'json 里有 zip 的，是整份放过的那一套里和官方不一样的几份，盖到官方仓库 commit 那一次提交上就能放，里面的 说明.txt 写着怎么用。'
+  'json 里有 zip 的，是整份放过的那一套里和官方不一样的几份，盖到官方仓库 commit 那一次提交上就能放，里面的 说明.txt 写着怎么用，中英都有。'
 const ABOUT_DESK =
   '有 sender 的条目是访客交的，在模拟器里从头放到尾、计时对得上，或者管理员看过，才放进来：' +
   'sender 是交的时候的账号名，person 是那个账号现在的名字，how、how_en 和 by 是他自己写的，不论写了谁都算 person 的。moved 里是换成了更快的一条的旧编号。' +
@@ -279,6 +281,20 @@ export function nextRoutes(
       const note_en = seen.fastest.note && englishOf(seen.fastest.note, all.words)
       return note_en ? { ...seen, fastest: { ...seen.fastest, note_en } } : seen
     }
+    /** What one is told apart from: the others there. Our file has all of ours, and of what visitors sent in only what
+     *  was put into it. */
+    const near = (e: Brief) => {
+      if (e.status === 'lead') return []
+      const sent = all.chapters.get(e.chapter)?.ours[0]?.sent
+      const inside = (x: Brief) => !x.sender || !!sent?.includes(sentAs(x))
+      return [...all.entries, ...all.own].filter(
+        (x) =>
+          ![x.id, sentAs(x)].includes(e.id) &&
+          x.chapter === e.chapter &&
+          x.status !== 'lead' &&
+          (e.sender || inside(x)),
+      )
+    }
     /** Few look at these, so they are read when somebody does. */
     const official = () => {
       mine.files ??= files(pool)
@@ -305,13 +321,20 @@ export function nextRoutes(
       if (f.b.kind === 'side') return undefined
       let went = all.others.get(id)
       // Its own file passed in the real game as well, before it came here. The newer one counts.
-      const [own] = all.chapters.get(id)?.ours ?? []
+      const c = all.chapters.get(id)
+      const own = c?.ours[0]
+      let earlier: string[] = []
       if (own && !(went?.run && went.run.frames <= own.frames)) {
-        const mine = all.own.filter((e) => e.chapter === id).map((e) => e.id)
+        // Only what is in that file. Others can have come later, or gave way to something in it.
+        const mine = all.own.filter((e) => e.chapter === id && e.status !== 'lead')
+        const states = mine.map((e) => [e.id, inOurs(e, c, near(e))])
+        const those = (state: 'now' | 'before') => states.flatMap(([id, is]) => (is === state ? [id] : []))
         const run = { frames: own.frames, at: all.at.upload(own.sha), official: went?.run?.official }
-        went = { id, run, with: mine, not: went?.not ?? [] }
+        earlier = went?.run ? went.with : []
+        const gone = [...(went?.gone ?? []), ...those('before')]
+        went = { id, run, with: those('now'), not: went?.not ?? [], gone }
       }
-      return ours(f, files, [...all.entries, ...all.own], went)
+      return ours(f, files, [...all.entries, ...all.own], went, earlier)
     }
     /** What can be downloaded of one: what was played when it took the time that its page tells. */
     const zip = async (id: string) => {
@@ -326,11 +349,12 @@ export function nextRoutes(
         const out = new Map<string, AlsoIn>()
         for (const file of USES.filter((id) => files.has(id))) {
           const its = await found(file)
-          for (const how of ['done', 'stuck', 'waiting'] as const)
+          for (const how of ['done', 'apart', 'stuck', 'waiting'] as const)
             for (const id of its?.[how] ?? []) {
               if (home.get(id) === file) continue
               if (!out.has(id)) out.set(id, { done: [], stuck: [], waiting: [] })
-              out.get(id)![how].push(file)
+              // It was played there, whatever else is in that file by now.
+              out.get(id)![how === 'apart' ? 'done' : how].push(file)
             }
         }
         return out
@@ -354,7 +378,7 @@ export function nextRoutes(
       return ourSteps(origin, id, versions, official, (v) => peopleIn(all.people, v, byId))
     }
     const known = { ...all, rev, checked, head, mode, history, asSent }
-    return { ...known, view, official, rooms, found, zip, uses, score, steps }
+    return { ...known, view, near, official, rooms, found, zip, uses, score, steps }
   }
   const tracksOf = async (chapter: string): Promise<Track[]> =>
     (
@@ -657,17 +681,10 @@ export function nextRoutes(
     ])
     const at = uploaded ? { ...s.at, upload: () => uploaded } : s.at
     const top = await head(origin, e, o.now, async () => o, tracks.length > 0, at)
-    // Our file has all of ours, and of what visitors sent in only what was put into it.
-    const { ours: files = [], older } = s.chapters.get(e.chapter) ?? {}
-    const [ours] = files
-    const inside = (x: Brief) => !x.sender || !!ours?.sent?.includes(sentAs(x))
-    const near = (x: Brief) =>
-      ![x.id, sentAs(x)].includes(e.id) && x.chapter === e.chapter && x.status !== 'lead'
-    const others =
-      e.status === 'lead' ? [] : [...s.entries, ...s.own].filter((x) => near(x) && (e.sender || inside(x)))
     const { pieces } = s.wholes.find((w) => w.id === e.id) ?? {}
+    const drawn = new Map(maps.map((m) => [m.room, m.sha]))
     return {
-      ...page(origin, top, e, o, ours, tracks, new Map(maps.map((m) => [m.room, m.sha])), others, older),
+      ...page(origin, top, e, o, s.chapters.get(e.chapter), tracks, drawn, s.near(e)),
       ...inEnglish(e, s.words),
       ...(pieces && { pieces }),
     }

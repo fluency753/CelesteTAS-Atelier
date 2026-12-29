@@ -754,8 +754,43 @@ test('what visitors sent in: the commands, their account and the backup', async 
     const { answer: page } = await ask<FilePage>('Kai', 'official/3hc.json')
     eq([page.ours!.faster_by, page.ours!.done, page.file!.name], [2, [id], '3HC.tas'])
     eq((await ask<Page>('Kai', id + '.json')).answer.merged!.state, 'now')
+
+    // What came after that file is not in it: it waits for the real game, and then to be played with the others.
+    const lists = async () => {
+      const { done, apart, waiting } = (await ask<FilePage>('Kai', 'official/3hc.json')).answer.ours!
+      return { done: done.sort(), apart: apart.sort(), waiting }
+    }
+    const later = await decide(
+      await send({ kind: 'tas', text: change(official, [[line, ['37,R']]], 3), how: '再早 1 帧出房' }),
+      true,
+    )
+    eq(await lists(), { done: [id], apart: [], waiting: [later] })
+    await played(host, [later], true)
+    eq(await lists(), { done: [id], apart: [later], waiting: [] })
+    // It was played with something of the chapter before, and that was slower than its own file is now.
+    const from3A = await decide(await file('3A', 'r-01', 1), true)
+    await played(host, [from3A], true)
+    const went = async (frames: number, all: string[]) => {
+      const run = { with: all, not: [], run: { frames, at: '2030-01-04T12:00:00Z', official: 300 } }
+      await host.query("update atelier_next.chapters set d=d||$1::jsonb where id='3HC'", [
+        JSON.stringify(run),
+      ])
+      await host.query('update atelier_next.state set rev=rev+1')
+    }
+    // Also one that changes a room of which this file plays only a part, and so with other keys.
+    await went(299, [from3A, chapter])
+    eq(await lists(), { done: [id], apart: [from3A, chapter, later].sort(), waiting: [] })
+    const uses = async () => (await ask<Page>('Kai', from3A + '.json')).answer.also_in
+    const [first] = [await uses()]
+    eq([first!.done.includes('3HC'), first!.waiting.includes('3HC')], [true, false], 'it did run in there')
+    // The other way round: its own change ran alone, and the whole was played without it.
+    await went(297, [from3A])
+    eq(await lists(), { done: [from3A], apart: [id, later].sort(), waiting: [] })
+    eq((await ask<Page>('Kai', id + '.json')).answer.merged!.state, 'now')
+    await went(296, [from3A, id])
+    eq(await lists(), { done: [from3A, id].sort(), apart: [later], waiting: [] })
     eq(await sync(ours('r-01')), [[], []])
-    await host.query('delete from atelier_desk.submissions where id=any($1)', [[id, chapter]])
+    await host.query('delete from atelier_desk.submissions where id=any($1)', [[id, chapter, later, from3A]])
   })
   await t.test('ours on top of what a visitor sent in, in a file of another kind', async () => {
     const file = (...less: [room: number, line: number, by: number][]) =>

@@ -476,7 +476,7 @@ test('the new site: sync, pages and the official repository', async (t) => {
   await t.test('what was found in the chapters is of use in those that play the same rooms', async () => {
     const all = async () =>
       new Map((await get<FileList>('official.json')).files.map((f) => [f.id, f.ours] as const))
-    const nothing = { faster_by: 0, run: null, done: [], waiting: [], stuck: [], leads: [] }
+    const nothing = { faster_by: 0, run: null, done: [], apart: [], waiting: [], stuck: [], leads: [] }
     const waiting = ['2b-r-01', '2b-r-02']
     let ours = await all()
     eq([ours.get('2B'), ours.get('1SH1')], [undefined, { state: 'nothing_yet', ...nothing }])

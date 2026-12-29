@@ -270,8 +270,11 @@ export default {
   '把{}{}做成的改动换进去': 'Has the improvements from {2} in it',
   '下载换好的 {} 份（{} KB）': 'Download {1|finished file} ({2} KB)',
   '只有和官方不一样的，盖到官方仓库 {} 这次提交上就能放。怎么用写在里面的 说明.txt。':
-    'Only those that differ from the official ones. Put them over commit {1} of the official repository and they play. The text file inside says how, in Chinese.',
+    'Only those that differ from the official ones. Put them over commit {1} of the official repository and they play. The text file inside says how, in Chinese and in English.',
   '下载 {}': 'Download {1}',
+  '做成，还没合在一起放': 'Done, not played together yet',
+  '在这一份里从头放过了，还没和别的改动合在一起放。':
+    'Played from start to end in this file, but not together with the other improvements yet.',
   '前 {} 处是这一份自己的改动，还没在真实游戏里从头放过。':
     'The first {1} are changes of this file itself, not played from start to end in the real game yet.',
   '这一份自己的改动，还没在真实游戏里从头放过。':

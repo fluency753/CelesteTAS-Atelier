@@ -137,8 +137,15 @@ function played(f: File, all: Files): Set<string> {
   )
 }
 /** What was found in the chapters, or in another file, and is of use in a file of another kind too: every room it
- *  changes is played there with the same keys. */
-export function ours(f: File, all: Files, entries: Brief[], own?: Other): NonNullable<FileHead['ours']> {
+ *  changes is played there with the same keys. `earlier`: what was in it when it was played before that, without
+ *  what is new in the file itself. */
+export function ours(
+  f: File,
+  all: Files,
+  entries: Brief[],
+  own?: Other,
+  earlier: string[] = [],
+): NonNullable<FileHead['ours']> {
   const rooms = played(f, all)
   const fits = entries.filter((e) => e.before.every((r) => rooms.has(r.join('|'))))
   const ready = fits.filter((e) => e.status !== 'lead')
@@ -149,11 +156,15 @@ export function ours(f: File, all: Files, entries: Brief[], own?: Other): NonNul
   // Some of these change a room of which this file plays only a part. So its keys are not the same.
   const done = faster_by ? entries.filter((e) => own!.with.includes(e.id)) : []
   const stuck = entries.filter((e) => own?.not.includes(e.id))
-  const waiting = ready.filter((e) => !done.includes(e) && !stuck.includes(e) && !own?.gone?.includes(e.id))
+  const open = (e: Brief) => !done.includes(e) && !stuck.includes(e) && !own?.gone?.includes(e.id)
+  /** What is new in the file itself ran in there before it was put together with what is from the chapters. */
+  const alone = (e: Brief) => e.chapter === f.b.id && e.status === 'verified' && ready.includes(e)
+  const apart = entries.filter((e) => open(e) && (earlier.includes(e.id) || alone(e)))
+  const waiting = ready.filter((e) => open(e) && !apart.includes(e))
   const leads = fits.filter((e) => e.status === 'lead' && !e.done_by)
   const state = faster_by
     ? 'faster_than_official'
-    : waiting.length
+    : apart.length + waiting.length
       ? 'changes_waiting'
       : stuck.length || leads.length
         ? 'leads_only'
@@ -164,7 +175,7 @@ export function ours(f: File, all: Files, entries: Brief[], own?: Other): NonNul
     ...{ state, faster_by },
     run: faster_by ? { time: clock(frames), frames, date } : null,
     ...(faster_by && theirs < f.now.frames && { official: { time: clock(theirs), frames: theirs } }),
-    ...{ done: ids(done), waiting: ids(waiting), stuck: ids(stuck), leads: ids(leads) },
+    ...{ done: ids(done), apart: ids(apart), waiting: ids(waiting), stuck: ids(stuck), leads: ids(leads) },
   }
 }
 

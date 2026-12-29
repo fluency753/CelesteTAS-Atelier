@@ -301,6 +301,8 @@ export type FileHead = {
     official?: Timing
     /** Ids of what was in it then. */
     done: string[]
+    /** Played from start to finish in this file as well, but not together with those yet. */
+    apart: string[]
     /** Done in the chapter, and the keys are the same here, but not played in this file yet. */
     waiting: string[]
     /** Done in the chapter, but the player dies when it is put in here as it is. */

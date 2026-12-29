@@ -97,17 +97,22 @@ function changed(name: string, ours: Shelf, official: Shelf): Item[] {
   })
 }
 
-/** What a .zip says about itself. Without a day it is the same whenever these files were played. */
+/** What a .zip says about itself, in Chinese and then in English. Without a day it is the same whenever these files
+ *  were played. */
 function about(b: Baseline, run: Run, commit: string, items: Item[], added: string[], day = '') {
   const { frames, official } = run
   const github = `https://github.com/${REPOSITORY}`
-  const time = (n: number) => `${n} 帧（${clock(n)}）`
   const itself = items.some((x) => x.path === b.path)
-  return [
-    `${b.short}${b.name === b.short ? '' : `，${b.name}`}    来自 CelesteTAS Atelier`,
+  // The whole runs have this line themselves. It was put in when the others were played.
+  const menu = b.kind !== 'full'
+  const called = (name: string) => (name === b.short ? '' : name)
+  const zh = (n: number) => `${n} 帧（${clock(n)}）`
+  const en = (n: number) => `${n} ${n === 1 ? 'frame' : 'frames'}`
+  const chinese = [
+    `${b.short}${called(b.name) && `，${b.name}`}    来自 CelesteTAS Atelier`,
     '',
-    `官方：${time(official)}`,
-    `我们：${time(frames)}，快 ${official - frames} 帧`,
+    `官方：${zh(official)}`,
+    `我们：${zh(frames)}，快 ${official - frames} 帧`,
     `${day}（UTC）在真实游戏里从头放到尾过，计时照游戏报的写。`,
     '',
     '有 AI 参与，按社区约定请不要提交到人类 TAS 仓库。',
@@ -119,19 +124,52 @@ function about(b: Baseline, run: Run, commit: string, items: Item[], added: stri
     `2. 把这里的 ${items.length} 份 .tas 照原来的文件夹盖上去。`,
     `3. 打开 ${b.path}，从头放。`,
     ...(itself ? [] : ['   这一份没改过，不在这里，用官方仓库里的；里面写的计时也还是官方的。']),
-    // The whole runs have this line themselves. It was put in when the others were played.
-    ...(b.kind === 'full'
-      ? []
-      : [
+    ...(menu
+      ? [
           '   单独放的时候，暂停菜单里不能有“模组选项”，不然有几份会停在末尾，按不到“保存并退出”。',
           '   我们放的时候在文件开头加了一行 Set,Everest.ShowModOptionsInGame,False，你也加上。',
-        ]),
+        ]
+      : []),
     '',
     '这里只有和官方不一样的，没改过的不在里面。官方那次提交：',
     `${github}/tree/${commit}`,
     ...(added.length ? [`官方仓库里没有、我们另加的：${added.join('、')}`] : []),
+  ]
+  const english = [
+    `${b.short}${called(b.name_en) && `, ${b.name_en}`}    from CelesteTAS Atelier`,
     '',
-    'SHA-256',
+    `Official: ${en(official)} (${clock(official)})`,
+    `Ours: ${en(frames)} (${clock(frames)}), ${en(official - frames)} faster`,
+    `Played from start to end in the real game on ${day} (UTC). The time is the one the game reported.`,
+    '',
+    'AI took part in the changes here. The community asks you not to submit them to the human TAS repository.',
+    '',
+    'How to use it',
+    `1. Download the whole official repository as of commit ${commit.slice(0, 7)} and unpack it:`,
+    `   ${github}/archive/${commit}.zip`,
+    '   In other commits the official files can have changed, and then these may not play to the end.',
+    `2. Copy the ${items.length} .tas ${items.length === 1 ? 'file' : 'files'} from here over it, each into the same folder.`,
+    `3. Open ${b.path} and play it from the start.`,
+    ...(itself
+      ? []
+      : [
+          '   It has not changed and is not in here: use the one of the official repository. The time written in it is',
+          '   still the official one.',
+        ]),
+    ...(menu
+      ? [
+          '   When it is played on its own, the pause menu must not have "Mod Options". With it some of these files stop',
+          '   at the end, because they miss "Save and Quit". We added this line at the top of the file, and so should you:',
+          '   Set,Everest.ShowModOptionsInGame,False',
+        ]
+      : []),
+    '',
+    'Only the files that differ from the official ones are in here. That official commit:',
+    `${github}/tree/${commit}`,
+    ...(added.length ? [`Not in the official repository, added by us: ${added.join(', ')}`] : []),
+  ]
+  return [
+    ...[...chinese, '', '-'.repeat(60), '', ...english, '', 'SHA-256'],
     ...items.map((x) => `${sha256(x.body)}  ${x.path}`),
     '',
   ].join('\r\n')

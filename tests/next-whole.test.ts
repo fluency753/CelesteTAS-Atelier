@@ -242,11 +242,27 @@ test('what was played can be put over the official repository', () => {
     '我们另加的：3A_3AG.tas',
     '按社区约定请不要提交到人类 TAS 仓库',
     `${sha256(golden('../', '3A_3AG'))}  202/3AG.tas`,
+    '3AG, 3A Golden ',
+    'Official: 100 frames (0:01.700)',
+    'Ours: 90 frames (0:01.530), 10 frames faster',
+    'in the real game on 2030-01-04 (UTC)',
+    'Copy the 2 .tas files from here over it',
+    'Open 202/3AG.tas and play it',
+    'added by us: 3A_3AG.tas',
+    'not to submit them to the human TAS repository',
   ])
     assert.ok(say.includes(words), words)
-  assert.doesNotMatch(say, /这一份没改过/)
+  assert.doesNotMatch(say, /这一份没改过|It has not changed/)
+  // Every line is there twice, and what is the same in both stands once, at the end.
+  const [zh, en] = say.split(/\r\n-+\r\n/)
+  assert.doesNotMatch(en, /[\u3000-\u9fff\uff00-\uffef]/)
+  eq([zh.includes('SHA-256'), en.split('SHA-256').length], [false, 2])
   assert.doesNotMatch(inside[1].get('说明.txt')!, /ShowModOptions/, 'a whole run has that line itself')
   assert.match(inside[1].get('说明.txt')!, /打开 0 - Any%\.tas，从头放。\r\n.*这一份没改过/)
+  assert.match(
+    inside[1].get('说明.txt')!,
+    /Copy the 1 \.tas file from[^]*Open 0 - Any%\.tas and .*\r\n.*It has not changed/,
+  )
 
   // The same again, byte for byte. On another day the one that is there stays, until something in it is new.
   eq(packs(file, went('2030-01-04T12:00:00Z'), none).made, made)
