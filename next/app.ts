@@ -248,9 +248,9 @@ async function chapter(id: string, tab: Tab, whole: boolean): Promise<Html> {
     nav: 'home',
     head: `<p class="crumb"><a href="${parent}">‹ ${parent === '#records' ? t`各章记录` : t`全部章节`}</a></p>
 <div class="chead"><h1 class="n chn" data-s="${state(id)}" tabindex="-1">${id}</h1>
-<p class="times"><span>${t`目前最快<b class="n">${best.time}</b><small>${ours ? t`收录版` : t`官方版`}</small>`}</span>${
+<p class="times"><span>${t`目前最快<b class="n">${best.time}</b><small>${best.frames} 帧，${ours ? t`收录版` : t`官方版`}</small>`}</span>${
       ours
-        ? `<span>${t`官方版<b class="n">${o.time}</b>`}</span><span class="n up">-${c.faster_by}f<span class="vh">${t`，收录版比官方版快 ${c.faster_by} 帧`}</span></span>`
+        ? `<span>${t`官方版<b class="n">${o.time}</b><small>${o.frames} 帧</small>`}</span><span class="n up">-${c.faster_by}f<span class="vh">${t`，收录版比官方版快 ${c.faster_by} 帧`}</span></span>`
         : ''
     }</p></div>`,
     html: `${remarks(c, c.updates)

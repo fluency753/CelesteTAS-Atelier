@@ -616,6 +616,18 @@ try {
     await rooms('["r-03"]')
     await env.db.pool.query('update atelier_next.state set rev=rev+1')
     // On the page of the chapter it is a frame, beside those of ours.
+    // How many frames the whole of it takes stands at the top as well, not only down where the files are.
+    for (const [id, from] of [
+      ['2b', '收录版'],
+      ['3a', '官方版'],
+    ]) {
+      await go(p, '/#c-' + id)
+      const [best, ...others] = await p.locator('.times small').allInnerTexts()
+      const all = await p.locator('.vs .sub').allInnerTexts()
+      eq([best, ...others], [`${all[0]}，${from}`, ...all.slice(1)])
+      assert.match(all[0], /^\d+ 帧$/)
+      await fits(p, 'the page of ' + id)
+    }
     await go(p, '/#c-2b')
     // Below what the official version did is every file of ours.
     const versions = p.locator('.stairs.ours li')
