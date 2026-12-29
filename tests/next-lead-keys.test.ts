@@ -11,6 +11,7 @@ import { local } from '../scripts/local.js'
 import { build } from '../scripts/next-build.js'
 import { describe, fileOf, load, missing, plan, total, write } from '../scripts/next-sync.js'
 import { hash } from '../server/core.js'
+import type { Chapter } from '../server/next-data.js'
 import { makeApp } from '../server/http.js'
 import { EXTRA, at, change, drawn, folder, timed, world, type Mine } from './next-world.js'
 
@@ -20,6 +21,8 @@ test('a lead with a file', async (t) => {
   const repo = world()
   const five = [1, 2, 3, 4, 5].map((n): [string, string[]] => ['r-0' + n, [`${20 + n},R`, `${10 + n},R,J`]])
   repo.commit('More rooms', { '6C.tas': timed(five), '8C.tas': timed(five) }, at(1))
+  // 5A reads this one. Its own file stays the same, and everything after these lines moves.
+  repo.commit('+0f 5S.tas from Ada', { '5S.tas': '# One\n# Two\n' + repo.at(repo.head, '5S.tas') }, at(1), 'Bot') // prettier-ignore
   /** The first line of these rooms some frames shorter, or longer. `saved`: what the timing says about it. */
   const paced = (text: string, by: Record<string, number>, saved = 0) => {
     const lines = split(text)
@@ -317,5 +320,41 @@ test('a lead with a file', async (t) => {
     await go()
     const { changes, compare } = await get<Page>(lead.id + '.json')
     eq([changes, compare.length], [undefined, 1])
+  })
+
+  await t.test('ours of a chapter that reads another file: it was made on what it was made on', async () => {
+    const [sixes, five] = [ours(['r-01', 'r-02', 'r-03']), official('5A')]
+    const room = (by: number): Mine => ({
+      chapter: '5A',
+      text: paced(five, { 'a-01': by }, by),
+      changes: [{ ...{ room: 'a-01', frames: by }, single: `single/5A_a-01_${by}f.tas`, text: paced(five, { 'a-01': by }, by) }], // prettier-ignore
+    })
+    const both = [...words, '-2f 5A 0:01.000(1) -> 0:01.000(1)', '-1f [a-01]: 早 1 帧起步', '-2f [a-01]: 早 2 帧起步'] // prettier-ignore
+    await folder(dir, repo, [sixes, room(1)], both, ['5A', '6C', '8C'])
+    const on = { ...lead, id: '5a-z-01-lead', chapter: '5A', rooms: ['z-01'], on: 'ours' }
+    put('routes/index_线索.json', '[]')
+    put('leads/5a-z-01-lead.tas', paced(room(1).text, { 'z-01': 1 }))
+    put2({ ...lead, done_by: '6c-r-03' }, dies, { ...on, at: repo.head, file: '5a-z-01-lead.tas' })
+    await go()
+    const base = async () => (await load(db)).entries.get('5a-z-01-lead')!.base
+    const was = await base()
+    eq(was.commit, repo.head)
+    // The list of what was ours names the commit before that one, where the file of the chapter was the same.
+    await folder(dir, repo, [sixes, room(2)], both, ['5A', '6C', '8C'])
+    const name = `5A_${hash(room(1).text).slice(0, 12)}.tas`
+    put('以前/' + name, room(1).text)
+    const reads = { '5S.tas': split(repo.at(repo.head, '5S.tas')!) }
+    const more = {
+      文件: '以前\\' + name,
+      改自: repo.commits[0].sha,
+      上线: '2030-01-04 16:34',
+      换下: '2030-01-04 18:00',
+    }
+    put('routes/index_上一版.json', JSON.stringify([drawn(dir, '5A', room(1).text, reads, more)]))
+    const next = await go()
+    eq([next.notes, next.p.entries.change], [[], ['5a-a-01']])
+    eq(await base(), was)
+    const [older] = ((await load(db)).chapters.get('5A') as Chapter).older!
+    eq([older.sha, older.base.commit], [hash(room(1).text), repo.head])
   })
 })

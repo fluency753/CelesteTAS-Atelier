@@ -1257,6 +1257,16 @@ export async function build(
   // Nobody draws what was ours in a file of another kind, but it was drawn while it was the one. Whatever was put into
   // it is still held against it.
   for (const e of onward) if (before.tracks.has(e.on!.sha.slice(0, 12))) keeps.push(e.on!.sha.slice(0, 12))
+  /** Which official version a file that was ours was made on, as the site has it. It does not become another one when
+   *  the file is not the latest any more: a list can name the commit before, where only a file that it reads changed. */
+  const bases = new Map([
+    ...onward.map((e) => [e.on!.sha.slice(0, 12), e.base.commit] as const),
+    ...[...(before.chapters?.values() ?? [])].flatMap((c) =>
+      'ours' in c
+        ? [...c.ours, ...(c.older ?? [])].map((f) => [f.sha.slice(0, 12), f.base.commit] as const)
+        : [],
+    ),
+  ])
   // Ours as it was before. Each room that is another one than the official today is taken from the last file
   // that played it neither like that nor the way ours does now.
   const since = (t: Earlier) => `${t.上线.padEnd(19, ' ')} ${t.换下 ?? '~'}`
@@ -1274,7 +1284,9 @@ export async function build(
       const timing = times(lines)[kind]
       must(timing, `${t.文件}：没有${kind}`)
       const o = official[t.章]
-      const n = versionAt(t.章, t.改自, t.文件)
+      const said = versionAt(t.章, t.改自, t.文件)
+      const base = bases.get(t.sha256.slice(0, 12))
+      const n = base ? versionAt(t.章, base, t.文件) : said
       const { reads, name: path } = await openFiles(t.章, n)
       const [now, today] = [ours.rooms, roomsNow(o.now)].map((r) => new Map(r))
       const older = chapter.older ?? []
@@ -1303,15 +1315,6 @@ export async function build(
   // Whoever sends something in can have gone on with one that no room above is taken from: then something was put
   // into another room since. The last few of each chapter are kept to tell, and those somebody did go on with.
   const went = new Set(onward.map((e) => e.on!.sha.slice(0, 12)))
-  /** What the site already knows of such a file. */
-  const bases = new Map([
-    ...onward.map((e) => [e.on!.sha.slice(0, 12), e.base.commit] as const),
-    ...[...(before.chapters?.values() ?? [])].flatMap((c) =>
-      'ours' in c
-        ? [...c.ours, ...(c.older ?? [])].map((f) => [f.sha.slice(0, 12), f.base.commit] as const)
-        : [],
-    ),
-  ])
   const put = join(folder, '以前')
   type Lying = { name: string; id: string; sha: string; last: number; at: number; body?: Buffer }
   const lying = (existsSync(put) ? readdirSync(put) : []).flatMap((name): Lying[] => {
