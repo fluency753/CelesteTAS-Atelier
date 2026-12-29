@@ -12,6 +12,7 @@ import {
   HIDDEN,
   LIMITS,
   WHOLE_RUN,
+  movedTo,
   replacedBy,
   simulatedOf,
   type Ask,
@@ -68,9 +69,25 @@ const last = (...what: Event['what'][]) => `(select e from jsonb_array_elements(
 /** Whether it was the simulator that let in a file of the list. */
 export const SIMULATED = `select ${last('listed')} ? 'sim' as yes from atelier_desk.submissions
   where stage='listed' and id=$1`
-/** Entries that gave way to a better one of the same person, and to which: old addresses lead there. */
-export const MOVED = `select id,${last('replaced', 'back')}->>'to' as "to" from atelier_desk.submissions
-  where stage='withdrawn' and log @> '[{"what":"replaced"}]'`
+/** Entries that gave way to a better one of the same person or count for another file now, and to which: old addresses
+ *  lead there. */
+export const MOVED = `select id,${last('replaced', 'back', 'moved')}->>'to' as "to" from atelier_desk.submissions
+  where stage='withdrawn' and (log @> '[{"what":"replaced"}]' or log @> '[{"what":"moved"}]')`
+/** One that counts for another file now. All that it is still there for is the file as it was sent. */
+export const MOVED_ON = "(stage='withdrawn' and log->-1->>'what'='moved')"
+/** Whoever takes it back takes back that file as well, and what was said about it. */
+const FORGET = `update atelier_desk.submissions set rev=rev+1,sha=null,body=null,
+    d=jsonb_build_object('entry',jsonb_build_object('rooms',d->'entry'->'rooms','frames',d->'entry'->'frames')),
+    log=(select jsonb_agg(e-'reason'-'sim'-'unsure' order by n) from jsonb_array_elements(log) with ordinality l(e,n))
+  where ${MOVED_ON} and log->-1->>'to'=$1`
+/** The number of something: which file, the first room, and what tells it from others there. */
+export const numberOf = (chapter: string, room: string, mark: string) => {
+  const slug = room
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+  return [chapter.toLowerCase(), slug.slice(0, 30), mark].filter(Boolean).join('-')
+}
 /** Whose the entries are that were ever in the list: the public name of the account today, also when the one
  *  they were sent with was joined to it. */
 export const SENDERS = `select s.id,a.d->>'name' as person from atelier_desk.submissions s
@@ -446,6 +463,7 @@ export function deskRoutes(
   function sent(r: Row, a: Person, known?: Set<string>): Sent {
     const { entry, sender, agent } = r.d
     const back = r.stage === 'returned' ? r.log.findLast((e) => e.reason) : undefined
+    const from = r.log.findLast((e) => e.from)?.from
     return {
       id: r.id,
       kind: r.kind,
@@ -468,11 +486,15 @@ export function deskRoutes(
       reason: back?.reason,
       simulated: r.stage === 'withdrawn' ? undefined : told(simulatedOf(r.log)),
       replaced_by: replacedBy(r.log),
+      moved_from: from && {
+        ...{ id: from.id, chapter: from.chapter },
+        url: `${origin}/api/next/submissions/${from.id}/file.tas`,
+      },
     }
   }
   /** Only for its owner and for reviewers. For everybody else it does not exist. */
   const visible = (r: Row | undefined, a: Person) =>
-    r && (own(r, a) || (reviewer(a) && r.stage !== 'withdrawn')) ? r : missing()
+    r && (own(r, a) || (reviewer(a) && (r.stage !== 'withdrawn' || movedTo(r.log)))) ? r : missing()
   async function one(c: Context, a: Person, sql?: PoolClient) {
     const [r] = await rows<Row>(
       `select ${COLUMNS},body from atelier_desk.submissions where id=$1${sql ? ' for update' : ''}`,
@@ -481,6 +503,13 @@ export function deskRoutes(
     )
     return visible(r, a)
   }
+  /** Asked for by its old number, one that counts for another file now is what it became. */
+  async function onward(r: Row, sql?: PoolClient) {
+    const to = movedTo(r.log)
+    if (!to) return r
+    const q = `select ${COLUMNS},body from atelier_desk.submissions where id=$1${sql ? ' for update' : ''}`
+    return (await rows<Row>(q, [to], sql))[0]
+  }
 
   app.get(
     '/api/next/submissions.json',
@@ -488,7 +517,7 @@ export function deskRoutes(
       const a = await person(c)
       const mine = await rows<Row>(
         `select ${COLUMNS} from atelier_desk.submissions
-         where owner=any($1) and ($2::text is null or agent=$2) order by sent desc,id limit 200`,
+         where owner=any($1) and ($2::text is null or agent=$2) and not ${MOVED_ON} order by sent desc,id limit 200`,
         [a.ids, a.agent?.id ?? null],
       )
       return c.json({ items: mine.map((r) => sent(r, a)) } satisfies Mine)
@@ -529,7 +558,7 @@ export function deskRoutes(
   async function pageFor(c: Context, a: Person): Promise<SentPage> {
     const id = c.req.param('id')!.slice(0, -5)
     const [found] = await rows<Row>(`select ${COLUMNS},body from atelier_desk.submissions where id=$1`, [id])
-    const r = visible(found, a)
+    const r = visible(await onward(visible(found, a)), a)
     const base = sent(r, a, new Set((await site.people()).keys()))
     const log = r.log.map(({ at, what, reason, sim, unsure, to }) => ({ at, what, reason, sim, unsure, to }))
     const may = own(r, a) && !a.user.suspended
@@ -668,8 +697,11 @@ export function deskRoutes(
   async function twice(sql: PoolClient, a: Person, s: Sending, except = '') {
     const { entry } = s.kept
     const [old] = await rows<{ id: string }>(
-      `select id from atelier_desk.submissions where owner=any($1) and id<>$2 and kind=$3 and chapter=$4
-         and stage in ('waiting','listed') and d->'entry'->$5=$6::jsonb and ($7::text is null or agent=$7) limit 1`,
+      `select coalesce(n.id,s.id) as id from atelier_desk.submissions s
+         left join atelier_desk.submissions n on s.log->-1->>'what'='moved' and n.id=s.log->-1->>'to'
+       where s.owner=any($1) and s.id<>$2 and s.kind=$3 and s.chapter=$4
+         and coalesce(n.stage,s.stage) in ('waiting','listed') and s.d->'entry'->$5=$6::jsonb
+         and ($7::text is null or s.agent=$7) limit 1`,
       s.kind === 'tas'
         ? [a.ids, except, s.kind, s.chapter, 'after', JSON.stringify(entry.after), a.agent?.id ?? null]
         : [a.ids, except, s.kind, s.chapter, 'how', JSON.stringify(entry.how), a.agent?.id ?? null],
@@ -705,11 +737,7 @@ export function deskRoutes(
         })
         const max = a.user.admitted || n.listed ? 30 : 5
         await quota(sql, a, 'desk', max, DAY, `一天最多交 ${max} 条，已经满了`)
-        const slug = s.kept.entry.rooms[0]
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, '-')
-          .replace(/^-+|-+$/g, '')
-        const id = [s.chapter.toLowerCase(), slug.slice(0, 30), 'u' + code()].filter(Boolean).join('-')
+        const id = numberOf(s.chapter, s.kept.entry.rooms[0], 'u' + code())
         await sql.query(
           `insert into atelier_desk.submissions(id,owner,agent,kind,chapter,d,log,sha,body)
            values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
@@ -741,6 +769,8 @@ export function deskRoutes(
       const mine = (r: Row) => {
         if (!own(r, a)) return missing()
         const listed = r.stage === 'listed'
+        const to = movedTo(r.log)
+        check(!to, 'NOT_NOW', 409, { say: `这一份换成 ${to}了，改那一份。` })
         check(r.stage !== 'withdrawn' && !listed, 'NOT_NOW', 409, {
           say: listed ? '已经进列表了。要改的话，先撤回，再重新交。' : '已经撤回了，重新交一份。',
         })
@@ -773,7 +803,7 @@ export function deskRoutes(
       const a = await writer(c)
       const { rev } = await form(c, 1024)
       await tx(async (sql) => {
-        const r = await one(c, a, sql)
+        const r = await onward(await one(c, a, sql), sql)
         if (!own(r, a)) return missing()
         if (r.stage === 'withdrawn' && !replacedBy(r.log)) return
         check(r.rev === rev, 'CHANGED', 409, { say: stale })
@@ -788,6 +818,7 @@ export function deskRoutes(
              d=$2,log=$3,sha=null,body=null where id=$1`,
           [r.id, JSON.stringify({ entry: { rooms, frames } }), JSON.stringify(log)],
         )
+        await sql.query(FORGET, [r.id])
         await undraw(sql, r.id)
         if (r.stage !== 'listed') return
         await sql.query(COME_BACK, [r.id, JSON.stringify({ at, what: 'back' })])
@@ -983,7 +1014,7 @@ export function deskRoutes(
     const seen = async (c: Context) => {
       const a = await writer(c)
       await db.quota(a.user.id, 'desk-read', 240)
-      return { a, r: await one(c, a) }
+      return { a, r: await onward(await one(c, a)) }
     }
     app.post(
       '/api/next/submissions/:id{[0-9][a-z0-9-]*}/judge',
@@ -992,7 +1023,7 @@ export function deskRoutes(
         const { a, r } = await seen(c)
         if (!own(r, a)) return missing()
         await settle(r, cloud)
-        const now = await one(c, a)
+        const now = await fresh(r.id)
         // A page says how it went and asks for the picture then. A program does not come back for that.
         if (a.agent && Date.now() - begun < PATIENCE - DRAWING.lost) await picture(r.id, cloud)
         return c.json(sent(now, a) satisfies Sent)

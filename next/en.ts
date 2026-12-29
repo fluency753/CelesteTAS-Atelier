@@ -946,6 +946,10 @@ export default {
   '你自己交的 {} 条，要另一位审。': '{1} of your own, for somebody else to review.',
   最近进列表的: 'Listed lately',
   交的是: 'What was sent',
+  '交的是 {}。这几间单章 {} 也读，换成 {} 记。':
+    'Submitted as {1}. Chapter {2} plays these rooms too, so it counts for {3}.',
+  '这几间单章 {} 也读，换成 {} 记。': 'Chapter {1} plays these rooms too, so it counts for {2}.',
+  '下载你交的那份 {}.tas': 'Download the {1}.tas you submitted',
   都审完了: 'All reviewed',
   '有人再交，会列在这里，先交的在前。': 'New ones are listed here, the oldest first.',
   '还没有。': 'Nothing yet.',

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { chromium, firefox, webkit, type Locator, type Page } from 'playwright'
 import { local } from '../scripts/local.js'
+import { move } from '../scripts/next-desk.js'
 import { people } from '../scripts/next-people.js'
 import type { Archive, ArchivePart, Batch, FilePage, Index, Spot, Updates } from '../next/api.js'
 import { flat, frames, split } from '../next/core.js'
@@ -13,6 +14,7 @@ import { makeApp } from '../server/http.js'
 import type { Page as Entry } from '../next/api.js'
 import { english } from './browser-english.js'
 import { cloud, drawnBy } from './next-cloud.js'
+import { asFiveA, fives, shorter } from './next-five.js'
 import { ROOMS, change as edit } from './next-world.js'
 import { fill } from './next-site.js'
 import { ZIP } from './old-archive.js'
@@ -1172,6 +1174,52 @@ try {
     await r.context().close()
   }
   console.log('Leads with their keys: OK')
+
+  await fives(env.db, repo)
+  for (const width of [1280, 390]) {
+    // Sent in as 5S, and it counts for 5A: whoever sent it reads why, and nothing came back to them.
+    const who = 'seeker-' + width
+    const session = await person(who)
+    const text = shorter([width === 390 ? 1 : 2])
+    const form = { kind: 'tas', text, how: '走上面，早 1 帧', how_en: 'Takes the top', by: who }
+    const res = await app.request('/api/next/submissions', {
+      method: 'POST',
+      headers: { origin, cookie: 'atelier=' + session, 'content-type': 'application/json' },
+      body: JSON.stringify(form),
+    })
+    const { id } = (await res.json()) as { id: string }
+    const file = Buffer.from(asFiveA(text))
+    await move(env.db.pool, { id, chapter: '5A', file, sha: hash(text) }, true, repo.fetch)
+    const now = id.replace('5s', '5a')
+    const say = '交的是 5S。这几间单章 5A 也读，换成 5A 记。'
+    const p = await open(session, width)
+    await go(p, '/#mine')
+    const row = p.locator('.row').filter({ hasText: say })
+    eq([await row.count(), await p.locator('.row').count()], [1, 1])
+    assert.doesNotMatch(await p.locator('main').innerText(), /退回|撤回/)
+    await fits(p, 'the own page with one that was moved')
+    // The number it had leads there, and what was sent is still to be had.
+    await go(p, '/#mine-' + id)
+    await p.getByText(say).waitFor()
+    eq([p.url(), await h1(p)], [`${origin}/#mine-${now}`, `5A ${width === 390 ? 's-01' : 's-02'}待算`])
+    const load = p.waitForEvent('download')
+    await p.getByRole('link', { name: '下载你交的那份 5S.tas' }).click()
+    eq(readFileSync(await (await load).path(), 'utf8'), text)
+    await fits(p, 'one that was moved')
+    await go(p, `/?lang=en#mine-${id}`)
+    await p.getByText('Submitted as 5S. Chapter 5A plays these rooms too, so it counts for 5A.').waitFor()
+    await p.getByRole('link', { name: 'Download the 5S.tas you submitted' }).waitFor()
+    await fits(p, 'one that was moved, in English')
+    await p.context().close()
+    const r = await open(await person('seeker-boss-' + width, { role: 'admin' }), width)
+    await go(r, '/#review-' + id)
+    await r.locator('.desk .facts').getByText('5S.tas 这几间单章 5A 也读，换成 5A 记。').waitFor()
+    eq(r.url(), `${origin}/#review-${now}`)
+    assert.doesNotMatch(await r.locator('main').innerText(), /退回过/)
+    await fits(r, 'one that was moved, for a reviewer')
+    await r.context().close()
+  }
+  console.log('One that counts for another file: OK')
 
   await english({ browser, origin, db: env.db, person, faster, errors })
   // The browser itself writes down every answer that is a refusal. Those were asked for here.

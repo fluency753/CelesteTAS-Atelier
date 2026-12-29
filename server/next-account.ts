@@ -18,7 +18,7 @@ import {
 import { Problem, check, uid } from './core.js'
 import { isFresh, matches } from './login.js'
 import type { Brief } from './next-data.js'
-import { bad, reviewer, withDiscord, words, type Desk } from './next-desk.js'
+import { MOVED_ON, bad, reviewer, withDiscord, words, type Desk } from './next-desk.js'
 import { moment } from './next-official.js'
 import type { DB } from './store.js'
 
@@ -30,7 +30,7 @@ const ACTIONS = ['suspend', 'resume', 'admit', 'admin', 'contributor']
 const TAKE_BACK = `update atelier_desk.submissions set stage='withdrawn',rev=rev+1,sha=null,body=null,
     d=jsonb_build_object('entry',jsonb_build_object('rooms',d->'entry'->'rooms','frames',d->'entry'->'frames')),
     log=(select jsonb_agg(e-'reason'-'sim'-'unsure' order by n) from jsonb_array_elements(log) with ordinality l(e,n))||$2::jsonb
-  where owner=any($1) and stage in ('waiting','returned')`
+  where owner=any($1) and (stage in ('waiting','returned') or ${MOVED_ON})`
 
 /** What of somebody's is in the list, and how much of it they sent in. The rest is signed with their name. */
 const listed = (entries: Brief[] = []) => ({

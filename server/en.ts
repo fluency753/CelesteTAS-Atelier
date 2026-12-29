@@ -179,6 +179,7 @@ export default {
   '已经进列表了。要改的话，先撤回，再重新交。':
     'It is on the lists already. To change it, withdraw it first and submit again.',
   '已经撤回了，重新交一份。': 'It was withdrawn. Submit a new one.',
+  '这一份换成 {}了，改那一份。': 'This one became {1}. Change that one.',
   '换成了别的一章或者别的一种，撤回这一份，重新交。':
     'It is for another chapter or of another kind now. Withdraw this one and submit again.',
   今天改得太多次了: 'Too many changes today',

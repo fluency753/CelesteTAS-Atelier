@@ -19,6 +19,8 @@
 //   npm run next -- waiting <empty folder>   copies the files that still have to run in the real game there
 //   npm run next -- played <id>...           notes down that they ran from start to finish
 //   npm run next -- count <id> <rooms> <frames> <into> <on>   what a file saves in ours, as the simulator had it
+//   npm run next -- move <id> <chapter> <file> <sha>   has a file about collecting that waits count for the
+//                                            chapter that plays the same rooms. `sha`: of what was sent in
 //   npm run next -- failed <id> "<reason>"   takes one that did not off the list, back to who sent it
 //   npm run next -- people                   says whose the names in our own credits are, and who the keepers are
 //   npm run next -- people sign <name> <public name of the account>   (also: unsign, keep, unkeep)
@@ -41,9 +43,9 @@ import type { Pool } from 'pg'
 import type { Mode } from '../next/desk.js'
 import { pool } from '../server/store.js'
 import { gather, officialFile, type Text } from '../server/next-official.js'
-import { Refused, build, type Extra } from './next-build.js'
+import { Away, Refused, build, type Extra } from './next-build.js'
 import { inWords } from './next-copy.js'
-import { MODES, NOT_YET, count, desk, failed, played, turn, useless, waiting } from './next-desk.js'
+import { MODES, NOT_YET, count, desk, failed, move, played, turn, useless, waiting } from './next-desk.js'
 import { history } from './next-history.js'
 import {
   READER,
@@ -322,6 +324,17 @@ try {
       const owner = asOwner(extraAt, '改交来的内容要用管理账号，这台电脑上没有')
       return work(owner).finally(() => owner.end())
     })
+  } else if (command === 'move') {
+    const [id, chapter, path, sha] = given
+    if (given.length !== 4) throw new Refused('要写明编号、换成哪一章、换成的那份文件、他交的那份的 SHA-256')
+    if (!existsSync(path)) throw new Refused(`没有 ${path}`)
+    const github = kept(join(extraAt, 'official'), fetch)
+    const work = (db: Pool) => move(db, { id, chapter, file: readFileSync(path), sha }, flag('write'), github)
+    await on(async (db) => {
+      if (!flag('online') || !flag('write')) return work(db)
+      const owner = asOwner(extraAt, '改交来的内容要用管理账号，这台电脑上没有')
+      return work(owner).finally(() => owner.end())
+    })
   } else if (command === 'failed') {
     if (given.length !== 2) throw new Refused('要写明编号和原因，原因放在一对引号里')
     await on((db) => failed(db, folder, second, flag('write')))
@@ -363,13 +376,14 @@ try {
   } else
     throw new Refused(
       '可用的命令：sync <清单文件夹>，english <清单文件夹>，history <官方仓库副本>，account <项目编号> <地区>，backup，' +
-        'restore <备份文件夹>，desk [off|paused|open]，waiting <空文件夹>，played <编号>…，count <编号> <房间> <帧数> <并之前> <照哪一份>，failed <编号> "<原因>"，' +
+        'restore <备份文件夹>，desk [off|paused|open]，waiting <空文件夹>，played <编号>…，count <编号> <房间> <帧数> <并之前> <照哪一份>，move <编号> <章> <文件> <原来的 SHA-256>，failed <编号> "<原因>"，' +
         'judge，tables，vault account|take|put，' +
         HOW,
     )
 } catch (e) {
   if (e instanceof Refused) {
-    console.error('没有写：' + e.message)
+    // Whoever runs this one by a program stops for the first of these, and for the other one tries again later.
+    console.error((e instanceof Away && command === 'move' ? '没连上：' : '没有写：') + e.message)
     // Once nothing is left to do, the embedded database ends the process with 0, whatever was set before.
     process.once('exit', () => (process.exitCode = 1))
   } else throw e

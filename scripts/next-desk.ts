@@ -3,7 +3,7 @@
 // the end of migrations/003-desk.sql).
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { gunzipSync } from 'node:zlib'
+import { gunzipSync, gzipSync } from 'node:zlib'
 import type { Pool, PoolClient } from 'pg'
 import { baseline } from '../next/baselines.js'
 import { HIDDEN, LIMITS, simulatedOf, type Event, type Kind, type Mode, type Stage } from '../next/desk.js'
@@ -11,11 +11,11 @@ import { here } from '../next/time.js'
 import { Problem, hash, now } from '../server/core.js'
 import { again, fromFile } from '../server/next-check.js'
 import type { Brief, Detail, Entry } from '../server/next-data.js'
-import { COME_BACK } from '../server/next-desk.js'
+import { COME_BACK, MOVED_ON, numberOf } from '../server/next-desk.js'
 import { undraw } from '../server/next-drawn.js'
 import { moment, type Fetch } from '../server/next-official.js'
 import { counted } from '../server/next-verdict.js'
-import { Refused } from './next-build.js'
+import { Away, Refused } from './next-build.js'
 import { knownOf } from './next-judge.js'
 
 export const MODES: Record<Mode, string> = {
@@ -69,7 +69,7 @@ export const desk = (db: Pool) =>
       await sql.query(`select (select mode from atelier_desk.state) as mode,
         count(*) filter(where stage='waiting') as waiting,
         count(*) filter(where stage='returned') as returned,
-        count(*) filter(where stage='withdrawn') as withdrawn,
+        count(*) filter(where stage='withdrawn' and not ${MOVED_ON}) as withdrawn,
         count(*) filter(where stage='listed') as listed,
         count(*) filter(where stage='listed' and kind='tas' and not played) as unplayed,
         count(*) filter(where played) as played,
@@ -228,6 +228,91 @@ export const useless = (db: Pool, id: string, write: boolean) =>
       )
     return [`  ${id}：退回给交的人，原因：${reason}`, write ? '退回了。' : NOT_YET]
   })
+
+/** Files about collecting, and the chapter that plays some of their rooms. What saves frames in those counts there. */
+export const HOME: Record<string, string> = { '5S': '5A', '8S': '8A', '9S': '9' }
+/** `sha`: the first letters at least of the file that this was made from. Its sender may have put another one in its
+ *  place since. */
+export type Move = { id: string; chapter: string; file: Buffer; sha: string }
+/** Has a file that waits count for that chapter: `file` is the official one with his rooms in it. Not a key of it may
+ *  differ from what was sent. It gets a number of its own and waits, played by nobody yet. The old one stays with the
+ *  file that was sent, and leads there. */
+export async function move(db: Pool, { id, chapter, file, sha }: Move, write: boolean, github: Fetch) {
+  if (!/^[0-9a-f]{12,64}$/.test(sha)) throw new Refused('最后写他交的那份的 SHA-256，前 12 位以上')
+  const text = file.toString()
+  if (!Buffer.from(text).equals(file)) throw new Refused('换成的那份文件不是 UTF-8 的')
+  return run(db, write, async (sql) => {
+    const [row] = (
+      await sql.query(
+        `select id,kind,stage,chapter,d,log,sha from atelier_desk.submissions where id=$1${write ? ' for update' : ''}`,
+        [id],
+      )
+    ).rows as (Row & { chapter: string })[]
+    if (!row) throw new Refused(`交来的里没有 ${id}`)
+    if (row.kind === 'lead') throw new Refused(`${id} 是线索，不换`)
+    if (row.log.some((e) => e.what === 'moved')) throw new Refused(`${id} 已经换过了`)
+    if (row.stage !== 'waiting')
+      throw new Refused(`${id} ${row.stage === 'listed' ? '已经公开了' : STAGES[row.stage]}，只换待审的`)
+    if (row.log.some((e) => e.what === 'listed')) throw new Refused(`${id} 公开过，不换`)
+    if (HOME[row.chapter] !== chapter)
+      throw new Refused(`${row.chapter} 不能换成 ${chapter}，只有 ${Object.entries(HOME).map((x) => x.join(' 换 ')).join('、')}`) // prettier-ignore
+    if (!row.sha.startsWith(sha))
+      throw new Refused(`${id} 现在的文件是 ${row.sha.slice(0, 12)}，不是 ${sha.slice(0, 12)}：他后来又交过`)
+
+    const known = await knownOf(sql, github)
+    const made = await fromFile(text, { chapter }, known).catch((e) => {
+      if (!(e instanceof Problem)) throw e
+      const say = String(e.details.say ?? e.code)
+      throw e.status >= 500 ? new Away(say) : new Refused(`换成的那份网站不收：${say}`)
+    })
+    const [was, is] = [row.d.entry, made.entry].map((e) => new Map(e.after))
+    const odd = (what: string, rooms: string[]) => (rooms.length ? [`${what} ${rooms.join('、')}`] : [])
+    const wrong = [
+      ...odd(
+        '少了',
+        [...was.keys()].filter((r) => !is.has(r)),
+      ),
+      ...odd(
+        '多了',
+        [...is.keys()].filter((r) => !was.has(r)),
+      ),
+      ...odd(
+        '按键不一样的',
+        [...is.keys()].filter((r) => was.has(r) && was.get(r) !== is.get(r)),
+      ),
+    ]
+    if (wrong.length) throw new Refused(`换成的那份和他交的对不上：${wrong.join('，')}`)
+
+    const next = numberOf(chapter, made.entry.rooms[0], id.split('-').at(-1)!)
+    if ((await sql.query('select from atelier_desk.submissions where id=$1', [next])).rowCount)
+      throw new Refused(`已经有 ${next} 了`)
+    const checksum = hash(file)
+    const said = [
+      line(row),
+      `    换成 ${chapter} ${made.entry.rooms.join('、')}，-${made.entry.frames}f，照${made.entry.on ? '收录版' : '官方版'}改，SHA-256 ${checksum.slice(0, 12)}`,
+    ]
+    if (!write) return [...said, `会换成：${next}`, NOT_YET]
+    // Whose it is, when it came, and every word of it stay. What a simulator said was about the other file.
+    const d = {
+      ...row.d,
+      entry: again(made, { ...row.d.entry, id: next }),
+      ...{ comments: made.comments, bytes: made.bytes, lines: made.lines },
+    }
+    const from = { id, chapter: row.chapter, sha: row.sha }
+    const log = [...row.log.filter((e) => !e.sim), { at: moment(now()), what: 'moved', from }]
+    await sql.query(
+      `insert into atelier_desk.submissions(id,owner,agent,kind,sent,chapter,d,log,sha,body)
+       select $2,owner,agent,kind,sent,$3,$4,$5,$6,$7 from atelier_desk.submissions where id=$1`,
+      [id, next, chapter, JSON.stringify(d), JSON.stringify(log), checksum, gzipSync(file, { level: 9 })],
+    )
+    await sql.query(
+      `update atelier_desk.submissions set stage='withdrawn',rev=rev+1,log=log||$2::jsonb where id=$1`,
+      [id, event({ what: 'moved', to: next })],
+    )
+    return [...said, `换好了：${next}`]
+  })
+}
+
 /** A file that the simulator let through and that waits for this, or one that is on the list. */
 async function toCount(sql: PoolClient, id: string, write: boolean) {
   const [row] = (
@@ -257,6 +342,7 @@ export function spot(id: string, name: string) {
 /** One file in the list for whoever runs them, who knows some of these names from fastest.json. */
 function about({ id, sha, log, d: { entry: e, sender } }: Row) {
   const { name, time, frames, needs } = e.download!
+  const from = log.findLast((e) => e.from)?.from
   return {
     编号: id,
     章: e.chapter,
@@ -271,6 +357,8 @@ function about({ id, sha, log, d: { entry: e, sender } }: Row) {
     /** Our file it was made on. Then 房间 and 省几帧 are what is new since that one. null: the official one. */
     照收录版改: e.on ? { 文件名: e.on.name, 'SHA-256': e.on.sha, 帧: e.on.frames } : null,
     附属文件: needs,
+    /** What it was sent in as, when it was made to count for this chapter by `move`. */
+    换自: from ? { 编号: from.id, 章: from.chapter, 'SHA-256': from.sha } : null,
     /** The version of the simulator that let it in. null: a reviewer did. */
     模拟器: simulatedOf(log)?.is === 'passed' ? simulatedOf(log)!.sim : null,
     说明: e.how,
@@ -280,7 +368,7 @@ function about({ id, sha, log, d: { entry: e, sender } }: Row) {
 }
 const told = (a: ReturnType<typeof about>, i: number) => `
 ${i + 1}. ${a.章} ${a.房间.join('、')}，-${a.省几帧}f
-   编号：${a.编号}
+   编号：${a.编号}${a.换自 ? `，交的是 ${a.换自.章}，${a.换自.编号}` : ''}
    文件：${a.文件}
    计时：${a.计时.时间}（${a.计时.帧} 帧，${a.计时.种类}）
 ${a.照收录版改 ? `   照收录版改：${a.照收录版改.文件名}，${a.照收录版改.帧} 帧，SHA-256 ${a.照收录版改['SHA-256'].slice(0, 12)}\n` : ''}   改自：官方版 ${a.改自.文件}，${here(a.改自.日期)[0]}，提交 ${a.改自.提交}

@@ -145,6 +145,8 @@ export type Rows = {
   english?: ReadonlyMap<string, string>
 }
 export class Refused extends Error {}
+/** Somebody who is asked does not answer. That says nothing about what was to be done, and later it can work. */
+export class Away extends Refused {}
 function must(ok: unknown, message: string): asserts ok {
   if (!ok) throw new Refused(message)
 }

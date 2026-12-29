@@ -10,7 +10,7 @@ import pg from 'pg'
 import { CA } from '../server/ca.js'
 import { hash, now } from '../server/core.js'
 import { DB, Pool, pool, reach } from '../server/store.js'
-import { Refused } from './next-build.js'
+import { Away, Refused } from './next-build.js'
 import { counter, follow, inWords, plainly, sums, type Of, type Sum } from './next-copy.js'
 import { local, migrate } from './local.js'
 
@@ -112,7 +112,7 @@ export async function online(folder: string) {
       await db.query('select 1')
     } catch (e) {
       await db.end()
-      throw new Refused(`连不上线上库：${(e as Error).message}`)
+      throw new Away(`连不上线上库：${(e as Error).message}`)
     }
     return { db, where: `线上库（${new URL(to.url).hostname}）`, took }
   }
@@ -144,7 +144,7 @@ export async function online(folder: string) {
       if (/password authentication/i.test(last)) break
     }
   }
-  throw new Refused(`连不上线上库：${last}。account.sql 贴进 Supabase 跑过了吗？`)
+  throw new Away(`连不上线上库：${last}。account.sql 贴进 Supabase 跑过了吗？`)
 }
 
 /** The way to the database as its administrator. The move left it here. */

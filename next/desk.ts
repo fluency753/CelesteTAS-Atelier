@@ -83,6 +83,8 @@ export type Sent = {
   /** The better one of the same person that took its place in the list. It is `withdrawn` then, but nothing of
    *  it was deleted, and it comes back when that one goes. */
   replaced_by?: string
+  /** What it was sent in as, when it counts for a chapter that plays the same rooms. `url` has that file. */
+  moved_from?: { id: string; chapter: string; url: string }
 }
 export type Simulated = {
   /** `unsure`: it could not be played, or nobody can compare it. That says nothing against the file. */
@@ -130,7 +132,8 @@ export type Event = {
   at: Time
   /** `tried`: the simulator did not let it through. `replaced`: a better one of the same person took its place,
    *  and `back`: that one is gone again. `passed`: the simulator let it through, and nobody but its sender and the
-   *  reviewers sees it before it is `counted`: then its rooms and its frames are what they are in our file. */
+   *  reviewers sees it before it is `counted`: then its rooms and its frames are what they are in our file.
+   *  `moved`: it counts for another file now. That is an entry of its own, and both have this event. */
   what:
     | 'sent'
     | 'returned'
@@ -143,13 +146,16 @@ export type Event = {
     | 'back'
     | 'passed'
     | 'counted'
+    | 'moved'
   reason?: string
   /** The version of the simulator, for `tried`, and for `listed` when that was enough to let it in. */
   sim?: string
   /** For `tried`: it could not tell. */
   unsure?: boolean
-  /** For `replaced`: by which one. */
+  /** For `replaced`: by which one. For `moved`, on the old one: its new number. */
   to?: string
+  /** For `moved`, on the new one. */
+  from?: { id: string; chapter: string; sha: string }
 }
 /** How the versions of the simulator in the cloud begin. The other one is on the computer of whoever looks after
  *  the site. */
@@ -168,6 +174,8 @@ export function simulatedOf(log: Event[]): Simulated | undefined {
 }
 /** What took its place, as long as that holds. */
 export const replacedBy = (log: Event[]) => (log.at(-1)?.what === 'replaced' ? log.at(-1)!.to : undefined)
+/** Where one went that counts for another file now. */
+export const movedTo = (log: Event[]) => (log.at(-1)?.what === 'moved' ? log.at(-1)!.to : undefined)
 export type Compared = Omit<RoomWays, 'versions'> & {
   versions: (Way & { raw?: string[]; first?: number })[]
 }

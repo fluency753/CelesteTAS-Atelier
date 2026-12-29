@@ -94,6 +94,8 @@ SEND, only when your owner asked you to
    have. Add "chapter":"3SH", an id of official.json, to say which file it is. Without it the site finds out by the
    rooms and the keys, and answers WHICH_FILE when it cannot tell. In a lead it can be any of these too.
    One about collecting or a golden berry has to take along everything the official one does.
+   A 5S, 8S or 9S can be made to count for 5A, 8A or 9, when that chapter plays all the rooms you changed. It has a new
+   id then. The old one answers with it, and "moved_from" says what you sent and where that file is.
    A lead can have "text" too, a whole .tas with the keys so far. It is not played and may stop on the way: leave the
    rooms behind it as they were. Only its size, its lines and its chapter are looked at.
    Full runs are not taken: send the change for the file that the run reads, and the run gets faster with it.
@@ -161,6 +163,8 @@ GET ${o}/api/next/archive/index.json  旧版网站的几千份局部改法，都
    单章、无冲、收集、金草莓都收。是哪一份，加一栏 "chapter":"3SH" 写明，写的是 official.json 里的 id。不写的话，网站照房间和按键认，
    认不准会答 WHICH_FILE，写明再交。线索的 chapter 也能写这些。
    收集、金草莓的，官方那份拿到的东西一样都不能少。
+   交 5S、8S、9S 的，改的几间单章 5A、8A、9 也都读，会换成单章的记，编号跟着换。拿旧编号来问，答的是新的那一条，
+   moved_from 里写着你交的是哪一份、原来的文件在哪。
    线索也能加一栏 text，附上整份 .tas，可以不附。不送去放，放不到底也行，没做完的那几间留着原来的按键。
    只查大小、行数、是不是这一份稿子。
    整局、序章、尾声不收：整局的路线都读自别的稿子，把改动交到它读的那一份上，整局自己会跟着快。

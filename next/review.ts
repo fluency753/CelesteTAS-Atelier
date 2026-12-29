@@ -98,6 +98,9 @@ const reasonOf = (s: Simulated) => written(s.reason ?? '', s.reason_en)
 const against = ({ stage, simulated: s }: Sent) =>
   stage !== 'waiting' || !s || s.is === 'passed' ? '' : t`<b>${outcome(s)}：</b>${reasonOf(s)}。`
 const said = (e: Sent) => against(e) && against(e) + '<br>'
+/** Nobody sent it back. It counts for another file than the one it was sent in as, and whoever sent it should know. */
+const counts = ({ moved_from: from, chapter }: Sent) =>
+  from ? t`交的是 ${from.chapter}。这几间单章 ${chapter} 也读，换成 ${chapter} 记。` : ''
 const dotted = ([text, , dot]: string[]) => `<span class="st ${dot}">${text}</span>`
 const saves = (e: Sent) =>
   e.pending
@@ -117,7 +120,7 @@ export function unlisted(items: Sent[]) {
   const how = (e: Sent) =>
     e.stage === 'withdrawn' && !e.replaced_by
       ? t`文件和写的字都删掉了。`
-      : `${e.replaced_by ? t`<b>你后来交的 ${esc(e.replaced_by)} 省得更多，换成那一条了。</b><br>` : ''}${said(e)}${e.reason ? t`<b>退回的原因：${written(e.reason)}</b><br>` : ''}${written(e.how, e.how_en)}`
+      : `${e.replaced_by ? t`<b>你后来交的 ${esc(e.replaced_by)} 省得更多，换成那一条了。</b><br>` : ''}${e.moved_from ? `<b>${counts(e)}</b><br>` : ''}${said(e)}${e.reason ? t`<b>退回的原因：${written(e.reason)}</b><br>` : ''}${written(e.how, e.how_en)}`
   const by = (e: Sent) => (e.agent ? `<span class="mk has">${t`${esc(e.agent)} 交的`}</span>` : '')
   const rows = (gone: boolean) =>
     items
@@ -251,7 +254,11 @@ function own(e: SentPage): Html {
       : '',
     e.can.withdraw ? `<button id="undo">${t`撤回`}</button>` : '',
   ].join('')
+  const from = e.moved_from
   const more = [
+    from
+      ? `<p>${counts(e)}<a href="${esc(here(from.url))}" download>${t`下载你交的那份 ${from.chapter}.tas`}</a></p>`
+      : '',
     e.reason ? `<p class="alert"><b>${t`退回的原因：`}</b>${written(e.reason)}</p>` : '',
     against(e) && `<p class="alert">${against(e)}</p>`,
     e.stage === 'listed' && e.can.withdraw ? `<p>${t`要改的话，撤回再重新交。`}</p>` : '',
@@ -386,6 +393,12 @@ function decide(e: SentPage): Html {
     e.video && /^https?:/.test(e.video)
       ? [t`录像`, `<a href="${esc(e.video)}" target="_blank" rel="noopener nofollow ugc">${esc(e.video)}</a>`]
       : [],
+    e.moved_from
+      ? [
+          t`交的是`,
+          `<a href="${esc(here(e.moved_from.url))}" download>${esc(e.moved_from.chapter)}.tas</a> <small>${t`这几间单章 ${e.chapter} 也读，换成 ${e.chapter} 记。`}</small>`,
+        ]
+      : [],
     e.file
       ? [t`文件`, t`<a href="${esc(here(e.file.url))}" download>${esc(e.file.name)}</a>，${e.file.lines} 行`]
       : [],
@@ -479,6 +492,8 @@ export async function desk(kind: string, id?: string): Promise<Html> {
   try {
     if (!id) return await review()
     const e = await ask<SentPage>(`submissions/${id}.json`)
+    // An old number leads to what it became.
+    if (e.id !== id) history.replaceState(null, '', `#${kind}-${e.id}`)
     if (moved(e)) await relist()
     if (kind === 'review' && e.entry) return decide(e)
     return kind === 'edit' && e.can.edit ? await sheet(e.kind === 'lead', e) : own(e)
