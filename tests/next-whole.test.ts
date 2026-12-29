@@ -32,6 +32,8 @@ const entries = [
   entry('namesake', 'r-02', two, 2, '2B'),
   // 5A reads this room from a file that counts on its own. Ours has it in 5A.
   entry('elsewhere', 's-01', '9,L', 1, '5A', '5S.tas'),
+  // 3SH had a slower way of its own here. Now it does what the official 3A always did.
+  entry('as in 3A', 'r-03', less(three, -1), 1, '3SH'),
 ]
 
 test('which changes were in the files that were played', async (t) => {
@@ -42,7 +44,7 @@ test('which changes were in the files that were played', async (t) => {
     [one, two].map((l, i): [string, string[]] => [l, [less(l, i + 1)]]),
     3,
   )
-  const copy = timed(ROOMS['3A'].slice(0, 2))
+  const copy = timed(ROOMS['3A']).replace(three, less(three, -1))
   const other = timed([['r-02', [two, '9,L']]])
   const golden = (file: string) => `Read,${file},lvl_r-02,mid\n#lvl_g-01\n  40,R\n`
   const five = '#lvl_s-01\n   9,L\n#lvl_s-02\n'
@@ -73,7 +75,7 @@ test('which changes were in the files that were played', async (t) => {
       '5S.tas': five,
       // The first one does not work here.
       '3HC.tas': heart('Read,3A_up,lvl_r-01,lvl_r-02\nRead,3A,lvl_r-02,lvl_r-03'),
-      '3SH.tas': copy,
+      '3SH.tas': change(copy, [[less(three, -1), [three]]], 1),
       '3SHC.tas': 'Read,3A,lvl_r-01,lvl_r-02\nRead,3SH,lvl_r-02\n',
       '0 - All A Sides.tas': 'Read,3A\n',
       '0 - Any%.tas': 'Read,3HC\nRead,3SH\n',
@@ -112,7 +114,7 @@ test('which changes were in the files that were played', async (t) => {
     const said = all.filter((o) => o.run || o.with.length || o.not.length)
     eq(said, [
       { id: '3HC', ...run(298, 300), with: ['second'], not: ['first'] },
-      { id: '3SHC', ...run(299, 300), with: ['first'], not: [] },
+      { id: '3SHC', ...run(299, 300), with: ['first', 'as in 3A'], not: [] },
       { id: '3SHCG', ...run(199, 200), with: [], not: [] },
       { id: '5S', ...run(199, 200), with: [], not: [] },
       { id: '3AG', ...run(198, 200), with: ['second'], not: [] },

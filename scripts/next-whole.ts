@@ -124,7 +124,9 @@ export async function wholeRuns(
         // Lines that were changed in our file are not in the official one. Then the keys of the room tell.
         const took = () => e.on && e.after?.some(([r, h]) => r === room && h === ours[0]?.h)
         if (!blocks.some((k) => changed(old, ours, k)) && !took()) return 'newer'
-        if (at(after).some((r) => r.h === ours[0]?.h)) return 'in'
+        // The official run can have played the room that way before us, from another file. That is nothing of ours.
+        const often = (book: Book) => at(book).filter((r) => r.h === ours[0]?.h).length
+        if (often(after) > often(before)) return 'in'
         if (at(after).some((r) => r.h === old[0]?.h))
           // A copy of the room in some other file is not touched by ours. Nobody has tried it there.
           return at(before).some((r) => r.h === old[0].h && basename(r.file) === home) ? 'left out' : 'copy'
