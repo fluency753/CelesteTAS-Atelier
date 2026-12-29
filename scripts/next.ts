@@ -36,6 +36,8 @@
 // change it only with --write.
 // --extra <folder> is where extra.json and official.json are (.local/next by default), and whole.json when
 // it is not in the folder that sync is given. The leads are in leads.json in that folder, or else in extra.json.
+// --sha <sha> for played (one id), failed and count (including count <id> 0) checks that the file is still
+// the one exported by waiting. Give at least the first 12 digits of its SHA-256.
 // --remove also deletes what is no longer in the list.
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -99,7 +101,9 @@ import { PORT, local } from './local.js'
 const args = process.argv.slice(2)
 const flag = (name: string) => args.includes('--' + name)
 const option = (name: string) => (flag(name) ? args[args.indexOf('--' + name) + 1] : undefined)
-const [command, ...given] = args.filter((a, i) => !a.startsWith('--') && args[i - 1] !== '--extra')
+const [command, ...given] = args.filter(
+  (a, i) => !a.startsWith('--') && args[i - 1] !== '--extra' && args[i - 1] !== '--sha',
+)
 const [folder, second] = given
 const extraAt = resolve(option('extra') ?? '.local/next')
 const say = (s: string) => console.log(s)
@@ -261,6 +265,15 @@ async function english() {
 }
 
 try {
+  const sha = option('sha')
+  if (
+    args.some((s) => s.startsWith('--sha=')) ||
+    args.filter((s) => s === '--sha').length > 1 ||
+    (flag('sha') && (!sha || sha.startsWith('--')))
+  )
+    throw new Refused('投稿的 SHA-256 只写一次，写成 --sha <SHA-256>')
+  if (sha !== undefined && !['played', 'failed', 'count'].includes(command))
+    throw new Refused('--sha 只能跟在 played、failed、count 后面')
   if (command === 'sync') await sync()
   else if (command === 'english') await english()
   else if (command === 'history') {
@@ -322,7 +335,7 @@ try {
     await on((db) => waiting(db, resolve(folder)))
   } else if (command === 'played') {
     if (!folder) throw new Refused('要写明是哪几条，写它们的编号')
-    await on((db) => played(db, given, flag('write')))
+    await on((db) => played(db, given, flag('write'), sha))
   } else if (command === 'count') {
     const [id, rooms, frames, into, base] = given
     if (given.length !== 5 && !(given.length === 2 && rooms === '0'))
@@ -330,9 +343,16 @@ try {
         '要写明编号、房间、帧数、并进去以前的那份收录版、照哪一份改的；并进来不快的，编号后面写 0',
       )
     const github = kept(join(extraAt, 'official'), fetch)
-    const c = { id, rooms: (rooms ?? '').split(/[、,]/).filter(Boolean), frames: +frames, into, on: base }
+    const c = {
+      id,
+      rooms: (rooms ?? '').split(/[、,]/).filter(Boolean),
+      frames: +frames,
+      into,
+      on: base,
+      sha,
+    }
     const work = (db: Pool) =>
-      given.length === 2 ? useless(db, id, flag('write')) : count(db, c, flag('write'), github)
+      given.length === 2 ? useless(db, id, flag('write'), sha) : count(db, c, flag('write'), github)
     await on(async (db) => {
       if (!flag('online') || !flag('write')) return work(db)
       // The account of this computer may not change what was sent in. The administrator does this one thing.
@@ -352,7 +372,7 @@ try {
     })
   } else if (command === 'failed') {
     if (given.length !== 2) throw new Refused('要写明编号和原因，原因放在一对引号里')
-    await on((db) => failed(db, folder, second, flag('write')))
+    await on((db) => failed(db, folder, second, flag('write'), sha))
   } else if (command === 'relist') {
     if (given.length !== 1) throw new Refused('要写明编号，一次一条')
     await on((db) => relist(db, folder, flag('write')))
@@ -399,6 +419,7 @@ try {
     throw new Refused(
       '可用的命令：sync <清单文件夹>，english <清单文件夹>，history <官方仓库副本>，account <项目编号> <地区>，backup，' +
         'restore <备份文件夹>，desk [off|paused|open]，waiting <空文件夹>，played <编号>…，count <编号> <房间> <帧数> <并之前> <照哪一份>，move <编号> <章> <文件> <原来的 SHA-256>，failed <编号> "<原因>"，relist <编号>，' +
+        'played（单条）、failed、count（含 count <编号> 0）可加 --sha <投稿的 SHA-256>。' +
         'judge，tables，vault account|take|put，' +
         HOW,
     )

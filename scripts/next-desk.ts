@@ -18,7 +18,7 @@ import {
 } from '../next/desk.js'
 import { here } from '../next/time.js'
 import { Problem, hash, now } from '../server/core.js'
-import { again, fromFile, instead } from '../server/next-check.js'
+import { again, already, fromFile, instead } from '../server/next-check.js'
 import type { Brief, Detail, Entry } from '../server/next-data.js'
 import { COME_BACK, MOVED_ON, numberOf } from '../server/next-desk.js'
 import { undraw } from '../server/next-drawn.js'
@@ -105,7 +105,8 @@ export const turn = (db: Pool, mode: Mode, write: boolean) =>
 
 /** The files with these numbers. If one of them is something else, nothing is done with the others.
  *  `again`: those that are marked as played count too. */
-async function files(sql: PoolClient, ids: string[], write: boolean, again = false) {
+async function files(sql: PoolClient, ids: string[], write: boolean, again = false, sha?: string) {
+  if (sha !== undefined && ids.length !== 1) throw new Refused('带投稿 SHA-256 时一次只写一条的编号')
   const rows: Row[] = (
     await sql.query(
       `select id,kind,stage,played,d,log,sha from atelier_desk.submissions
@@ -121,11 +122,19 @@ async function files(sql: PoolClient, ids: string[], write: boolean, again = fal
     return r.played && !again ? [`${id} 已经标过了`] : []
   })
   if (wrong.length) throw new Refused(wrong.join('；'))
+  if (sha !== undefined) sameFile(rows[0], sha)
   return rows
 }
-export const played = (db: Pool, ids: string[], write: boolean) =>
+/** The sender may have replaced the exported file without changing its number. */
+function sameFile(row: Pick<Row, 'id' | 'sha'>, sha: string) {
+  if (!/^[0-9a-f]{12,64}$/.test(sha)) throw new Refused('投稿 SHA-256 要写前 12 到 64 位，用小写')
+  if (row.sha.startsWith(sha)) return
+  const n = row.sha.startsWith(sha.slice(0, 12)) ? sha.length : 12
+  throw new Refused(`${row.id} 现在的文件是 ${row.sha.slice(0, n)}，不是 ${sha.slice(0, n)}：他后来又交过`)
+}
+export const played = (db: Pool, ids: string[], write: boolean, sha?: string) =>
   run(db, write, async (sql) => {
-    const rows = await files(sql, ids, write)
+    const rows = await files(sql, ids, write, false, sha)
     if (write) {
       await sql.query(
         'update atelier_desk.submissions set played=true,rev=rev+1,log=log||$2::jsonb where id=any($1)',
@@ -135,13 +144,13 @@ export const played = (db: Pool, ids: string[], write: boolean) =>
     }
     return ['标成实机验过：', ...rows.map(line), write ? '标好了。' : NOT_YET]
   })
-export async function failed(db: Pool, id: string, why: string, write: boolean) {
+export async function failed(db: Pool, id: string, why: string, write: boolean, sha?: string) {
   const reason = plain(why)
   const [min, max] = LIMITS.reason
   const n = [...reason].length
   if (n < min || n > max) throw new Refused(`原因要 ${min} 到 ${max} 个字，这里是 ${n} 个`)
   return run(db, write, async (sql) => {
-    const rows = await files(sql, [id], write, true)
+    const rows = await files(sql, [id], write, true, sha)
     if (write) {
       await sql.query(
         `update atelier_desk.submissions
@@ -206,7 +215,7 @@ export const relist = (db: Pool, id: string, write: boolean) =>
  *  `frames`: by how much that is faster. `into`: our file before that, and `on`: the one it was made on, each by its
  *  checksum or the first letters of it, or `OFFICIAL`. A file of another kind can have what was found in the chapters
  *  and nothing of its own. Then there is no such file here, and `into` is how many frames it took with that. */
-export type Count = { id: string; rooms: string[]; frames: number; into: string; on: string }
+export type Count = { id: string; rooms: string[]; frames: number; into: string; on: string; sha?: string }
 export const OFFICIAL = /^(官方版|official)$/
 /** Writes down what a file is worth in ours. The site only shows it. One that waited for this comes on the list. */
 export async function count(db: Pool, c: Count, write: boolean, github: Fetch) {
@@ -215,7 +224,9 @@ export async function count(db: Pool, c: Count, write: boolean, github: Fetch) {
   if (!Number.isInteger(frames) || frames < 1 || frames > LIMITS.frames)
     throw new Refused(`帧数要是 1 到 ${LIMITS.frames} 的整数，这里是 ${c.frames}`)
   return run(db, write, async (sql) => {
-    const { row, held } = await toCount(sql, id, write)
+    // In the same order as reviewers: take the decision lock before locking a submission.
+    if (write) await sql.query("select pg_advisory_xact_lock(hashtextextended('desk decisions',0))")
+    const { row, held } = await toCount(sql, id, write, c.sha)
     const known = await knownOf(sql, github)
     const { chapter, d } = row
     const there = known.rooms.find((r) => r.id === chapter)!.rooms.map(([r]) => r.split('#')[0])
@@ -253,6 +264,9 @@ export async function count(db: Pool, c: Count, write: boolean, github: Fetch) {
       )
     const before = took ?? into?.frames ?? entry.base.frames
     const now = counted(entry, rooms, frames, { sha: into?.sha, frames: before })
+    // A file that passed while held was still invisible to the next one. Check just what will be listed.
+    const same = held && already(now.after!, chapter, known)
+    if (same) throw new Refused(`${id} 和列表里的 ${same.join('、')} 按键一样，不重复公开`)
     const was = `  ${id}：${said(d.entry)}${held ? '，待算' : ''}`
     const is = `    写成 ${said(now)}，并进去以前是 ${now.into!.frames} 帧${held ? '，写完就公开' : ''}`
     if (!write) return [was, is, NOT_YET]
@@ -267,9 +281,9 @@ export async function count(db: Pool, c: Count, write: boolean, github: Fetch) {
   })
 }
 /** One that saves nothing in our file goes back to its sender. */
-export const useless = (db: Pool, id: string, write: boolean) =>
+export const useless = (db: Pool, id: string, write: boolean, sha?: string) =>
   run(db, write, async (sql) => {
-    const { held } = await toCount(sql, id, write)
+    const { held } = await toCount(sql, id, write, sha)
     if (!held) throw new Refused(`${id} 已经公开了，要撤下来用 failed`)
     const reason = '收录版里这一间已经一样快，或者更快，并进来不省帧'
     if (write)
@@ -361,7 +375,7 @@ export async function move(db: Pool, { id, chapter, file, sha }: Move, write: bo
 }
 
 /** A file that the simulator let through and that waits for this, or one that is on the list. */
-async function toCount(sql: PoolClient, id: string, write: boolean) {
+async function toCount(sql: PoolClient, id: string, write: boolean, sha?: string) {
   const [row] = (
     await sql.query(
       `select id,stage,sha,body,chapter,d,log from atelier_desk.submissions
@@ -373,6 +387,7 @@ async function toCount(sql: PoolClient, id: string, write: boolean) {
   const held = row.stage === 'waiting' && simulatedOf(row.log)?.is === 'passed'
   if (!held && row.stage !== 'listed')
     throw new Refused(`${id} ${STAGES[row.stage as Exclude<Stage, 'listed'>]}，还不能算`)
+  if (sha !== undefined) sameFile(row, sha)
   return { row, held }
 }
 

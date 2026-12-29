@@ -307,6 +307,7 @@ export async function judge(
     const heard = (id: string) => (s: string) =>
       appendFileSync(join(folder, 'judge.log'), `${now()} ${id}\n${s.trimEnd()}\n\n`)
     const officials = new Map<string, Ran>()
+    const blocked = new Map<string, string>()
     /** What is written down about one that gets through, and what else that changes. */
     const passed = { what: hold ? 'passed' : 'listed', sim: c.version } as const
     const LISTED = hold ? '' : ",stage='listed',listed=now(),played=false"
@@ -316,7 +317,12 @@ export async function judge(
       const row: Row | undefined = (await sql.query(find, [id])).rows[0]
       if (!row) continue
       try {
-        const { v, made, right } = await look(row)
+        const result = await look(row)
+        if (!result) {
+          say(`  ${id}：${row.chapter} 的官方版没核成，下次再核。`)
+          continue
+        }
+        const { v, made, right, ran } = result
         const done = write
           ? await settle(row, v, made, right)
           : v.is === 'passed'
@@ -325,7 +331,7 @@ export async function judge(
               : '会进列表'
             : '会记下原因，留在待审'
         say(
-          `  ${id}：${v.is === 'passed' ? '通过，' : v.is !== 'unsure' ? '没通过，' : v.why === 'glitch' ? '' : '没核成，'}${right ? `${righted(right.time)}，${write ? '改过来了' : '会改过来'}` : told(v)}。${done}`,
+          `  ${id}：${v.is === 'passed' ? '通过，' : v.is !== 'unsure' ? '没通过，' : v.why === 'glitch' ? '' : '没核成，'}${right ? `${righted(right.time)}，${write ? '改过来了' : '会改过来'}` : told(v, ran)}。${done}`,
         )
       } catch (e) {
         if (e instanceof Refused) throw e
@@ -337,9 +343,13 @@ export async function judge(
     }
     for (const line of await aside()) say(line)
     if (!write) say('还没有写。看过没问题，在后面加上 --write 再跑一遍。')
-    if (wrong) throw new Refused(`有 ${wrong} 份没核完`)
+    const errors = [...blocked.values()]
+    if (wrong) errors.push(`有 ${wrong} 份没核完`)
+    if (errors.length) throw new Refused(errors.join('\n'))
 
-    async function look(row: Row): Promise<{ v: Verdict; made?: FromFile; right?: Retimed }> {
+    async function look(
+      row: Row,
+    ): Promise<{ v: Verdict; made?: FromFile; right?: Retimed; ran?: Ran } | undefined> {
       const known = await knownOf(sql, github)
       const away = (e: unknown) => {
         throw e instanceof Problem && e.status >= 500 ? new Refused('官方仓库这会儿连不上，下次再核') : e
@@ -354,19 +364,23 @@ export async function judge(
         const f = asPlayed(chapter, lines, o)
         return { ...f.reads, [name]: f.lines }
       }
+      if (blocked.has(key)) return
       if (!officials.has(key)) {
         const ran = await play(c, name, files(o.lines), heard(`官方 ${key}`), caps)
-        // Then it is not about the file. Nothing is written down, and the next time it is tried again.
-        if ('failed' in ran && ran.failed !== 'cut')
-          throw new Refused(
-            `连 ${chapter} 的官方版都放不了，是模拟器这边的事。看 ${join(folder, 'judge.log')}`,
-          )
+        if ('failed' in ran && ran.failed !== 'cut') {
+          const why = `连 ${chapter} 的官方版都放不了，是模拟器这边的事。看 ${join(folder, 'judge.log')}`
+          // A worker that gives no answer may be broken for every chapter.
+          if (ran.failed === 'silent') throw new Refused(why)
+          // Leave this official revision for the next run. Report the failure after the others.
+          blocked.set(key, why)
+          return
+        }
         officials.set(key, ran)
       }
       const ran = await play(c, name, files(r.lines), heard(row.id), caps)
       const v = verdict(chapter, officials.get(key)!, ran, r.says, base.timing, r.had)
       const right = v.is === 'mistimed' ? await retime(row, r, v, known).catch(away) : undefined
-      return right ? { v: { is: 'passed' }, made: right.made, right } : { v, made }
+      return right ? { v: { is: 'passed' }, made: right.made, right } : { v, made, ran }
     }
     /** All of it or nothing. Reviewers decide one after the other, and this counts as one of them. */
     async function change<T>(

@@ -175,11 +175,19 @@ const WHAT: Record<string, string> = {
   gem: '宝石',
 }
 /** The only sentences that come of what a program said. A room is let through when it looks like the name of one. */
-export function told(v: Verdict): string {
+export function told(v: Verdict, sent?: Ran): string {
   const at = (room?: string) => (room && /^[\w-]{1,30}$/.test(room) ? room : '')
   switch (v.is) {
-    case 'passed':
+    case 'passed': {
+      const parts = sent && !('failed' in sent) ? sent.parts : []
+      const end = parts.at(-1)
+      if (!end) return '计时对得上'
+      const notes: string[] = []
+      if (!end.over && end.detail === LAST_SCENE) notes.push('放到结尾过场，剩下的按键和官方版一样')
+      if (parts.some((p) => p.deaths.length)) notes.push('死亡都在官方版也死过的房间')
+      if (notes.length || !end.over) return [...notes, '计时对得上'].join('，')
       return '从头放到尾，没死，计时对得上'
+    }
     case 'dead':
       return at(v.room) ? `死在 ${at(v.room)}，进房后第 ${v.frame} 帧` : '半路死了'
     case 'unfinished':
@@ -286,8 +294,9 @@ export function withTime(text: string, kind: Kind, frames: number): string | und
     return m && !m[1] && (m[2].toLowerCase() === 'filetime') === (kind === '文件计时')
   })
   if (at < 0) return undefined
+  // Keep leading zeros with the opening parenthesis so asSent can restore the exact original digits.
   parts[at] = parts[at].replace(
-    /^([^:]*:\s*)[\d:.]+(\s*\()\d+/,
+    /^([^:]*:\s*)[\d:.]+(\s*\(0*)\d+/,
     (_, before: string, open: string) => before + clock(frames) + open + frames,
   )
   return parts.join('')

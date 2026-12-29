@@ -690,19 +690,31 @@ test('files that wait', async (t) => {
     eq((await run()).length, 1)
     await put(id, 'withdrawn')
   })
-  await t.test('nothing is written when it is not the fault of the file', async () => {
+  await t.test('a broken official file waits without blocking another chapter', async () => {
     const id = await send(faster('8C', 1, 1), 'Kai')
     const other = await send(faster('8B', 1, 1), 'Kai')
+    // Even when the clock has not moved, the broken one must come first.
+    await host.query("update atelier_desk.submissions set sent=sent-interval '1 second' where id=$1", [id])
     const before = await row(id)
-    await assert.rejects(run(), /连 8C 的官方版都放不了，是模拟器这边的事/)
-    eq(await row(id), before)
-    await put(id, 'withdrawn')
+    const untouched = await row(other)
     repo.down = true
-    await assert.rejects(run(), Refused)
-    repo.down = false
-    eq((await row(other)).log.length, 1)
-    eq((await run()).length, 1)
-    eq((await row(other)).stage, 'listed')
+    try {
+      await assert.rejects(run({ only: [other] }), Refused)
+    } finally {
+      repo.down = false
+    }
+    eq(await row(other), untouched)
+
+    // A retry must still report the broken chapter, without judging the good one twice.
+    const broken = /连 8C 的官方版都放不了，是模拟器这边的事/
+    await assert.rejects(run(), broken)
+    const first = await row(other)
+    eq(await row(id), before)
+    await assert.rejects(run(), broken)
+    eq(await row(id), before)
+    eq(await row(other), first)
+    await put(id, 'withdrawn')
+    eq([first.stage, first.rev, first.log.map((e: Event) => e.what)], ['listed', 2, ['sent', 'listed']])
   })
   await t.test(
     'changed while it was played, an account that is blocked, two at once, and the switch',

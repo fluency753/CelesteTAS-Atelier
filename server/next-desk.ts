@@ -108,7 +108,7 @@ export const COME_BACK = `update atelier_desk.submissions set stage='listed',rev
  *  one changes is changed by the better one too, on rooms that were the same. One that ran in the real game stays
  *  until the better one did, and one that is in our file until the better one is: the sync looks for it. For one that
  *  was made on our file the rooms are those in there. */
-export const ASIDE = `select distinct on (a.id) a.id,a.played,a.listed,b.id as "to"
+export const ASIDE = `select distinct on (a.id) a.id,a.rev,a.played,a.listed,b.id as "to",b.rev as "toRev"
   from atelier_desk.submissions a join atelier_desk.submissions b
     on b.owner=a.owner and b.chapter=a.chapter and b.id<>a.id and b.stage='listed' and b.kind='tas'
   where a.stage='listed' and a.kind='tas' and (b.played or not a.played)
@@ -129,14 +129,26 @@ export const ASIDE = `select distinct on (a.id) a.id,a.played,a.listed,b.id as "
 /** Puts them aside, and says which. Only while nobody else decides on anything. */
 export async function putAside(sql: Pick<PoolClient, 'query'>, at: string) {
   type Gone = { id: string; to: string; listed: Date; played: boolean }
-  const rows = (await sql.query(ASIDE)).rows as Gone[]
-  for (const { id, to, listed, played } of rows)
-    await sql.query(
+  const rows = (await sql.query(ASIDE)).rows as (Gone & { rev: number; toRev: number })[]
+  const gone: Gone[] = []
+  // Either file can change after the selection. Both stay as they are from here until this is written down, and they
+  // are locked in the order in which `played` does it, or the two would wait for each other.
+  const ids = [...new Set(rows.flatMap((r) => [r.id, r.to]))]
+  const still = await sql.query(
+    "select id,rev from atelier_desk.submissions where id=any($1) and stage='listed' order by id for update",
+    [ids],
+  )
+  const now = new Map((still.rows as { id: string; rev: number }[]).map((r) => [r.id, r.rev]))
+  for (const { id, to, listed, played, rev, toRev } of rows) {
+    if (now.get(id) !== rev || now.get(to) !== toRev) continue
+    const { rowCount } = await sql.query(
       `update atelier_desk.submissions set stage='withdrawn',listed=null,played=false,rev=rev+1,log=log||$2::jsonb
-       where id=$1`,
-      [id, JSON.stringify({ at, what: 'replaced', to, listed, played })],
+       where id=$1 and rev=$3 and stage='listed'`,
+      [id, JSON.stringify({ at, what: 'replaced', to, listed, played }), rev],
     )
-  return rows
+    if (rowCount) gone.push({ id, to, listed, played })
+  }
+  return gone
 }
 
 /** What is kept about one submission besides its columns. After it was withdrawn only `entry` with the

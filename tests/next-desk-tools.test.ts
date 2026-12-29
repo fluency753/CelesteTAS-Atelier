@@ -205,9 +205,9 @@ test('what visitors sent in: the commands, their account and the backup', async 
   const origin = 'http://localhost:5175'
   const app = makeApp(new DB(host), origin, users, repo.fetch)
   const cookies = new Map<string, string>()
-  const ask = async <T>(who: string, path: string, body?: object) => {
+  const ask = async <T>(who: string, path: string, body?: object, method = body ? 'POST' : 'GET') => {
     const res = await app.request(path[0] === '/' ? path : '/api/next/' + path, {
-      method: body ? 'POST' : 'GET',
+      method,
       headers: { origin, 'content-type': 'application/json', cookie: cookies.get(who) ?? '' },
       body: body && JSON.stringify(body),
     })
@@ -886,6 +886,60 @@ test('what visitors sent in: the commands, their account and the backup', async 
     await host.query('delete from atelier_next.tracks')
     await host.query('delete from atelier_desk.submissions where id=$1', [id])
   })
+  for (const command of ['played', 'failed', 'count', 'count 0']) {
+    await t.test(command + ': the same number, a different file', async (t) => {
+      const id = await decide(await file('8B', 'r-02', 1), true)
+      t.after(async () => {
+        await host.query('delete from atelier_desk.submissions where id=$1', [id])
+      })
+      const dir = join(empty(), 'x')
+      await waiting(mine, dir)
+      const list = JSON.parse(readFileSync(join(dir, '清单.json'), 'utf8')) as Record<string, string>[]
+      const old = list.find((item) => item.编号 === id)!['SHA-256']
+      eq(old, hash(faster('8B', 'r-02', 1)))
+
+      // The sender replaces it before the results for the exported file come in.
+      const why = '第 2 间房对不上'
+      await failed(mine, id, why, true)
+      const text = faster('8B', 'r-02', 2)
+      const form = {
+        kind: 'tas',
+        text,
+        by: 'Player C',
+        how: '早 2 帧起跳',
+        how_en: 'Jumps two frames earlier',
+        rev: (await row(id)).rev,
+      }
+      eq((await ask('Lin', `submissions/${id}`, form, 'PUT')).status, 200)
+      const current = hash(text)
+      eq((await row(id)).sha, current)
+      assert.notEqual(current, old)
+      if (command.startsWith('count')) {
+        const event = JSON.stringify({ at: day(4), what: 'passed', sim: 'paper-1' })
+        await host.query('update atelier_desk.submissions set log=log||$2::jsonb where id=$1', [id, event])
+      } else await decide(id, true)
+
+      const tell = (sha: string, write: boolean) => {
+        if (command === 'played') return played(mine, [id], write, sha)
+        if (command === 'failed') return failed(mine, id, why, write, sha)
+        if (command === 'count 0') return useless(mine, id, write, sha)
+        const c = { id, rooms: ['r-02'], frames: 1, into: '官方版', on: '官方版', sha }
+        return count(host, c, write, repo.fetch)
+      }
+      await quiet(async () => {
+        const changed = new RegExp(`^${id} 现在的文件是 ${current.slice(0, 12)}，不是 ${old.slice(0, 12)}`)
+        await refused(tell(old, true), changed)
+        await refused(tell(old.slice(0, 12), false), changed)
+        await refused(tell(current.slice(0, 11), true), /SHA-256/)
+        eq((await tell(current.slice(0, 12), false)).at(-1), NOT_YET)
+        if (command === 'played') await refused(played(mine, [id, one], true, current), /一条/)
+      })
+      const before = (await row(id)).rev
+      await tell(current, true)
+      eq((await row(id)).rev, before + 1)
+    })
+  }
+
   await t.test('nobody else sees it before it is counted', async () => {
     const id = await file('8B', 'r-02', 2)
     const event = JSON.stringify({ at: day(4), what: 'passed', sim: 'paper-1' })
