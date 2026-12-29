@@ -970,7 +970,7 @@ export function mount(el: HTMLElement, compared: Compared[], o: Options) {
       const [none, shown] = A.route ? [B, A] : [A, B]
       return t`${none.short}${none.unreached ? t`没走到这间房` : t`还没导出路线`}，图里只有${shown.short}。按键照样能比。`
     }
-    if (place.never) return t`这间房没有路线，只能看按键。`
+    if (place.never || (solo && !find('official'))) return t`这间房没有路线，只能看按键。`
     return solo ? t`官方现在这一版的路线还没导出，先只看按键。` : t`选的这两版的路线还没导出，先只比按键。`
   }
   async function choose(quiet = false) {
@@ -1070,10 +1070,9 @@ export function mount(el: HTMLElement, compared: Compared[], o: Options) {
     if (quiet && !a && !find('new')) solo = true
     // The version it was made from, unless only today's can be drawn.
     const old = !o.today && find('new') && (find('base')?.route || !find('official')?.route)
-    picked = [
-      has(a) || has(place.against) || (old && has('base')) || 'official',
-      has(b) || has('new') || 'official',
-    ]
+    // A room that the official file has no longer: then the first there is.
+    const some = has('official') || place.versions[0]?.id || 'official'
+    picked = [has(a) || has(place.against) || (old && has('base')) || some, has(b) || has('new') || some]
     const routed = place.versions.filter((v) => v.route)
     const plain = place.versions.filter((v) => !v.route)
     const group = (label: string, ways: Way[]) => {

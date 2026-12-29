@@ -150,18 +150,16 @@ export function match(x: string[], y: string[]): Match {
   return { a: back, b: m }
 }
 
-/**
- * One side of the two lists. A line counts as changed when its frame count or its keys differ from the
- * line across. Unchanged stretches are folded unless `whole` is set.
- */
-export function list(
-  el: HTMLElement,
-  side: Book,
-  other: Book,
-  m: Int32Array,
-  numbers: number[] | null,
-  whole: boolean,
-) {
+/** The lines that are no keys but do something, each with the frame that it stands before. */
+const commands = ({ rows, keys }: Book) =>
+  rows.flatMap(({ text, start }, row) => {
+    const what = text.replace(/\s+/g, '').toUpperCase()
+    if (start >= 0 || !what || /^(#|\*\*\*)/.test(what) || INP.test(text)) return []
+    return [{ row, what, at: rows.slice(row).find((r) => r.start >= 0)?.start ?? keys.length }]
+  })
+/** Which lines of one side are not on the other one. Of keys, when their frame count or the keys differ from the line
+ *  across. Of commands, when the same one is not at the same place there: SkipInput,3 is not SkipInput,6. */
+export function differs(side: Book, other: Book, m: Int32Array): boolean[] {
   const owner = new Int32Array(other.keys.length).fill(-1)
   other.rows.forEach((r, i) => {
     for (let k = r.start; k >= 0 && k < r.end; k++) owner[k] = i
@@ -172,6 +170,39 @@ export function list(
     const j = owner[m[start]]
     return j >= 0 && count(other.rows[j].text) !== count(text)
   })
+  const back = new Int32Array(other.keys.length).fill(-1)
+  m.forEach((v, i) => {
+    if (v >= 0) back[v] = i
+  })
+  /** The place across from the one before frame `p`. -1: all around it is different. */
+  const across = (to: Int32Array, p: number, end: number) =>
+    to[p] >= 0 ? to[p] : to[p - 1] >= 0 ? to[p - 1] + 1 : p === 0 ? 0 : p === to.length ? end : -1
+  const theirs = commands(other)
+  // Before one and the same frame they are in the same order too.
+  let last = { at: -1, next: 0 }
+  for (const { row, what, at } of commands(side)) {
+    const there = across(m, at, other.keys.length)
+    const i = theirs.findIndex((c, k) => {
+      if (c.what !== what || (c.at === last.at && k < last.next)) return false
+      const here = across(back, c.at, side.keys.length)
+      return there === c.at || here === at || (there < 0 && here < 0)
+    })
+    if (i < 0) changed[row] = true
+    else last = { at: theirs.splice(i, 1)[0].at, next: i }
+  }
+  return changed
+}
+
+/** One side of the two lists. Unchanged stretches are folded unless `whole` is set. */
+export function list(
+  el: HTMLElement,
+  side: Book,
+  other: Book,
+  m: Int32Array,
+  numbers: number[] | null,
+  whole: boolean,
+) {
+  const changed = differs(side, other, m)
   const near = (i: number) => whole || changed[i] || changed[i - 1] || changed[i + 1]
   const out: HTMLElement[] = []
   const add = (n: string, text: string, is: boolean, act: string) => {

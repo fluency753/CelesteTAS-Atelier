@@ -308,6 +308,17 @@ try {
     await p.locator('#again').click()
     await cp.waitFor()
     eq([await whole(), await cp.isDisabled()], ['#lvl_r-02', false])
+    // The official file has this room no longer, and all that is left is how it was played before.
+    const gone = await answer<Entry>('3a-r-02-lead.json')
+    const [place] = gone.compare
+    const was = place.versions.find((v) => v.id === 'official')!
+    place.versions = [{ ...was, id: 'base', name: '官方版（底稿）', route: undefined }]
+    await p.route('**/api/next/3a-r-02-lead.json*', (route) => route.fulfill({ json: gone }))
+    await go(p, '/#3a-r-02-lead')
+    await done.waitFor()
+    eq(await p.locator('#nort').innerText(), '这间房没有路线，只能看按键。')
+    assert.match(await p.locator('#ta').innerText(), /\d,\w/)
+    eq(await cp.innerText(), '复制整间 r-02 的按键')
     assert.ok(
       errors.splice(lost).every((x) => /Failed to load|ERR_FAILED|NetworkError|access control/i.test(x)),
     )

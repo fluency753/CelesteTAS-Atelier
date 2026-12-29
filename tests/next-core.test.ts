@@ -19,7 +19,7 @@ import {
   type Update,
   type Version,
 } from '../next/core.js'
-import { action, fromText, match } from '../next/keys.js'
+import { action, differs, fromText, match } from '../next/keys.js'
 import { here, zone } from '../next/time.js'
 import type { Batch, Spot } from '../next/api.js'
 import { sameAs } from '../scripts/next-build.js'
@@ -524,6 +524,36 @@ test('keys in words, and how two versions line up', () => {
   eq([a.count, a.rows[1]], [10, { text: '2,R,J', start: 3, end: 5 }])
   eq([...match(a.keys, b.keys).b], [0, 1, 2, 3, 5, 6, 7, 8])
   eq([...match(a.keys, b.keys).a], [0, 1, 2, 3, -1, 4, 5, 6, 7])
+})
+
+test('which lines differ: keys, and commands between them', () => {
+  /** Those of both sides that are not on the other one. */
+  const both = (x: string[], y: string[]) => {
+    const [a, b] = [fromText(x), fromText(y)]
+    const m = match(a.keys, b.keys)
+    const only = (rows: string[], is: boolean[]) => rows.filter((_, i) => is[i])
+    return [only(x, differs(a, b, m.a)), only(y, differs(b, a, m.b))]
+  }
+  const wait = (n: number) => ['5,R', `SkipInput,${n}`, '2,L']
+  eq(both(wait(3), wait(6)), [['SkipInput,3'], ['SkipInput,6']], 'the keys around them are the same')
+  eq(both(wait(3), ['5,R', 'skipinput, 3', '2,L']), [[], []], 'only written in another way')
+  eq(both(wait(3), ['5,R', '2,L']), [['SkipInput,3'], []], 'one side does not have it')
+  eq(both(wait(3), ['5,R', '2,L', 'SkipInput,3']), [['SkipInput,3'], ['SkipInput,3']], 'at another place')
+  eq(both(['5,R', '# here', '', '***', '2,L'], ['5,R', '2,L']), [[], []], 'these do nothing')
+  // The keys before or after it are others. It is the same one still, wherever its frame is by now.
+  eq(both(['Set,A,1', ...wait(3)], ['Set,A,1', '4,R', 'SkipInput,3', '2,L']), [['5,R'], ['4,R']])
+  eq(both(['5,R', 'Set,A,1', '9,U', '2,L'], ['5,R', 'Set,A,1', '9,D', '2,L']), [['9,U'], ['9,D']])
+  eq(both(['1,U', 'Set,A,1', '1,U'], ['1,D', 'Set,A,1', '1,D']), [
+    ['1,U', '1,U'],
+    ['1,D', '1,D'],
+  ])
+  eq(
+    both(['Set,A,1', 'Set,A,2', '2,L'], ['Set,A,2', 'Set,A,1', '2,L']),
+    [['Set,A,2'], ['Set,A,1']],
+    'the order counts',
+  )
+  // Every one there stands for one here.
+  eq(both(['5,R', 'Set,A,1', 'Set,A,1'], ['5,R', 'Set,A,1']), [['Set,A,1'], []])
 })
 
 test('the times of what came in follow on from each other in the order in which it is told', () => {
