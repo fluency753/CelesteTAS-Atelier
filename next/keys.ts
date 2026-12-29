@@ -150,41 +150,91 @@ export function match(x: string[], y: string[]): Match {
   return { a: back, b: m }
 }
 
+const spelled = (line: string) => line.replace(/\s+/g, '').toUpperCase()
+/** All but the empty lines, the comments and where a debugger stops. */
+const works = (line: string) => !/^(#|\*\*\*|$)/.test(spelled(line))
+
+/** How much of both sides can be compared: so many rows, and so many frames. What comes after that she never got to on
+ *  one of them, so it is neither the same nor different. */
+export type Reach = { rows: [a: number, b: number]; frames: [a: number, b: number] }
+/** `ends`: whether she dies on that side or stays in the room. */
+export function reach(a: Book, b: Book, ends: [a: boolean, b: boolean]): Reach {
+  const books = [a, b]
+  const rows: Reach['rows'] = [a.rows.length, b.rows.length]
+  const frames: Reach['frames'] = [a.keys.length, b.keys.length]
+  for (const k of [0, 1]) {
+    if (!ends[k]) continue
+    const [mine, theirs] = [books[k], books[1 - k]]
+    const last = mine.rows.findLastIndex((r) => r.start >= 0)
+    const [p, q] = [mine, theirs].map((b) => b.rows.flatMap(({ text }, i) => (works(text) ? [i] : [])))
+    const left = p.filter((i) => i > last).length
+    let same = 0
+    const from = (list: number[], book: Book) => spelled(book.rows[list[list.length - 1 - same]].text)
+    while (same < p.length && same < q.length && from(p, mine) === from(q, theirs)) same++
+    /** The line on which it ends, on the other side. */
+    let twin = same > left ? q[q.length - 1 - left] : -1
+    let row = theirs.rows.length
+    if (left > same) {
+      // It has other keys after that as well. The same line at about the same time, or whatever the other one does then.
+      const line = mine.rows[last]
+      const far = (i: number) => Math.abs(theirs.rows[i].start - line.start)
+      const [near = -1] = q
+        .filter((i) => line && theirs.rows[i].start >= 0 && far(i) <= 30)
+        .filter((i) => spelled(theirs.rows[i].text) === spelled(line.text))
+        .sort((x, y) => far(x) - far(y))
+      twin = near
+      const late = theirs.rows.findIndex((r) => r.start >= 0 && r.start + r.end >= 2 * mine.keys.length)
+      row = twin >= 0 ? twin + 1 : late < 0 ? row : late
+      if (same) row = Math.min(row, q[q.length - same])
+    } else if (left) row = left < q.length ? q[q.length - 1 - left] + 1 : 0
+    let frame = theirs.rows.slice(row).find((r) => r.start >= 0)?.start ?? theirs.keys.length
+    // Here that line is pressed for longer.
+    if (twin >= 0 && theirs.rows[twin].start >= 0)
+      frame = Math.min(frame, theirs.rows[twin].start + mine.keys.length - mine.rows[last].start)
+    if (left) rows[k] = Math.min(rows[k], last + 1)
+    rows[1 - k] = Math.min(rows[1 - k], row)
+    frames[1 - k] = Math.min(frames[1 - k], frame)
+  }
+  return { rows, frames }
+}
+
 /** The lines that are no keys but do something, each with the frame that it stands before. */
-const commands = ({ rows, keys }: Book) =>
-  rows.flatMap(({ text, start }, row) => {
-    const what = text.replace(/\s+/g, '').toUpperCase()
-    if (start >= 0 || !what || /^(#|\*\*\*)/.test(what) || INP.test(text)) return []
-    return [{ row, what, at: rows.slice(row).find((r) => r.start >= 0)?.start ?? keys.length }]
+const commands = ({ rows, keys }: Book, until: number) =>
+  rows.slice(0, until).flatMap(({ text, start }, row) => {
+    if (start >= 0 || !works(text) || INP.test(text)) return []
+    const at = rows.slice(row).find((r) => r.start >= 0)?.start ?? keys.length
+    return [{ row, what: spelled(text), at }]
   })
 /** Which lines of one side are not on the other one. Of keys, when their frame count or the keys differ from the line
- *  across. Of commands, when the same one is not at the same place there: SkipInput,3 is not SkipInput,6. */
-export function differs(side: Book, other: Book, m: Int32Array): boolean[] {
+ *  across. Of commands, when the same one is not at the same place there: SkipInput,3 is not SkipInput,6.
+ *  `m` and `back`: the frames that match, there and back. `until`: the rows to compare on both sides. */
+export function differs(
+  side: Book,
+  other: Book,
+  [m, back]: [Int32Array, Int32Array],
+  until: [here: number, there: number] = [side.rows.length, other.rows.length],
+): boolean[] {
   const owner = new Int32Array(other.keys.length).fill(-1)
   other.rows.forEach((r, i) => {
     for (let k = r.start; k >= 0 && k < r.end; k++) owner[k] = i
   })
-  const changed = side.rows.map(({ text, start, end }) => {
-    if (start < 0) return false
+  const changed = side.rows.map(({ text, start, end }, row) => {
+    if (start < 0 || row >= until[0]) return false
     for (let i = start; i < end; i++) if (m[i] < 0 && side.keys[i] !== AUTO) return true
     const j = owner[m[start]]
     return j >= 0 && count(other.rows[j].text) !== count(text)
   })
-  const back = new Int32Array(other.keys.length).fill(-1)
-  m.forEach((v, i) => {
-    if (v >= 0) back[v] = i
-  })
   /** The place across from the one before frame `p`. -1: all around it is different. */
   const across = (to: Int32Array, p: number, end: number) =>
     to[p] >= 0 ? to[p] : to[p - 1] >= 0 ? to[p - 1] + 1 : p === 0 ? 0 : p === to.length ? end : -1
-  const theirs = commands(other)
+  const theirs = commands(other, until[1])
   // Before one and the same frame they are in the same order too.
   let last = { at: -1, next: 0 }
-  for (const { row, what, at } of commands(side)) {
-    const there = across(m, at, other.keys.length)
+  for (const { row, what, at } of commands(side, until[0])) {
+    const there = across(m, at, back.length)
     const i = theirs.findIndex((c, k) => {
       if (c.what !== what || (c.at === last.at && k < last.next)) return false
-      const here = across(back, c.at, side.keys.length)
+      const here = across(back, c.at, m.length)
       return there === c.at || here === at || (there < 0 && here < 0)
     })
     if (i < 0) changed[row] = true
@@ -193,16 +243,17 @@ export function differs(side: Book, other: Book, m: Int32Array): boolean[] {
   return changed
 }
 
-/** One side of the two lists. Unchanged stretches are folded unless `whole` is set. */
+/** One side of the two lists. Unchanged stretches are folded unless `whole` is set, and so is what she never got to. */
 export function list(
   el: HTMLElement,
   side: Book,
   other: Book,
-  m: Int32Array,
+  m: [Int32Array, Int32Array],
+  until: [here: number, there: number],
   numbers: number[] | null,
   whole: boolean,
 ) {
-  const changed = differs(side, other, m)
+  const changed = differs(side, other, m, until)
   const near = (i: number) => whole || changed[i] || changed[i - 1] || changed[i + 1]
   const out: HTMLElement[] = []
   const add = (n: string, text: string, is: boolean, act: string) => {
@@ -220,7 +271,7 @@ export function list(
     }
     out.push(s)
   }
-  for (let i = 0; i < side.rows.length;) {
+  for (let i = 0; i < until[0];) {
     if (near(i)) {
       const { text } = side.rows[i]
       const p = INP.exec(text)
@@ -230,10 +281,12 @@ export function list(
       continue
     }
     let k = i
-    while (k < side.rows.length && !near(k)) k++
+    while (k < until[0] && !near(k)) k++
     add('', t`… 相同 ${k - i} 行`, false, '')
     i = k
   }
+  const rest = side.rows.length - until[0]
+  if (rest) add('', t`… 没走到 ${rest} 行`, false, '')
   el.classList.toggle('nonum', !numbers)
   el.replaceChildren(...out)
 }

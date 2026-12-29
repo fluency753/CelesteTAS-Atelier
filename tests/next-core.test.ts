@@ -19,7 +19,7 @@ import {
   type Update,
   type Version,
 } from '../next/core.js'
-import { action, differs, fromText, match } from '../next/keys.js'
+import { action, book, differs, fromText, match, reach } from '../next/keys.js'
 import { here, zone } from '../next/time.js'
 import type { Batch, Spot } from '../next/api.js'
 import { sameAs } from '../scripts/next-build.js'
@@ -532,7 +532,7 @@ test('which lines differ: keys, and commands between them', () => {
     const [a, b] = [fromText(x), fromText(y)]
     const m = match(a.keys, b.keys)
     const only = (rows: string[], is: boolean[]) => rows.filter((_, i) => is[i])
-    return [only(x, differs(a, b, m.a)), only(y, differs(b, a, m.b))]
+    return [only(x, differs(a, b, [m.a, m.b])), only(y, differs(b, a, [m.b, m.a]))]
   }
   const wait = (n: number) => ['5,R', `SkipInput,${n}`, '2,L']
   eq(both(wait(3), wait(6)), [['SkipInput,3'], ['SkipInput,6']], 'the keys around them are the same')
@@ -554,6 +554,52 @@ test('which lines differ: keys, and commands between them', () => {
   )
   // Every one there stands for one here.
   eq(both(['5,R', 'Set,A,1', 'Set,A,1'], ['5,R', 'Set,A,1']), [['Set,A,1'], []])
+})
+
+test('what she never got to is neither the same nor different', () => {
+  /** The same lines, of which only the first frames were pressed. */
+  const dies = (lines: string[], frames: number) => {
+    const { b, put } = book(lines)
+    for (const [i, line] of lines.entries()) {
+      const [n, ...keys] = line.split(',')
+      if (!(+n > 0) || !frames) continue
+      put(i, Math.min(+n, frames), keys.join(','))
+      frames -= Math.min(+n, frames)
+    }
+    return b
+  }
+  /** What is different on both sides, and how many lines there are at the end that she never got to. */
+  const both = (x: string[], y: string[], frames: number, turned = false) => {
+    const sides = turned ? [dies(y, frames), fromText(x)] : [fromText(x), dies(y, frames)]
+    const [a, b] = sides
+    const till = reach(a, b, turned ? [true, false] : [false, true])
+    const m = match(a.keys.slice(0, till.frames[0]), b.keys.slice(0, till.frames[1]))
+    const out = [
+      [a, differs(a, b, [m.a, m.b], till.rows), till.rows[0]] as const,
+      [b, differs(b, a, [m.b, m.a], [till.rows[1], till.rows[0]]), till.rows[1]] as const,
+    ].map(([s, is, n]) => [s.rows.flatMap((r, i) => (is[i] ? [r.text] : [])), s.rows.length - n])
+    return turned ? out.reverse() : out
+  }
+  const ours = ['5,R', '3,J', '10,L', '# there', '2,X', '9']
+  const lead = ['4,R', ...ours.slice(1)]
+  for (const turned of [false, true]) {
+    const here = (...a: [string[], string[], number]) => both(...a, turned)
+    const only = [[['5,R'], 3], [['4,R'], 3]] // prettier-ignore
+    eq(
+      here(ours, lead, 13),
+      only,
+      'the line on which she dies is the same in both, the comment is not one of them',
+    )
+    eq(here(ours, lead, 17), only, 'at the end of a line')
+    eq(here(ours, lead, 24), [[['5,R'], 0], [['4,R'], 0]], 'on the last line') // prettier-ignore
+    eq(here(ours, lead, 5), [[['5,R'], 4], [['4,R'], 4]]) // prettier-ignore
+    eq(here(ours, ['4,R', '2,J', ...ours.slice(2)], 5), [[['5,R', '3,J'], 4], [['4,R', '2,J'], 4]]) // prettier-ignore
+    // The lead has other keys after that too, and nobody knows what they do.
+    eq(here(ours, ['4,R', '3,J', '10,L', '4,X', '7'], 13), [[['5,R'], 3], [['4,R'], 2]]) // prettier-ignore
+    eq(here([...ours, 'Set,A,1', '1'], [...lead, 'Set,A,1', '1'], 13), [[['5,R'], 5], [['4,R'], 5]], 'a command') // prettier-ignore
+  }
+  const [a, b] = [fromText(ours), fromText(lead)]
+  eq(reach(a, b, [false, false]), { rows: [6, 6], frames: [29, 28] }, 'both get out of the room')
 })
 
 test('the times of what came in follow on from each other in the order in which it is told', () => {

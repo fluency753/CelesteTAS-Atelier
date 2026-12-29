@@ -183,6 +183,7 @@ try {
     await go(p, '/#2b-r-01')
     eq(await picked(), ['official', 'new', true])
     eq(await p.locator('#pa option').allTextContents(), ['官方版（现在的）', '收录版'])
+    eq(await p.locator('#un').isVisible(), false, 'both get out of the room')
     await go(p, '/#2b-r-02')
     eq(await picked(), ['official', 'new', true])
     const [, , last] = await p.locator('#pa option').allTextContents()
@@ -1276,6 +1277,12 @@ try {
     eq(await p.locator('#nb').innerText(), '乙，这条线索')
     eq(await p.locator('#na').innerText(), '甲，收录版')
     assert.match(await p.locator('#what').innerText(), /乙死在第 39 帧。$/)
+    // What comes after that is on neither side the same or different. The line on which she dies is the same.
+    for (const side of ['#ta', '#tb']) {
+      const all = await p.locator(side + ' > span').evaluateAll((x) => x.map((e) => [e.className, e.querySelector('u')!.textContent!.trim()])) // prettier-ignore
+      eq(all.slice(-2), [['', '31,L,X'], ['m', '… 没走到 4 行']], side) // prettier-ignore
+    }
+    assert.match(await p.locator('#cap').innerText(), /，细的是没走到的，/)
     await p.locator('#fw').focus()
     // Keys do nothing until the browser has told that the picture came into view.
     const dies = p.locator('#lead').filter({ hasText: '乙死在第 39 帧' })

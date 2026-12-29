@@ -13,7 +13,7 @@ import {
 import { VEILS, areaOf, areas, type Areas } from './areas.js'
 import { flat, rooms, type Line } from './core.js'
 import { entity } from './entities.js'
-import { copy, fromText, list, match, pad, type Book, type Match } from './keys.js'
+import { copy, fromText, list, match, pad, reach, type Book, type Match } from './keys.js'
 import { ahead, moments } from './lead.js'
 import { LAG, PANEL, bodyOf, last, unpack, type Route } from './route.js'
 import { dated, recent, roomName } from './parts.js'
@@ -89,7 +89,7 @@ const HTML = `
 </div>
 <div id="keys" hidden>
 <h2 id="hd">${t`按键差在哪`}</h2>
-<p class="sub" id="cap">${t`一行是一份按键，从左到右是整间房。灰的两边一样，上色的不一样`}<span id="hs">${t`，上沿的短线是起跳。点一下跳过去`}</span>${t`。`}</p>
+<p class="sub" id="cap">${t`一行是一份按键，从左到右是整间房。灰的两边一样，上色的不一样`}<span id="un">${t`，细的是没走到的`}</span><span id="hs">${t`，上沿的短线是起跳。点一下跳过去`}</span>${t`。`}</p>
 <canvas id="strip" role="img" aria-label="${t`两份按键的对照条`}"></canvas>
 <div class="two" id="two"><div><h3 id="na"></h3><pre id="ta" tabindex="0" aria-label="${t`甲的按键`}"></pre></div>
 <div><h3 id="nb"></h3><pre id="tb" tabindex="0" aria-label="${t`乙的按键`}"></pre></div></div>
@@ -692,13 +692,16 @@ export function mount(el: HTMLElement, compared: Compared[], o: Options) {
       const other = k ? m!.b : m!.a
       const ink = k ? colour.red : colour.ink
       const y = k ? h / 2 + 5 * d : 4 * d
+      const kind = (i: number) => (i >= other.length ? 'never' : other[i] < 0 ? 'other' : 'same')
       for (const [s, e] of b.spans)
         for (let i = s; i < e;) {
           let j = i
-          while (j < e && other[j] < 0 === other[i] < 0) j++
-          g.fillStyle = other[i] < 0 ? ink : colour.wall
+          const is = kind(i)
+          while (j < e && kind(j) === is) j++
+          g.fillStyle = is === 'other' ? ink : colour.wall
           const gap = j === e ? Math.min(d, u * 0.5) : 0
-          g.fillRect(i * u, y, Math.max((j - i) * u - gap, 0.5), tall)
+          const thin = is === 'never' ? tall * 0.4 : 0
+          g.fillRect(i * u, y + thin, Math.max((j - i) * u - gap, 0.5), tall - 2 * thin)
           i = j
         }
       if (!both()) return
@@ -1019,7 +1022,10 @@ export function mount(el: HTMLElement, compared: Compared[], o: Options) {
     veils = areas(map?.ents ?? [])
     routes = map && (A.route || B.route) ? [A.route, B.route] : null
     const [a, b] = books()
-    m = match(a.keys, b.keys)
+    // Where she dies on one of them, there is nothing to compare with after that.
+    const ends = [A, B].map((v) => both() && !one && !!v.route!.over) as [boolean, boolean]
+    const { rows, frames } = reach(a, b, ends)
+    m = match(a.keys.slice(0, frames[0]), b.keys.slice(0, frames[1]))
     // With one route there is nothing to share, so all of it is in its own colour.
     near = both()
       ? [close(A.route!, B.route!), close(B.route!, A.route!)]
@@ -1051,8 +1057,9 @@ export function mount(el: HTMLElement, compared: Compared[], o: Options) {
     $('nb').textContent = t`乙，${B.short}`
     $('two').classList.toggle('one', one)
     $('ta').setAttribute('aria-label', one ? t`按键` : t`甲的按键`)
-    list($('ta'), a, b, m.a, A.numbers, one)
-    list($('tb'), b, a, m.b, B.numbers, false)
+    $('un').hidden = frames[0] === a.keys.length && frames[1] === b.keys.length
+    list($('ta'), a, b, [m.a, m.b], rows, A.numbers, one)
+    list($('tb'), b, a, [m.b, m.a], [rows[1], rows[0]], B.numbers, false)
     $('cps').textContent = ''
     $('hd').textContent = one ? t`这间房的按键` : t`按键差在哪`
     cp.textContent = one ? t`复制整间 ${place.room} 的按键` : t`复制乙整间 ${place.room} 的按键`

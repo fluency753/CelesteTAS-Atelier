@@ -471,6 +471,7 @@ export default {
   按键差在哪: 'Where the inputs differ',
   '一行是一份按键，从左到右是整间房。灰的两边一样，上色的不一样':
     'One row is one set of inputs, the whole room from left to right. Grey is the same in both, colour is different',
+  '，细的是没走到的': '. Thin is what one of them never reached',
   '，上沿的短线是起跳。点一下跳过去': '. Short lines on top are jumps. Click to go there',
   复制乙这间房的全部按键: 'Copy all inputs of B in this room',
   房间里两条路线的位置: 'Positions of the two routes in the room',
@@ -579,6 +580,7 @@ export default {
   '只管冲刺方向：': 'Dash direction only: ',
   '只管走动方向：': 'Move direction only: ',
   '… 相同 {} 行': '… {1} the same',
+  '… 没走到 {} 行': '… {1} not reached',
   /* ---------- areas.ts ---------- */
   镜头: 'Camera',
   望远镜: 'Lookout',
