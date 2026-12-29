@@ -217,6 +217,47 @@ try {
   }
   console.log('Two versions of a room: OK')
 
+  {
+    // One of ours with a short explanation: that stands first, and the full one is folded below it, word by word.
+    const short = { short: '落地就跳，不多等 1 帧。', short_en: 'Jump as you land.' }
+    const by = { name: 'socks', url: 'https://discord.com/channels/1/2/3' }
+    const set = async (more: object) => {
+      const q = `update atelier_next.entries set brief=brief-'{short,short_en,short_by}'::text[]||$1::jsonb where id='2b-r-01'` // prettier-ignore
+      await env.db.pool.query(q, [JSON.stringify(more)])
+      await env.db.pool.query('update atelier_next.state set rev=rev+1')
+    }
+    const [{ how }] = (await env.db.pool.query(`select brief->>'how' as how from atelier_next.entries where id='2b-r-01'`)).rows // prettier-ignore
+    for (const width of [1280, 390]) {
+      const p = await open('', width)
+      const head = () => p.locator('.hero').innerText()
+      await set({})
+      await go(p, '/#2b-r-01')
+      eq([await p.locator('.hero details').count(), (await head()).includes(how + '。')], [0, true])
+      await set(short)
+      await go(p, '/#c-2b')
+      const row = p.locator('.row').filter({ hasText: 'r-01' }).first()
+      eq(await row.locator('.how').innerText(), '落地就跳，不多等 1 帧')
+      await fits(p, 'a list with a short explanation')
+      await go(p, '/#2b-r-01')
+      eq(await p.locator('.hero .say').innerText(), short.short)
+      assert.ok(!(await head()).includes(how))
+      await p.locator('.hero summary').filter({ hasText: '详细说明' }).click()
+      eq(await p.locator('.hero details p').innerText(), how + '。')
+      await fits(p, 'the full explanation')
+      await go(p, '/?lang=en#2b-r-01')
+      eq(await p.locator('.hero .say').innerText(), short.short_en)
+      await p.locator('.hero summary').filter({ hasText: 'Full explanation' }).waitFor()
+      await set({ ...short, short_by: by })
+      await go(p, '/#2b-r-01')
+      eq(await p.locator('.hero .say a').getAttribute('href'), by.url)
+      assert.match(await p.locator('.hero .say').innerText(), /^落地就跳，不多等 1 帧。 socks 写的/)
+      await fits(p, 'the words of somebody else')
+      await p.context().close()
+    }
+    await set({})
+  }
+  console.log('A short explanation and the full one: OK')
+
   for (const width of [1280, 390]) {
     const p = await open('', width)
     await go(p, '/')

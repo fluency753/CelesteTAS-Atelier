@@ -55,6 +55,7 @@ import { baseline } from '../next/baselines.js'
 import { comments, forbidden, mostOf } from '../next/desk.js'
 import { KEYS, inside, readLeads, type Lead } from './next-leads.js'
 import { packs, type Packed } from './next-pack.js'
+import { shorten } from './next-short.js'
 import { complete, piece, put as putInto, type Under } from './next-split.js'
 import { wholeRuns } from './next-whole.js'
 
@@ -1448,6 +1449,7 @@ export async function build(
     chapters[i] = { ...c, run, zip, with: used, not, ...(gone && { gone }) }
   }
   const others = runs.filter((o) => !chapters.some((c) => c.id === o.id))
+  notes.push(...shorten(folder, entries, called, before.entries, (id) => !!before.sent?.has(id)))
   const all = { files: [...files.values()], tracks, maps }
   return { uploader, entries, chapters, others, ...all, zips, relabelled, stays, keeps, notes }
 }

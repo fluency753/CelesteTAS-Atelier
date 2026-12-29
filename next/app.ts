@@ -51,7 +51,7 @@ import {
   ext,
   few,
   here,
-  how,
+  gist,
   isOpen,
   key,
   marked,
@@ -146,7 +146,7 @@ function line(e: Head, inChapter: boolean, to: string) {
   const first = e.done_by ? t`已做成，见 ${titled(e.done_by)}` : e.gap && bare(e.gap, e.gap_en)
   const gap = first ? `<b>${t`${first}。`}</b>` : ''
   return `<li><div class="row" data-s="${tone(e)}"><a class="rm to" href="${to}">${inChapter ? '' : `<b>${short(e.chapter)}</b> `}${placeList(e.rooms)}${partOf(e)}</a>${saves(e)}
-<span class="how">${gap}${how(e)}</span><span class="meta">
+<span class="how">${gap}${gist(e)}</span><span class="meta">
 <span class="stc">${status(e.status, e.plays_through)}${marked(e.official)}</span>
 <span class="who">${credit(e)}</span>${stamp(e.uploaded)}</span></div></li>`
 }

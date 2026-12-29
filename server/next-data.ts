@@ -26,6 +26,11 @@ export type Brief = {
   how: string
   /** The same in English, by whoever sent it in. For ours it is in a list of its own: see next-words.ts. */
   how_en?: string
+  /** The gist of that in a sentence or two, in both languages. Only for our own, see scripts/next-short.ts. */
+  short?: string
+  short_en?: string
+  /** Whose words these are, when they are not ours, and where they are from. */
+  short_by?: { name: string; url: string }
   by: string[]
   /** The account that sent it in, for one that is not from our own list. */
   sender?: string

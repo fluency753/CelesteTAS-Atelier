@@ -61,6 +61,7 @@ import type { DB } from './store.js'
 const DAY = 86400e3
 const ABOUT =
   '《蔚蓝》TAS 优化点：做成的改动和线索。每条的完整内容在它的 json 网址。' +
+  'how 是怎么省的，说得最全；我们自己做成的，有的另有一两句的 short、short_en，带 short_by 的是别人的原话，写着是谁、在哪说的。' +
   'status：verified 实机验过，unverified 做成但还没过实机，lead 线索，带 done_by 的已经做成，写的是做成它的那一条。' +
   'official.state：unchanged 官方版这几间没变，base_changed 底稿变了，already_has_it 官方已有' +
   '（same_find：按键不同，但核过是同样的几帧），partly_has_it 官方只有其中几间，写在 rooms 里。' +

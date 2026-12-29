@@ -34,6 +34,11 @@ export type Head = {
   how: string
   /** English beside what is said in Chinese. Not there as long as nobody translated it. */
   how_en?: string
+  /** The gist of that in a sentence or two. Of our own, once somebody wrote it: always in both languages. */
+  short?: string
+  short_en?: string
+  /** Whose words these are, when they are not ours, and the message they are from. */
+  short_by?: { name: string; url: string }
   by: string[]
   /** The account that sent it in, when it came from a visitor and not from the list of our own. */
   sender?: string

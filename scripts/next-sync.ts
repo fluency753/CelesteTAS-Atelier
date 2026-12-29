@@ -33,8 +33,22 @@ const plain = (o: unknown): string =>
 const brief = (e: Entry): Brief => {
   const { id, chapter, rooms, part, order, frames, status, how, by, base, before, after } = e
   const { taken, alone, with: others, gap, gap_size, done_by, on, plays_through } = e
+  const { short, short_en, short_by } = e
   const all = { id, chapter, rooms, part, order, frames, status, how, by, base, before, after, taken }
-  return { ...all, alone, with: others, gap, gap_size, done_by, on, plays_through, split: e.split }
+  return {
+    ...all,
+    short,
+    short_en,
+    short_by,
+    alone,
+    with: others,
+    gap,
+    gap_size,
+    done_by,
+    on,
+    plays_through,
+    split: e.split,
+  }
 }
 const detail = (e: Entry): Detail => {
   const { detail, caught, flag, alone_note, checked_with, blocks, places, starts, download, tried, sure } = e
@@ -44,6 +58,9 @@ const NAMES: Record<string, string> = {
   rooms: '房间',
   status: '状态',
   how: '说明',
+  short: '短说明',
+  short_en: '短说明',
+  short_by: '短说明',
   by: '署名',
   frames: '帧数',
   part: '第几处',

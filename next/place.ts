@@ -14,6 +14,7 @@ import {
   esc,
   ext,
   here,
+  gist,
   how,
   link,
   moment,
@@ -341,6 +342,9 @@ export function placeOf(e: Place, crumb: string, view: View = {}, top?: string):
 <p class="sub" role="status" id="did"></p>`
     return card(color, label, first, button + take, all, e, own)
   }
+  /** With a full stop, unless it ends with something else already. */
+  const whole = (html: string, zh: string, en?: string) =>
+    html + (/[！？!?]$/.test((EN && en) || zh) ? '' : stop(zh, en))
   const near = others.map(link).join(t`、`)
   const met = e.compare.filter((r) => r.others.length)
   const shared = new Set(met.map((r) => r.room.split('#')[0]))
@@ -354,12 +358,18 @@ export function placeOf(e: Place, crumb: string, view: View = {}, top?: string):
     : t`收录版在${where}还有${others.length > 1 ? t`几` : t`另一`}处改动：${near}。下面的收录版里都有，画面从这一处开始放。`
   const say = e.sent_with
     ? t`和另外 ${e.sent_with.of - 1} 条<a href="#${esc(e.sent_with.whole)}">一起交的</a>，说明在总的那一页。`
-    : `${how(e)}${/[！？!?]$/.test((EN && e.how_en) || e.how) ? '' : stop(e.how, e.how_en)}${open(e.how, e.how_en)}`
+    : whole(how(e), e.how, e.how_en) + open(e.how, e.how_en)
+  const by = e.short_by && ` <small>${ext(e.short_by.url, t`${esc(e.short_by.name)} 写的`)}</small>`
   return {
     title: name(e),
     head: `${crumb}
 <h1 class="place" tabindex="-1"><b>${short(e.chapter)}</b> ${placeList(e.rooms)}${partOf(e)}${saves(e)}</h1>
-<p class="say">${say}</p>`,
+${
+  e.short
+    ? `<p class="say">${whole(gist(e), e.short, e.short_en)}${by ?? ''}</p>
+<details class="full"><summary>${t`详细说明`}</summary><p>${say}</p></details>`
+    : `<p class="say">${say}</p>`
+}`,
     html: `<article>${top ?? ''}${e.pieces ? inPieces(e.pieces) : ''}${alertOf(e)}${lead ? missing() : use(e, own)}
 ${e.also_in ? alsoIn(e.also_in) : ''}
 ${e.tried?.length ? `<h2>${t`试过什么`}</h2><ul class="tried">${e.tried.map((zh, i) => `<li>${written(zh, e.tried_en?.[i])}${open(zh, e.tried_en?.[i])}</li>`).join('')}</ul>` : ''}

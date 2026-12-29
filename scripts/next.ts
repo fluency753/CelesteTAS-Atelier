@@ -64,6 +64,7 @@ import {
 import { judge, kept } from './next-judge.js'
 import { HOW, people } from './next-people.js'
 import { FILE, lacking, readEnglish, spoken, toFill } from './next-english.js'
+import { lackShort } from './next-short.js'
 import { put, reader, take } from './next-vault.js'
 import {
   describe,
@@ -214,6 +215,7 @@ async function sync() {
       say('写好了。')
     }
     for (const line of lacking(all, rows.english ?? have.words ?? new Map())) say(line)
+    for (const line of lackShort(rows.entries, rows.uploader)) say(line)
     // What official.json brought into a new database can be some days old.
     if (flag('write') && !old) say(await look(db))
   } finally {

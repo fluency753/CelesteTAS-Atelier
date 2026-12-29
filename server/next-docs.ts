@@ -52,7 +52,8 @@ the improvements that are kept here. Reading needs no account and no key. All ti
 
 The explanations are in Chinese. What has English has it beside that, with _en behind the name of the field: how_en,
 gap_en, sure_en, detail_en, alone_note_en, and tried_en with null for a line without. AI translated most of them, so go
-by the .tas in doubt. No such field: not translated yet. The pages are in English at ${o}/?lang=en
+by the .tas in doubt. No such field: not translated yet. "short" and "short_en" are the gist of "how" in a sentence or
+two, for some of our own. The pages are in English at ${o}/?lang=en
 
 READ
 GET ${o}/api/next/index.json
@@ -128,6 +129,7 @@ Every address: ${o}/openapi.json   In Chinese: ${o}/join.zh.txt
 这里收《蔚蓝》TAS 里还能省帧、官方仓库（https://github.com/VampireFlower/CelesteTAS）还没有的地方：
 做成的改动，和还差一点的线索。读不用账号，也不用密钥。时间都是 UTC。
 说明是中文的。有英文的旁边多一栏，名字后面加 _en，比如 how_en、gap_en、tried_en。英文大多是 AI 翻的，以 .tas 为准。
+short、short_en 是把 how 缩成一两句的，我们自己做成的才有，不是每一条都有。
 
 读
 GET ${o}/api/next/index.json

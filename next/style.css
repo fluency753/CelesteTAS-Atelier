@@ -723,6 +723,20 @@ footer p {
   line-height: 1.5;
   color: #fff;
 }
+/* The full explanation, below the short one. */
+.hero .full {
+  max-width: 720px;
+  margin-top: 4px;
+}
+.hero .full summary {
+  width: fit-content;
+  padding-block: 4px;
+  color: #dfe5fb;
+  cursor: pointer;
+}
+.hero .say small {
+  white-space: nowrap;
+}
 .use {
   padding: 0 16px;
   overflow: hidden;

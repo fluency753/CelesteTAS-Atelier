@@ -162,6 +162,8 @@ export const bare = (zh: string, en?: string | null) => written(zh.replace(/。$
 export const stop = (zh: string, en?: string | null) =>
   EN && !en && CHINESE.test(zh) ? '<span lang="zh-CN">&#x3002;</span>' : t`。`
 export const how = (e: { how: string; how_en?: string }) => bare(e.how, e.how_en)
+/** What a list has room for: the short explanation where there is one. */
+export const gist = (e: Head) => (e.short ? bare(e.short, e.short_en) : how(e))
 /** A time and who it was, when that is known. */
 /** Keeps the name of a model on one line. */
 export const signed = (s: string) =>
