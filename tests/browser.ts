@@ -218,6 +218,104 @@ try {
   console.log('Two versions of a room: OK')
 
   {
+    // The copy buttons give what is on the screen, also when an older answer comes in late, or none at all.
+    const p = await open()
+    await p.addInitScript(`window.copied = []
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => void copied.push(text) } })`)
+    const last = () => p.evaluate<string>('copied.at(-1)')
+    const hold = () => {
+      let free = () => {}
+      const held = new Promise<void>((done) => (free = done))
+      return { held, free }
+    }
+    const answer = async <T>(at: string) => (await (await app.request('/api/next/' + at)).json()) as T
+    // One page is asked for, then another, and the first one comes in last.
+    const [first, second] = [hold(), await answer<Entry>('2b-r-02.json')]
+    await p.route('**/api/next/2b-r-01.json*', async (route) => {
+      await first.held
+      await route.continue()
+    })
+    await go(p, '/#home')
+    await p.evaluate(() => (location.hash = '#2b-r-01'))
+    await p.locator('main .wait').waitFor()
+    await p.evaluate(() => (location.hash = '#2b-r-02'))
+    const button = p.locator('button[data-copy]')
+    await button.waitFor()
+    const late = p.waitForResponse('**/api/next/2b-r-01.json*')
+    first.free()
+    await (await late).finished()
+    await p.waitForTimeout(300)
+    await button.click()
+    await p
+      .locator('#did')
+      .filter({ hasText: /^已复制/ })
+      .waitFor()
+    const plain = (text = '') => text.trim().split('\n').map((l) => l.trim()) // prettier-ignore
+    eq(plain(await last()), second.changes![0].new, 'the keys of the page that is open')
+
+    // Two rooms whose keys are in two files, with no routes. The mark is for the test, and is taken off again.
+    const lead = await answer<Entry>('6c-r-01-lead.json')
+    for (const [i, { versions }] of lead.compare.entries())
+      for (const v of versions) {
+        delete v.route
+        if (v.id === 'new') v.text += '-room' + i
+      }
+    await p.route('**/api/next/6c-r-01-lead.json*', (route) => route.fulfill({ json: lead }))
+    let how: (room: number) => Promise<boolean> = async () => true
+    await p.route(/-room\d\.json/, async (route) => {
+      const at = route.request().url()
+      if (!(await how(+/-room(\d)/.exec(at)![1]))) return route.abort()
+      await route.fulfill({ json: await answer(new URL(at).pathname.slice(10).replace(/-room\d/, '')) })
+    })
+    const [cp, room] = [p.locator('#cp'), p.locator('#rms button')]
+    const done = p.locator('.cmp[aria-busy=false]')
+    /** What is copied, next to what the button and the list on the screen say. */
+    const whole = async () => {
+      const [says, list] = [await cp.innerText(), await p.locator('#tb u').allInnerTexts()]
+      await cp.click()
+      await p
+        .locator('#cps')
+        .filter({ hasText: /^已复制/ })
+        .waitFor()
+      const [label, ...keys] = plain(await last())
+      assert.ok(says.includes(label.slice(5)), `${says}: ${label}`)
+      const shown = list.map((l) => l.trim()).filter((l) => /^\d/.test(l))
+      eq(shown.filter((l) => !keys.includes(l)), [], label) // prettier-ignore
+      return label
+    }
+    const slow = hold()
+    how = async (n) => (n === 0 && (await slow.held), true)
+    await go(p, '/#6c-r-01-lead')
+    await room.nth(1).click()
+    await done.waitFor()
+    eq(await whole(), '#lvl_r-02')
+    slow.free()
+    await p.waitForTimeout(300)
+    eq(await whole(), '#lvl_r-02', 'the first room came in after it')
+
+    // While the next room is on its way nothing can be copied. When it does not come, nothing of the last one stays.
+    const [next, lost] = [hold(), errors.length]
+    how = async (n) => (n === 1 && (await next.held), n === 0)
+    await go(p, '/#6c-r-01-lead')
+    await done.waitFor()
+    eq(await whole(), '#lvl_r-01')
+    await room.nth(1).click()
+    eq([await cp.innerText(), await cp.isDisabled()], ['复制乙整间 r-01 的按键', true])
+    next.free()
+    await p.locator('#again').waitFor()
+    eq([await p.locator('#keys').isVisible(), await p.locator('#work').isVisible()], [false, false])
+    how = async () => true
+    await p.locator('#again').click()
+    await cp.waitFor()
+    eq([await whole(), await cp.isDisabled()], ['#lvl_r-02', false])
+    assert.ok(
+      errors.splice(lost).every((x) => /Failed to load|ERR_FAILED|NetworkError|access control/i.test(x)),
+    )
+    await p.context().close()
+  }
+  console.log('The copy buttons give what is on the screen: OK')
+
+  {
     // One of ours with a short explanation: that stands first, and the full one is folded below it, word by word.
     const short = { short: '落地就跳，不多等 1 帧。', short_en: 'Jump as you land.' }
     const by = { name: 'socks', url: 'https://discord.com/channels/1/2/3' }

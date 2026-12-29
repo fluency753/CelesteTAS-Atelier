@@ -84,7 +84,7 @@ import {
   type Html,
   type State,
 } from './parts.js'
-import { clear, copies, place } from './place.js'
+import { clear, place } from './place.js'
 import { person } from './person.js'
 import { desk } from './review.js'
 import { submit } from './send.js'
@@ -668,9 +668,8 @@ document.addEventListener('click', async (e) => {
     return
   }
   if (!b) return
-  const { copy: n, copytext, act } = b.dataset
-  if (n) {
-    const text = copies[+n]
+  const { copy: text, copytext, act } = b.dataset
+  if (text) {
     const ok = await copy(text)
     did(
       ok

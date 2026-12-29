@@ -40,8 +40,6 @@ import {
 } from './parts.js'
 import { EN, counted, t, the, word } from './words.js'
 
-/** What the copy buttons of the page hold. */
-export let copies: string[] = []
 let comparer: ReturnType<typeof mount> | null = null
 /** A page has one comparison. A new one takes the place of the last. */
 export function compare(rooms: Compared[], options: Options) {
@@ -103,7 +101,8 @@ function keysOf(e: Place, main: boolean): [buttons: string, steps: string] {
   const on = e.made_on
   const fits = e.official.state === 'unchanged'
   const several = <K extends 'file' | 'room'>(k: K) => new Set(changes.map((c) => c[k])).size > 1
-  copies = changes.map((c) => c.new.map(pad).join('\n') + '\n')
+  /** Every button has its own keys with it. Another page can be made while this one is on the screen. */
+  const keys = (c: Change) => `data-copy="${esc(c.new.map(pad).join('\n') + '\n')}"`
   const at = (c: Change) =>
     `${several('room') ? esc(c.room) + t`，` : ''}${several('file') ? esc(c.file) + ' ' : ''}${span(c)}`
   const download = (first: boolean) =>
@@ -118,10 +117,10 @@ function keysOf(e: Place, main: boolean): [buttons: string, steps: string] {
       ? t`${old}${take}里面要换 ${changes.length} 段`
       : t`${old}官方版${there}里要换 ${changes.length} 段`
     const all = changes.map(
-      (c, i) =>
+      (c) =>
         `<li><span>${at(c)}${c.new.length ? t`，换成 ${c.new.length} 行` : t`，删掉（${gone(c)}）`}</span>${
           c.new.length
-            ? `<button data-copy="${i}" aria-label="${t`复制新按键，${at(c)}`}">${t`复制新按键`}</button>`
+            ? `<button ${keys(c)} aria-label="${t`复制新按键，${at(c)}`}">${t`复制新按键`}</button>`
             : ''
         }</li>`,
     )
@@ -137,7 +136,7 @@ function keysOf(e: Place, main: boolean): [buttons: string, steps: string] {
   }
   if (one.new.length)
     return [
-      `${on ? download(true) : ''}<button${fits && !on && main ? ' class="main"' : ''} data-copy="0">${t`复制新按键（${one.new.length} 行）`}</button>${on ? '' : download(false)}`,
+      `${on ? download(true) : ''}<button${fits && !on && main ? ' class="main"' : ''} ${keys(one)}>${t`复制新按键（${one.new.length} 行）`}</button>${on ? '' : download(false)}`,
       `<p>${t`${old}${take || t`打开官方版 ${one.file}，`}把${on ? t`里面` : ''}${span(one)}（${one.old.length} 行）换成复制的这些。`}</p>`,
     ]
   return [

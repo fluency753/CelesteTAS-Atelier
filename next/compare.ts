@@ -977,6 +977,9 @@ export function mount(el: HTMLElement, compared: Compared[], o: Options) {
     stop()
     const mine = ++turn
     el.setAttribute('aria-busy', 'true')
+    // Until the new one is here, what is on the screen is not what is picked.
+    const cp = $<HTMLButtonElement>('cp')
+    cp.disabled = true
     const one = picked[0] === picked[1]
     if (!one) solo = false
     $<HTMLSelectElement>('pa').value = picked[0]
@@ -988,11 +991,11 @@ export function mount(el: HTMLElement, compared: Compared[], o: Options) {
       note.textContent = t`正在取这间房…`
       note.hidden = false
     }, 150)
-    let ground: RoomMap | null
+    let got: [a: Side, b: Side, ground: RoomMap | null]
     try {
       const ways = picked.map((id) => find(id)!)
       const routed = ways.some((v) => v.route) && place.map
-      ;[A, B, ground] = await Promise.all([
+      got = await Promise.all([
         side(o.chapter, place.room, ways[0]),
         side(o.chapter, place.room, ways[1]),
         routed ? get<RoomMap>(`maps/${place.map}.json`) : null,
@@ -1003,13 +1006,16 @@ export function mount(el: HTMLElement, compared: Compared[], o: Options) {
       note.innerHTML = `${t`这间房没取到。`}<button id="again">${t`再取一次`}</button>`
       note.hidden = false
       $('again').onclick = () => void choose(true)
+      // Nothing of the one before stays: it would stand under the name of this one.
+      routes = m = null
+      for (const id of ['work', 'keys', 'what']) $(id).hidden = true
       el.setAttribute('aria-busy', 'false')
       return
     }
     clearTimeout(slow)
     if (mine !== turn) return
     small = null
-    map = ground
+    ;[A, B, map] = got
     veils = areas(map?.ents ?? [])
     routes = map && (A.route || B.route) ? [A.route, B.route] : null
     const [a, b] = books()
@@ -1049,7 +1055,8 @@ export function mount(el: HTMLElement, compared: Compared[], o: Options) {
     list($('tb'), b, a, m.b, B.numbers, false)
     $('cps').textContent = ''
     $('hd').textContent = one ? t`这间房的按键` : t`按键差在哪`
-    $('cp').textContent = one ? t`复制整间 ${place.room} 的按键` : t`复制乙整间 ${place.room} 的按键`
+    cp.textContent = one ? t`复制整间 ${place.room} 的按键` : t`复制乙整间 ${place.room} 的按键`
+    cp.disabled = false
     layout()
     // A little into it, unless they only part at the very end.
     const from = fork()
