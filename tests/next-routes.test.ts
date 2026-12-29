@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { areaOf, areas } from '../next/areas.js'
 import type { Entity, Piece } from '../next/api.js'
 import { flat, frames, split } from '../next/core.js'
+import { PANEL, bodyOf, unpack, type Cell, type Route } from '../next/route.js'
 import { cut, mapOf, type RoomMap, type Track } from '../server/next-routes.js'
 
 const eq: (a: unknown, b: unknown, why?: string) => void = assert.deepEqual
@@ -172,6 +173,45 @@ test('lasers, ice, fire and boxes that change begin with what was so when the ro
   eq([b.gone['FinalBossBeam~new1'], b.ice, b.fire], [10, { 'FireBall#1': [[0, 0], [20, 1]] }, undefined]) // prettier-ignore
   eq(b.bs!['FireBall#1'][1], [14, [['圆', 6, 6, 0, 2]]])
   assert.ok(!('own' in pieces({})[0]), 'nothing is said about what is not there')
+})
+
+test('keys that move somebody else: the route is theirs, and nothing of hers is said about them', () => {
+  const seeker = { t: 'PlayerSeeker', id: 3, x: 200, y: 90, k: '触发', b: [['方', 10, 10, -5, -5]] }
+  const lines = flat(split(text), {}, '1A.tas')
+  const mirror = new Map([room('a', 0, [berry, seeker]), room('b', 320, [])].map((r) => [r.name, r]))
+  const base = route({ a: { 'PlayerSeeker#3': { s: [[12, 200, 90, 1], [20, 210, 90, 1]], e: 40 } } }) // prettier-ignore
+  const px = base.px.map((d, i) => (i === 12 ? 100 : d))
+  const st: Track['st'] = [[0, 'Normal'], [12, 'Seeker'], [20, 'SeekerDash'], [26, 'Seeker'], [27, 'SeekerDash'], [36, 'Normal']] // prettier-ignore
+  const pn = { ...base.pn, d: [...'0'.repeat(60)].map((c, i) => (i === 5 || i === 22 ? '9' : c)).join('') }
+  const all = (last: number) => {
+    const track: Track = { ...base, px, st, pn, who: [[12, last, 'PlayerSeeker']] }
+    return cut(track, lines, mirror).visits.map((v) => v.body as unknown as Piece)
+  }
+  const [a, b] = all(35)
+  eq([a.who, b.who], [[[12, 29, 'PlayerSeeker']], [[0, 5, 'PlayerSeeker']]])
+  // Whoever the keys move is not drawn a second time as a thing.
+  eq([a.gone, a.mv, a.own, b.own], [{ 'PlayerSeeker#3': -1 }, {}, undefined, undefined])
+  // Where the next room begins with her again, she does not come from where the seeker was.
+  const at = (p: Piece) => p.px[0]
+  eq([b.x0[0], all(29)[1].x0[0]], [at(b) - 8, at(b)])
+  assert.ok(!('who' in pieces({})[0]))
+
+  const v = unpack(a, lines, [], [])
+  eq([v.other[11], v.other[12], v.other[29]], ['', 'PlayerSeeker', 'PlayerSeeker'])
+  eq(v.dashes, [5, 20, 27], 'her dash, and two of the seeker')
+  const own = [8, 11, -4, -11, 8, 9, -4, -11]
+  const boxed = { ...v, boxes: [own], bx: '0'.repeat(30) }
+  eq([bodyOf(boxed, 11), bodyOf(boxed, 12)], [{ box: own, up: 5 }, { box: [10, 10, -5, -5, 10, 10, -5, -5], up: 0 }]) // prettier-ignore
+  const full: Route = { ...v, pn: { ...v.pn, ...Object.fromEntries(['wl', 'wr', 'cd'].map((k) => [k, '1'.repeat(30)])), ...Object.fromEntries(['rv', 'lb', 's', 'mf', 'mv'].map((k): [string, [number, number][]] => [k, [[0, 1]]])) } } // prettier-ignore
+  const said = (r: number) =>
+    Object.fromEntries(
+      PANEL.flatMap(([name, , cell]): [string, Cell][] => (cell ? [[name, cell(full, r)]] : [])),
+    )
+  const [hers, theirs, change] = [said(11), said(20), said(12)]
+  eq([hers.CanDash, hers.Vel, hers.状态], ['能', '480.00, 0.00', 'StNormal 普通'])
+  const left = Object.keys(theirs).filter((name) => theirs[name])
+  eq(left, ['按键', 'Pos', 'Speed', 'Vel', '状态', '计时'])
+  eq([theirs.状态, theirs.Vel, change.Vel], ['StSeekerDash 冲刺', '480.00, 0.00', ''])
 })
 
 test('areas of one kind are one shape, and those that touch have one name', () => {

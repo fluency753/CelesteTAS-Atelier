@@ -444,6 +444,9 @@ export type Piece = {
   /** The last row on which something is there. -1: it never was on this visit. */
   gone: Record<string, number>
   runs: [frames: number, line: number][]
+  /** Rows on which the keys move somebody else, the first and the last one, and who that is. Place and speed are
+   *  theirs then. She waits somewhere else. */
+  who?: [from: number, to: number, type: string][]
   /** Of a lead that does not get out of this room: it ends where she dies, or where nobody knows how to go on. */
   over?: 'died' | 'stuck'
   /** Things the map does not have: they came later, or came along from another room. `mv` says from when on. */

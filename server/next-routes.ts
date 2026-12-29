@@ -38,6 +38,8 @@ export type Track = {
   bx: [number, number][]
   pn: Record<string, string | Runs<unknown[]>>
   mv: Record<string, Record<string, Thing>>
+  /** Rows on which the keys move somebody else, the first and the last one: px, py, sx, sy, vx, vy and st are theirs. */
+  who?: [first: number, last: number, type: string][]
 }
 type Box = (string | number)[]
 /** What moves, or can be taken, from the row on which it is first there to the last one, `e`. */
@@ -153,6 +155,9 @@ export function cut(track: Track, lines: Line[], maps: Map<string, RoomMap>, lea
   const enters = track.事件.filter((e) => e[1] === 'room').map((e) => e[0])
   const segment = (row: number) => track.段.find(({ 行: [a, b] }) => a <= row && row <= b)!.行
   const starts = track.房间.map((r) => r[1])
+  /** Whoever the keys move is not one of the things there. */
+  const played = new Set(track.who?.map(([, , type]) => type))
+  const whoAt = (row: number) => track.who?.find(([a, b]) => a <= row && row <= b)?.[2]
   /** What can be in a room without being on its map: it came later, or was taken along from another room. */
   const guests = Object.entries(track.mv).flatMap(([room, things]) =>
     Object.entries(things).flatMap(
@@ -163,7 +168,7 @@ export function cut(track: Track, lines: Line[], maps: Map<string, RoomMap>, lea
           : maps.get(room)?.ents.find((e) => `${e.t}#${e.id}` === id)
         // Theo and a jellyfish are carried, what can be collected follows. The rest stays in its room.
         const held = e?.b2?.some(([use]) => use === '抓')
-        if (!e || hidden(type) || !(v.t || v.拿 || held)) return []
+        if (!e || hidden(type) || played.has(type) || !(v.t || v.拿 || held)) return []
         const at = {
           t: e.t,
           x: v.s[0][1],
@@ -248,9 +253,10 @@ export function cut(track: Track, lines: Line[], maps: Map<string, RoomMap>, lea
       if (v.火) more.fire[id] = part(v.火, from, to)
     }
     for (const [id, v] of Object.entries(track.mv[name] ?? {}))
-      if (!v.t && !hidden(id.split('#')[0])) add(id, v)
+      if (!v.t && !hidden(id.split('#')[0]) && !played.has(id.split('#')[0])) add(id, v)
     const own: Entity[] = []
     const plan = maps.get(name)
+    for (const e of plan?.ents ?? []) if (played.has(e.t)) gone[`${e.t}#${e.id}`] = -1
     for (const { room, id, e, v } of guests) {
       const last = Math.min(v.e ?? Infinity, v.拿?.[1] ?? Infinity)
       if ((!v.t && room === name) || v.s[0][0] > to || last < from) continue
@@ -279,7 +285,11 @@ export function cut(track: Track, lines: Line[], maps: Map<string, RoomMap>, lea
       else runs.push([1, line])
     }
     const t = track.t.slice(from + 1, to + 1)
-    const before = Math.max(0, from - 1)
+    // Nobody comes from where somebody else was.
+    const before = whoAt(from) === whoAt(from - 1) ? Math.max(0, from - 1) : from
+    const who = (track.who ?? [])
+      .filter(([a, b]) => a <= to && b >= from)
+      .map(([a, b, type]) => [Math.max(a, from) - from, Math.min(b, to) - from, type])
     return {
       name,
       body: {
@@ -305,6 +315,7 @@ export function cut(track: Track, lines: Line[], maps: Map<string, RoomMap>, lea
         on,
         gone,
         runs,
+        ...(who.length ? { who } : {}),
         ...(over && { over }),
         ...(own.length ? { own } : {}),
         ...(Object.keys(got).length ? { got } : {}),

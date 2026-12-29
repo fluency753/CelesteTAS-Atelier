@@ -384,7 +384,11 @@ export function openapi(origin: string, cloud = false) {
   add('get', '/history/{chapter}.json', 'Every version of an official file, as fingerprints.')
   add('get', '/text/{chapter}/{version}.json', 'A file as lines, with the files it reads.')
   add('get', '/files/{sha}/{name}', 'A .tas file.', { type: 'text/plain' })
-  add('get', '/routes/{sha}/{n}.json', 'The route through one room, frame by frame.')
+  add(
+    'get',
+    '/routes/{sha}/{n}.json',
+    'The route through one room, frame by frame. "who": rows on which the keys move somebody else than Madeline, whose place, speed and state are given there.',
+  )
   add('get', '/maps/{sha}.json', 'The walls and the entities of a room.')
   add('get', '/archive/index.json', 'What the old site held, read only. "about" explains the fields.')
   add('get', '/archive/{sha}/{name}', 'A part of the archive: .json, or .zip with whole .tas files.')

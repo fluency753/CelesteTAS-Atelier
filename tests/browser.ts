@@ -9,7 +9,7 @@ import { local } from '../scripts/local.js'
 import { move } from '../scripts/next-desk.js'
 import { knownOf } from '../scripts/next-judge.js'
 import { people } from '../scripts/next-people.js'
-import type { Archive, ArchivePart, Batch, FilePage, Index, Spot, Updates } from '../next/api.js'
+import type { Archive, ArchivePart, Batch, FilePage, Index, Piece, Spot, Updates } from '../next/api.js'
 import { flat, frames, split, times, type Kind, type Timing } from '../next/core.js'
 import { hash, uid } from '../server/core.js'
 import { makeApp } from '../server/http.js'
@@ -196,6 +196,24 @@ try {
     await p.reload()
     eq(await picked(), ['prev', 'new', true])
     await p.context().close()
+    // Where the keys move somebody else, the panel is about them and leaves out what only she has.
+    const q = await open('', width)
+    await q.route('**/api/next/routes/**', async (route) => {
+      const response = await route.fetch()
+      const piece = (await response.json()) as Piece
+      const n = piece.px.length
+      const theirs = { who: [[0, n - 1, 'PlayerSeeker']], st: [[2, 'Seeker'], [n - 2, 'SeekerDash']] } // prettier-ignore
+      await route.fulfill({ response, json: { ...piece, ...theirs } })
+    })
+    await go(q, '/#2b-r-01')
+    await q.locator('.cmp[aria-busy=false]').waitFor()
+    await q.locator('#nd').click()
+    const rows = await q.locator('#pn tr').evaluateAll((all) => all.map((r) => [r.querySelector('b')!.textContent!, r.className, r.querySelector('td')!.textContent!])) // prettier-ignore
+    const full = rows.filter(([, off]) => !off).map(([name]) => name)
+    eq(full, ['按键', 'Pos', '亚像素', 'Speed', 'Vel', '状态', '计时'])
+    eq(rows.find(([name]) => name === '状态')![2], 'StSeekerDash 冲刺')
+    await fits(q, 'somebody else is moved')
+    await q.context().close()
   }
   console.log('Two versions of a room: OK')
 

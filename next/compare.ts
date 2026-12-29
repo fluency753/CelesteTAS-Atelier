@@ -15,7 +15,7 @@ import { flat, rooms, type Line } from './core.js'
 import { entity } from './entities.js'
 import { copy, fromText, list, match, pad, type Book, type Match } from './keys.js'
 import { ahead, moments } from './lead.js'
-import { LAG, PANEL, last, unpack, type Route } from './route.js'
+import { LAG, PANEL, bodyOf, last, unpack, type Route } from './route.js'
 import { dated, recent, roomName } from './parts.js'
 import { here } from './time.js'
 import { t, word } from './words.js'
@@ -559,6 +559,8 @@ export function mount(el: HTMLElement, compared: Compared[], o: Options) {
       g.lineWidth = (shared ? 1.1 : 1.5) * u
       g.beginPath()
       for (let i = 1; i < v.rows; i++) {
+        // From here on the keys move somebody else: no line leads there.
+        if (v.other[i] !== v.other[i - 1]) continue
         if (same[i] !== shared || (out(v.x[i], v.y[i]) && out(v.x[i - 1], v.y[i - 1]))) continue
         g.moveTo(v.x[i - 1], v.y[i - 1])
         g.lineTo(v.x[i], v.y[i])
@@ -591,7 +593,7 @@ export function mount(el: HTMLElement, compared: Compared[], o: Options) {
   function player(g: Context, v: Route, r: number, ink: string, s: number, d: number, back: boolean) {
     const x = v.px[r]
     const y = v.py[r]
-    const b = v.boxes[+v.bx[r]] || v.boxes[0]
+    const b = bodyOf(v, r).box
     const u = d / s
     const big = zoom > 4
     const dot = (radius: number, fill: string) => {
@@ -782,7 +784,7 @@ export function mount(el: HTMLElement, compared: Compared[], o: Options) {
     if (big) {
       const wide = w / people.length
       people.forEach((one, i) => {
-        pane(i * wide, wide, one.v.px[one.r], one.v.py[one.r] - 5, [one])
+        pane(i * wide, wide, one.v.px[one.r], one.v.py[one.r] - bodyOf(one.v, one.r).up, [one])
         g.setTransform(1, 0, 0, 1, 0, 0)
         g.fillStyle = colour.edge
         if (i) g.fillRect(wide - d / 2, 0, d, h)

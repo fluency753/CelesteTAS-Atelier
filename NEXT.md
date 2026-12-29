@@ -96,6 +96,7 @@
 - 这种改动的 `chapter` 是稿子的编号，比如 `1D`。它们在 `index.json` 的 `other_kinds` 里，不在 `entries` 里，也不进各章的合计。收录的整份和 `whole.json` 里的结果在 `chapters` 表里合成一行。
 - 每份整局、收集、金草莓的 `ours` 里分好了 `done`、`stuck`、`waiting`，写的是哪几处。每一处自己的页面和 JSON 把它反过来写，叫 `also_in`：能放进哪几份，整局在前，不写它自己那一份；线索和没公开的没有。都是读的时候现算的，表里不存。
 - 路线和房间图都要是第 2 版格式，开头写着 `celeste-route/2`、`celeste-rooms/2`。
+- 有的地方按键操纵的不是 Madeline（5A 镜子里是 `PlayerSeeker`）。路线文件多一栏 `who`：`[[从第几行, 到第几行, 类型]]`，头尾都算，那几行的 `px`、`py`、`sx`、`sy`、`vx`、`vy`、`st` 都是它的，`st` 写 `Seeker`、冲刺中写 `SeekerDash`。别的栏还是 Madeline 的，页面上空着；它的箱子写在 `next/route.ts` 的 `OTHERS`，再有别的就加在那里。没有这一栏的照旧。
 
 ## 同步
 
