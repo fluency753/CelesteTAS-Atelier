@@ -580,10 +580,7 @@ export function deskRoutes(
     const { entry, video, comments = [], bytes, lines } = r.d
     // Where the time is the one that the simulator took, that one played it from start to end.
     const simulated = base.simulated?.is === 'passed' && (r.stage === 'listed' || !!base.retimed)
-    const page = await site.page(
-      visitor({ ...r, simulated, sender: r.d.sender, entry }),
-      base.listed ?? base.sent,
-    )
+    const page = await site.page(visitor({ ...r, simulated, sender: r.d.sender, entry }), base.sent)
     if (video) page.video = video
     if (base.pending) page.pending = true
     const url = `${origin}/api/next/submissions/${r.id}/file.tas`

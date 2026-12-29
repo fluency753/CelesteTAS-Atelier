@@ -913,7 +913,7 @@ test('a file: sent, let in, played, withdrawn', async () => {
   )
   justNow(head.uploaded)
   const live = await sent(who, one.id)
-  eq([live.stage, live.listed, live.played], ['listed', head.uploaded, false])
+  eq([live.stage, live.sent, live.played], ['listed', head.uploaded, false])
   eq(records(list.chapters), records(was.chapters), 'the fastest, and by how much')
   const chapter = await get<ChapterPage>('chapters/2b.json')
   eq([chapter.faster_by, chapter.fastest.from, chapter.state], [3, 'atelier', 'faster_than_official'])

@@ -42,6 +42,7 @@ type Row = {
   d: { entry: Entry; sender: string }
   log: Event[]
   sha: string
+  sent: Date
 }
 
 /** These tables came later than the others. */
@@ -386,7 +387,7 @@ export function spot(id: string, name: string) {
   return `${id}/${/^(con|prn|aux|nul|com\d|lpt\d|)$/i.test(stem) ? '_' : ''}${stem}.tas`
 }
 /** One file in the list for whoever runs them, who knows some of these names from fastest.json. */
-function about({ id, sha, log, d: { entry: e, sender } }: Row) {
+function about({ id, sha, sent, log, d: { entry: e, sender } }: Row) {
   const { name, time, frames, needs } = e.download!
   const from = log.findLast((e) => e.from)?.from
   const right = retimedOf(log)
@@ -413,6 +414,8 @@ function about({ id, sha, log, d: { entry: e, sender } }: Row) {
     说明: e.how,
     归属: e.by,
     交的人: sender,
+    /** The last time, when it was sent more than once. Of two that save the same, this says who was first. */
+    交的时间: moment(sent.toISOString()),
   }
 }
 const told = (a: ReturnType<typeof about>, i: number) => `
@@ -424,7 +427,7 @@ ${a.照收录版改 ? `   照收录版改：${a.照收录版改.文件名}，${a
 ${a.附属文件.length ? `   要放在一起：官方那次提交里的 ${a.附属文件.join('、')}\n` : ''}   模拟器：${a.模拟器 ? `从头放到尾过，版本 ${a.模拟器}` : '没放过，或者没放通过，是管理员放进来的'}
    说明：${plain(a.说明)}
    归属：${plain(a.归属.join('、'))}
-   交的人：${plain(a.交的人)}
+   交的人：${plain(a.交的人)}，${here(a.交的时间).join(' ')} 交的
    SHA-256：${a['SHA-256']}
 `
 /** The file, if it is what its checksum says. */
@@ -441,7 +444,7 @@ export async function waiting(db: Pool, dir: string) {
   if (existsSync(dir) && (!statSync(dir).isDirectory() || readdirSync(dir).length))
     throw new Refused(`${dir} 里已经有东西了，换一个空文件夹`)
   const rows: (Row & { body: Buffer | null })[] = await run(db, false, async (sql) => {
-    const found = await sql.query(`select id,stage,d,log,sha,body from atelier_desk.submissions
+    const found = await sql.query(`select id,stage,sent,d,log,sha,body from atelier_desk.submissions
       where kind='tas' and not played and (stage='listed' or stage='waiting' and log->-1->>'what'='passed')
       order by listed,sent,id`)
     return found.rows

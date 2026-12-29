@@ -156,7 +156,7 @@ export function ownerUrl(folder: string, none: string): string {
 /** As the administrator, for the little that the account of this computer may not do. */
 export const asOwner = (folder: string, none: string) => byUrl(ownerUrl(folder, none), 1, trusted(folder)).db
 /** These came after the move. Each of them only adds what is not there yet. */
-export const SINCE = ['005-people.sql', '006-drawn.sql', '007-words.sql']
+export const SINCE = ['005-people.sql', '006-drawn.sql', '007-words.sql', '008-sent.sql']
 /** Makes the tables of a migration that came after the move, as the administrator, whose address the move left
  *  here. Whoever has no such file lets the migration run elsewhere. */
 export async function addTables(folder: string, migration: string) {

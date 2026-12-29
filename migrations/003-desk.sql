@@ -37,7 +37,7 @@ create index if not exists submission_stage on atelier_desk.submissions(stage);
 -- Everything the public pages may read.
 create or replace view atelier_desk.listed with (security_invoker=true) as
   select id,chapter,kind,played,listed,sha,body,
-    d->'entry' as entry,d->>'sender' as sender,d->>'video' as video
+    d->'entry' as entry,d->>'sender' as sender,d->>'video' as video,sent
   from atelier_desk.submissions where stage='listed';
 
 -- Supabase can serve tables over its own API. With row security on and no policy it returns nothing.

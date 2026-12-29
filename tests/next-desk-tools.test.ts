@@ -118,6 +118,8 @@ test('what visitors sent in: the commands, their account and the backup', async 
   const rev = async () => (await host.query('select rev from atelier_next.state')).rows[0].rev as number
   const row = async (id: string) =>
     (await host.query('select * from atelier_desk.submissions where id=$1', [id])).rows[0]
+  /** The way times are written everywhere. */
+  const utc = (at: Date) => at.toISOString().slice(0, 19) + 'Z'
   /** Both tables, and where each row is kept: writing the same thing once more would show. */
   const kept = () =>
     Promise.all(
@@ -259,6 +261,61 @@ test('what visitors sent in: the commands, their account and the backup', async 
   const gone = await file('3B', 'r-01', 1)
   eq((await ask('Lin', `submissions/${gone}/withdraw`, { rev: 1 })).status, 200)
 
+  await t.test('everything a visitor sent in stands at the time it was sent', async () => {
+    // The view of a database from before this. Running it again changes nothing, and the account may still read it.
+    const old = migration('003-desk.sql').replace(' as video,sent\n', ' as video\n')
+    await host.query('drop view atelier_desk.listed')
+    await host.query(old)
+    await assert.rejects(host.query('select sent from atelier_desk.listed'), /column "sent" does not exist/)
+    for (let i = 0; i < 2; i++) {
+      const seen = (await host.query(migration('008-sent.sql'))) as unknown as { rows: object[] }[]
+      eq(seen.at(-1)!.rows, [{ sent_columns: '1' }])
+    }
+    await host.query(migration('003-desk.sql'))
+    eq((await mine.query('select id from atelier_desk.listed where sent is not null')).rowCount, 3)
+
+    // The first one waited for two hours. The other one was sent after it and let in before it.
+    const ids = [one, two]
+    const was = await Promise.all(ids.map(row))
+    const put = async (id: string, sent: string, listed: string) => {
+      const q = 'update atelier_desk.submissions set sent=$2,listed=$3 where id=$1'
+      await host.query(q, [id, sent, listed])
+    }
+    const [first, second] = ['2030-01-06T10:00:00Z', '2030-01-06T11:00:00Z']
+    const [late, soon] = ['2030-01-06T12:00:00Z', '2030-01-06T11:00:10Z']
+    await put(one, first, late)
+    await put(two, second, soon)
+    await host.query('update atelier_next.state set rev=rev+1')
+    const { entries } = (await ask<Index>('Kai', 'index.json')).answer
+    const { batches } = (await ask<Updates>('Kai', 'updates.json')).answer
+    const person = (await ask<PersonPage>('Kai', 'people/Lin.json')).answer
+    for (const [id, sent] of [
+      [one, first],
+      [two, second],
+    ]) {
+      // prettier-ignore
+      eq(entries.find((e) => e.id === id)!.uploaded, sent)
+      eq((await ask<Page>('Kai', id + '.json')).answer.uploaded, sent)
+      eq((await ask<SentPage>('Lin', `submissions/${id}.json`)).answer.entry!.uploaded, sent)
+      eq(batches.find((b) => b.add[0]?.id === id)!.at, sent)
+    }
+    const here = (list: string[]) => list.filter((id) => ids.includes(id))
+    eq(here(batches.map((b) => b.add[0]?.id)), [two, one], 'who was first is further down')
+    eq(here(person.entries), [two, one])
+    // Whether a whole run had it in it goes by when it came into the list.
+    const { came } = await load(mine)
+    eq([came.get(one), came.get(two)], [late, soon])
+    // Ours are where they were: at the sync that brought them.
+    const ours = entries.filter((e) => !e.sender)
+    assert.ok(ours.length)
+    for (const e of ours) {
+      const q = "select max(time) as at from atelier_next.syncs where d->'entries'->'add' ? $1"
+      eq(e.uploaded, utc((await host.query(q, [e.id])).rows[0].at))
+    }
+    for (const r of was) await put(r.id, r.sent, r.listed)
+    await host.query('update atelier_next.state set rev=rev+1')
+  })
+
   await t.test('files for the real game', async () => {
     eq(run('desk', '--online').said.slice(2), [
       '待审 1，退回 1，撤回 1',
@@ -295,6 +352,7 @@ test('what visitors sent in: the commands, their account and the backup', async 
       说明: '早 2 帧起跳',
       归属: ['Player C'],
       交的人: 'Lin',
+      交的时间: utc((await row(two)).sent),
     })
     eq(readFileSync(join(dir, list[0].文件), 'utf8'), text)
     eq(hash(readFileSync(join(dir, list[1].文件))), list[1]['SHA-256'])
@@ -304,7 +362,7 @@ test('what visitors sent in: the commands, their account and the backup', async 
     )
     assert.match(
       page,
-      /\n   要放在一起：官方那次提交里的 5S\.tas\n   模拟器：没放过，[^\n]*\n   说明：早 2 帧起跳\n   归属：Player C\n   交的人：Lin\n/,
+      /\n   要放在一起：官方那次提交里的 5S\.tas\n   模拟器：没放过，[^\n]*\n   说明：早 2 帧起跳\n   归属：Player C\n   交的人：Lin，\d{4}-\d\d-\d\d \d\d:\d\d:\d\d 交的\n/,
     )
 
     await refused(waiting(mine, dir), /里已经有东西了/)

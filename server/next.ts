@@ -95,6 +95,7 @@ const ABOUT_DESK =
   '有 sender 的条目是访客交的，在模拟器里从头放到尾、计时对得上，或者管理员看过，才放进来：' +
   'sender 是交的时候的账号名，person 是那个账号现在的名字，how、how_en 和 by 是他自己写的，不论写了谁都算 person 的。moved 里是换成了更快的一条的旧编号。' +
   '还没过实机的是 unverified。没并进收录版的不算进 chapters 里的 fastest。' +
+  'uploaded 是他交的时间，不是通过的时间：等久了才通过的会插到早一点的位置，要找新东西，比编号，别只看最新的几条。' +
   '一份里有几处分得开的，拆成几条放在 entries 或者 other_kinds 里，带 sent_with：whole 是交来的那一份的编号，' +
   '说明只在那一份的 json 里。那一份自己在 wholes 里，pieces 是拆成的几条，别再数一遍。'
 const ABOUT_CLOUD = 'at_once 是真的时候，交来的文件当场就能放，怎么放写在 join.zh.txt。'
@@ -130,7 +131,7 @@ type Listed = {
   entry: Brief & Detail
   sender: string
   played: boolean
-  listed: Date
+  sent: Date
 }
 
 export function nextRoutes(
@@ -196,7 +197,7 @@ export function nextRoutes(
       mode === 'off'
         ? []
         : rows<Listed>(
-            `select id,sha,entry-'${DETAIL}'::text[] as entry,sender,played,listed from atelier_desk.listed`,
+            `select id,sha,entry-'${DETAIL}'::text[] as entry,sender,played,sent from atelier_desk.listed`,
           ),
       mode === 'off' ? [] : rows<{ id: string; to: string | null }>(MOVED),
       mode === 'off' ? NOBODY : people(pool),
@@ -205,9 +206,10 @@ export function nextRoutes(
     const order = (e: Brief) => BASELINES.findIndex((b) => b.id === e.chapter) * 1e6 + e.order
     // Two at the same spot stay in the same order, however the database holds them.
     const inOrder = (a: Brief, b: Brief) => order(a) - order(b) || (a.id < b.id ? -1 : 1)
+    // What a visitor sent in has the time it was sent in, however long it waited: that says who was first.
     const came = new Map([
       ...uploads.map((r) => [r.what, r.time] as const),
-      ...sent.map((r) => [r.id, r.listed] as const),
+      ...sent.map((r) => [r.id, r.sent] as const),
     ])
     // What took the place of one can have given way itself.
     const next = new Map(went.flatMap(({ id, to }) => (to ? [[id, to]] : [])))
@@ -682,7 +684,7 @@ export function nextRoutes(
       ours || s.mode === 'off'
         ? []
         : await rows<Listed & { video: string | null }>(
-            'select id,sha,entry,sender,played,listed,video from atelier_desk.listed where id=$1',
+            'select id,sha,entry,sender,played,sent,video from atelier_desk.listed where id=$1',
             [id],
           )
     if (!ours && !theirs && s.moved.has(id)) {

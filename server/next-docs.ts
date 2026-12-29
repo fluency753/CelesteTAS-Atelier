@@ -81,7 +81,9 @@ GET ${o}/api/next/official.json       every official file with its timing: also 
 GET ${o}/api/next/official/any.json   one of them. "zip" has the files that were played in the real game with the
                                       improvements in them, only those that differ, to be put over that commit of
                                       the official repository
-GET ${o}/api/next/updates.json        what was uploaded when, and official updates in that time
+GET ${o}/api/next/updates.json        what was uploaded when, and official updates in that time. What somebody sent
+                                      in stands at the time it was sent, not when it was let in. One that waited long
+                                      comes in below newer ones, so to find what is new, compare the ids
 GET ${o}/api/next/people/<name>.json  what somebody brought here: frames, changes, leads. "people" of index.json has
                                       the names behind the credits, and "person" of an entry who sent it in
 GET ${o}/api/next/archive/index.json  thousands of unfinished local edits of the old site, read only
@@ -153,7 +155,8 @@ GET ${o}/api/next/chapters/3b.json    一章：计时，官方每一次变快，
 GET ${o}/api/next/official.json       官方每一份稿子的计时，也有收集、金草莓、整局这些种类，和这里的哪几处用得上
 GET ${o}/api/next/official/any.json   其中一份。带 zip 的，是换上我们的、整份在真实游戏里放过的那一套，
                                       只有和官方不一样的几份，盖到官方仓库 commit 那一次提交上就能放
-GET ${o}/api/next/updates.json        什么时候传了什么，这段时间官方更新了什么
+GET ${o}/api/next/updates.json        什么时候传了什么，这段时间官方更新了什么。别人交来的按他交的时间排，不按通过的
+                                      时间，等久了才通过的会插到早一点的位置：找新东西要比编号，别只看最上面几条
 GET ${o}/api/next/people/<名字>.json  一个人省了几帧、做成几项、几条线索。署名对应谁在 index.json 的 people 里，
                                       别人交来的看那一条的 person
 GET ${o}/api/next/archive/index.json  旧版网站的几千份局部改法，都没做成，只读
@@ -355,7 +358,7 @@ export function openapi(origin: string, cloud = false) {
   add(
     'get',
     '/updates.json',
-    'What was uploaded, batch by batch, the newest first, and the official updates since the first.',
+    'What was uploaded, batch by batch, the newest first, and the official updates since the first. What a visitor sent in stands at the time it was sent, so one that was let in late is not among the first.',
   )
   add(
     'get',

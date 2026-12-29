@@ -43,7 +43,8 @@ export const GITHUB = 'https://github.com/' + REPOSITORY
 /** Today's official version, with the last change of its timing. */
 export type Today = Now & { last: Step }
 export type Track = TrackInfo & { sha: string }
-/** In UTC: when an official commit was made, and when an entry or a file came to this site. */
+/** In UTC: when an official commit was made, and when an entry or a file came to this site. For what a visitor sent
+ *  in that is when it was sent. */
 export type Times = { commit: (sha: string) => string; upload: (what: string) => string }
 
 const STATE: Record<ReturnType<typeof chapterState>, ChapterView['state']> = {
