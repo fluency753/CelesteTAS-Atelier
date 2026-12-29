@@ -21,9 +21,11 @@ import {
 } from '../next/core.js'
 import { action, fromText, match } from '../next/keys.js'
 import { here, zone } from '../next/time.js'
+import type { Batch, Spot } from '../next/api.js'
 import { sameAs } from '../scripts/next-build.js'
 import { apply, diff, shape, whole, withOurs } from '../server/next-diff.js'
 import { cut, type Track } from '../server/next-routes.js'
+import { credited } from '../server/next-view.js'
 import { BASELINES, SENDABLE, baseline } from '../next/baselines.js'
 import { CHAPTERS, credit, fileRooms, gather, moment } from '../server/next-official.js'
 import { at, change, timed, world } from './next-world.js'
@@ -522,4 +524,79 @@ test('keys in words, and how two versions line up', () => {
   eq([a.count, a.rows[1]], [10, { text: '2,R,J', start: 3, end: 5 }])
   eq([...match(a.keys, b.keys).b], [0, 1, 2, 3, 5, 6, 7, 8])
   eq([...match(a.keys, b.keys).a], [0, 1, 2, 3, -1, 4, 5, 6, 7])
+})
+
+test('the times of what came in follow on from each other in the order in which it is told', () => {
+  const time = (frames: number) => ({ time: clock(frames), frames })
+  const spot = (id: string, frames: number, chapter = '6A'): Spot => ({
+    id,
+    chapter,
+    rooms: ['r-01'],
+    frames,
+    status: 'verified',
+    by: ['Ada'],
+  })
+  const batch = (day: number, add: Spot[], files: [string, number, number][] = []): Batch => ({
+    ...{ at: at(day), by: 'Ada', add, change: [], gone: [] },
+    files: files.map(([chapter, was, now]) => ({ chapter, was: time(was), now: time(now) })),
+  })
+  const from = (day: number, e: Spot): Batch => ({ ...batch(day, [e]), by: 'Lin', sent: true })
+  const [first, second, third] = [spot('first', 1), spot('second', 1), spot('third', 2)]
+  const [ours, both] = [spot('ours', 3), spot('both', 2)]
+  /** What is told of a chapter, the newest first. */
+  const line = (list: Batch[], chapter = '6A') =>
+    list.flatMap((b) => {
+      const f = b.files.find((f) => f.chapter === chapter)
+      if (f) eq([f.was, f.now], [time(f.was.frames), time(f.now.frames)])
+      return f ? [[b.add.map((e) => e.id).join(' '), f.was.frames, f.now.frames]] : []
+    })
+  const told = (syncs: Batch[], sent: Batch[]) => {
+    const before = structuredClone([syncs, sent])
+    const list = credited(syncs, sent)
+    eq([syncs, sent], before, 'nothing that was read is changed')
+    eq(
+      list.map((b) => b.at),
+      list
+        .map((b) => b.at)
+        .sort()
+        .reverse(),
+    )
+    return list
+  }
+
+  // The one that was sent in first got into our file last.
+  const start = batch(1, [ours], [['6A', 100, 97], ['5A', 50, 48]]) // prettier-ignore
+  const late = [batch(6, [first], [['6A', 96, 95]]), batch(5, [second], [['6A', 97, 96]]), start]
+  const sent = [from(3, second), from(2, first)]
+  const list = told(late, sent)
+  eq(line(list), [['second', 96, 95], ['first', 97, 96], ['ours', 100, 97]]) // prettier-ignore
+  eq(line(list, '5A'), [['ours', 50, 48]])
+  eq(list.map((b) => [b.at, b.by]), [[at(3), 'Lin'], [at(2), 'Lin'], [at(1), 'Ada']]) // prettier-ignore
+  // One of ours from the time between them stands between them.
+  const more = batch(4, [both], [['6A', 97, 95]])
+  const now = [batch(6, [first], [['6A', 94, 93]]), batch(5, [second], [['6A', 95, 94]]), more, start]
+  eq(line(told(now, [from(5, second), from(2, first)])), [
+    ['second', 94, 93],
+    ['both', 96, 94],
+    ['first', 97, 96],
+    ['ours', 100, 97],
+  ])
+  // Two of them and one of ours came in with one sync, and one that is not in there yet has no times.
+  const once = [batch(6, [first, both, third], [['6A', 97, 92]]), start]
+  eq(line(told(once, [from(5, spot('waits', 1)), from(4, third), from(3, first)])), [
+    ['both', 94, 92],
+    ['third', 96, 94],
+    ['first', 97, 96],
+    ['ours', 100, 97],
+  ])
+
+  // Our file got slower: something in it did not hold.
+  const slower = [batch(3, [first], [['6A', 98, 97]]), batch(2, [], [['6A', 97, 98]]), start]
+  eq(line(told(slower, [])), [['first', 98, 97], ['', 97, 98], ['ours', 100, 97]]) // prettier-ignore
+  // The official version was faster for a while. That is where the line has a gap.
+  const beaten = [batch(6, [first, both], [['6A', 90, 87]]), start]
+  eq(line(told(beaten, [from(2, first)])), [['both', 89, 87], ['first', 90, 89], ['ours', 100, 97]]) // prettier-ignore
+  const alone = [batch(6, [first], [['6A', 90, 89]]), batch(5, [], [['5A', 48, 47]]), start]
+  eq(line(told(alone, [from(3, first)])), [['first', 90, 89], ['ours', 100, 97]]) // prettier-ignore
+  eq(line(told(alone, [from(3, first)]), '5A'), [['', 48, 47], ['ours', 50, 48]]) // prettier-ignore
 })

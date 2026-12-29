@@ -10,6 +10,7 @@ import {
   type Fingerprint,
   type GameCheck,
   type History,
+  type Timing,
   type Version,
 } from '../next/core.js'
 import type {
@@ -158,26 +159,52 @@ export function chapterView(
 }
 
 /** Every batch that came in, with each change under the name of whoever sent it in. When something of a visitor
- *  goes into our file of a chapter, it is the visitor who made that faster: the time is told in the batch it came
- *  with, and the sync that put it there names only what it brought besides. Theirs counts first. */
+ *  goes into our file of a chapter, it is the visitor who made that faster: that is told in the batch it came with,
+ *  and the sync that put it there names only what it brought besides.
+ *
+ *  Of two that were sent in, the later one can be in our file first. So the times are not those that the file had
+ *  on the day. What each batch saved is laid end to end in the order in which the batches are told, back from the
+ *  time that the file has now. */
 export function credited(syncs: Batch[], sent: Batch[]): Batch[] {
   const theirs = new Map(sent.map((b) => [b.add[0].id, { ...b }]))
+  /** What each file has now, */
+  const end = new Map<string, number>()
+  /** and what the official version did between a sync and the next one that has the file. */
+  const jumps = syncs.map((b): Batch => ({ ...b, add: [], change: [], gone: [], files: [] }))
+  const next = new Map<string, Timing>()
+  for (const [i, { files }] of syncs.entries())
+    for (const { chapter, was, now } of files) {
+      const beat = next.get(chapter)
+      if (!beat) end.set(chapter, now.frames)
+      else if (beat.frames !== now.frames) jumps[i].files.push({ chapter, was: now, now: beat })
+      next.set(chapter, was)
+    }
   const ours = syncs.map((b): Batch => {
     const files = b.files.flatMap(({ chapter, was, now }) => {
       let at = was
       for (const e of b.add) {
         const own = e.chapter === chapter && theirs.get(e.id)
-        if (!own) continue
-        const frames = at.frames - e.frames
-        own.files = [{ chapter, was: at, now: (at = { time: clock(frames), frames }) }]
+        if (own) own.files = [{ chapter, was: at, now: (at = timing(at.frames - e.frames)) }]
       }
       return at.frames === now.frames ? [] : [{ chapter, was: at, now }]
     })
     return { ...b, files, add: b.add.filter((e) => !theirs.has(e.id)) }
   })
-  const left = ours.filter((b) => [b.add, b.change, b.gone, b.files].some((list) => list.length))
-  return [...left, ...theirs.values()].sort((a, b) => b.at.localeCompare(a.at))
+  const line = [...ours.flatMap((b, i) => [jumps[i], b]), ...theirs.values()]
+  return line
+    .sort((a, b) => b.at.localeCompare(a.at))
+    .flatMap((b) => {
+      const files = b.files.map(({ chapter, was, now }) => {
+        const to = end.get(chapter)!
+        const from = to + was.frames - now.frames
+        end.set(chapter, from)
+        return { chapter, was: timing(from), now: timing(to) }
+      })
+      const told = !jumps.includes(b) && [b.add, b.change, b.gone, files].some((list) => list.length)
+      return told ? [{ ...b, files }] : []
+    })
 }
+const timing = (frames: number) => ({ time: clock(frames), frames })
 
 /** What the official file did to the rooms of an entry since the entry was made. */
 export async function standing(e: Brief, now: Now, history: () => Promise<Official>): Promise<Standing> {

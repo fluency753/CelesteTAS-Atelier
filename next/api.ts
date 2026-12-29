@@ -358,8 +358,9 @@ export type Batch = {
   /** Played with other keys, or a lead about which something else is said. `was`: the frames it saved before. */
   change: (Spot & { was: number })[]
   gone: Spot[]
-  /** Our chapter files with another time. `was` is the fastest there was before: ours or the official one. For
-   *  one that a visitor sent in: what it did to our file, once it is in there. */
+  /** Our chapter files with another time, and for one that a visitor sent in what it did to ours, once it is in
+   *  there. The difference is what it was on the day, against the fastest there was before: ours or the official
+   *  one. The two times are laid end to end over all batches, back from the time of today. */
   files: { chapter: string; was: Timing; now: Timing }[]
 }
 /** GET people/<name>.json: what somebody brought here. Only for those with something in the list. */

@@ -76,6 +76,7 @@ const ABOUT =
   '每条 json 的 compare 里，每个版本的原文在 text/<章>/<text>.json，这间房的逐帧路线在 routes/<route>.json；' +
   'id 是 prev 的是这一间的上一版：以前的收录版里，和现在的收录版、现在的官方版都不一样的最近一份，date 是它传到这里的时间。' +
   '每一批传了什么在 updates.json，里面的 official 是官方版那边同一段时间的更新，' +
+  'files 里的 was、now 是照列出来的先后，从现在的计时一批一批往回接的，不是并进去那一刻文件里的计时，省几帧不受影响，' +
   '官方仓库里各种类的稿子（不用大漏洞、无冲、收集、金草莓、整局）在 official.json。它们自己的改动，单章里没有的，在 other_kinds，' +
   '写法和 entries 一样，chapter 是 official.json 里的 id，不算进 count。' +
   'by 里 with 前面的名字对应哪个账号，在 people 里，每个人省了几帧、做成几项在 people/<名字>.json。' +
