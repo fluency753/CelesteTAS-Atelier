@@ -198,6 +198,20 @@ test('a file of another kind has to do what that one is there for', () => {
   eq(is('3SH', { parts: [part({ chapter: 897, stop: 'done', over: false })] }, back).is, 'unfinished')
   eq(is('3SH', { parts: [part({ chapter: 897 })] }, back).is, 'unsure', 'to the end instead')
   eq(is('3A', map({ chapter: 897 }), back), { is: 'unsure', why: 'official', room: undefined })
+  // She can die in the frame in which she takes the tape, and it is hers: faster than the way back. Not when that
+  // costs something, not when it does not get there, and not in a chapter.
+  const once: [string, number][] = [['s-1', 299]]
+  const dies = is('3SH', { parts: [part({ chapter: 897, deaths: once })] })
+  eq(dies, { is: 'passed', died: ['s-1'] })
+  eq(told(dies, { ...o, parts: [part({ chapter: 897, deaths: once })] }), '比官方版多死 1 次，在 s-1，东西一样不少，计时对得上') // prettier-ignore
+  eq(is('3SH', map({ chapter: 897, deaths: once }), back), { is: 'passed', died: ['s-1'] })
+  eq(is('3SH', { parts: [part({ chapter: 897, deaths: once })], got: [tape] }).is, 'missing')
+  eq(is('3SH', { parts: [part({ chapter: 897, deaths: once })], got: undefined }), unsure('unsaid'))
+  eq(is('3SH', { parts: [part({ chapter: 897, deaths: once, leaves: 1 })] }), unsure('leaves'))
+  const dead = { is: 'dead', room: 's-1', frame: 299 }
+  eq(is('3SH', map({ chapter: 897, deaths: once, room: 's-1' }), back), dead)
+  for (const id of ['3A', '3AG', '1D'])
+    eq(is(id, { parts: [part({ chapter: 897, deaths: once })] }), dead, id)
   // Kept states behind the first scene, and at a checkpoint. The time of the file has what was before.
   const from = (id: string, kind: '章节计时' | '文件计时', a: string, b: string) => {
     const at = (start: string, n: number): Is => ({

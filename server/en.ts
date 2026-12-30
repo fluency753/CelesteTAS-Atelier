@@ -103,6 +103,9 @@ export default {
   '放到结尾过场，剩下的按键和官方版一样':
     'played up to the scene at the end, with the same keys left as the official file',
   死亡都在官方版也死过的房间: 'died only in rooms where the official file does too',
+  '比官方版多死 {} 次{}': 'dies {1|time} more than the official file{2}',
+  '，在 {}': ' in {1}',
+  东西一样不少: 'with everything collected all the same',
   '死在 {}，进房后第 {} 帧': 'dies in {1}, on frame {2} of the room',
   半路死了: 'dies on the way',
   '按键放完了，没到结尾{}': 'the inputs are used up before the end{1}',

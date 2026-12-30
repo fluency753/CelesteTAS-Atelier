@@ -43,7 +43,8 @@ export type Ran = z.infer<typeof Answer> | { failed: 'time' | 'silent' }
 
 /* ---------- what came of it ---------- */
 export type Verdict =
-  | { is: 'passed' }
+  /** `died`: where she died and the official one does not, on the way to everything that one gets. */
+  | { is: 'passed'; died?: string[] }
   /** In which room, and how many frames after it was entered. */
   | { is: 'dead'; room: string; frame: number }
   | { is: 'unfinished'; room: string }
@@ -81,7 +82,7 @@ export function gain(
   official: Ran,
   sent: Ran,
   kind: Kind,
-): { saves: number; leaves: boolean } | Verdict {
+): { saves: number; leaves: boolean; died: string[] } | Verdict {
   const [o, s] = [official, sent].map((r) => ('failed' in r ? undefined : r.parts.at(-1)))
   // A chapter is played to its end. Many of the others go back to the map as soon as they have what they came for.
   const early = o?.stop === 'return_to_map' && baseline(id)!.kind !== 'side'
@@ -92,18 +93,23 @@ export function gain(
   if (!s) return unsure('cut')
   // An official file can die on purpose, because that is faster. That one may be in here too.
   const fine = official.parts.flatMap((p) => p.deaths.map(([room]) => room))
-  for (const [room, frame] of sent.parts.flatMap((p) => p.deaths)) {
-    const n = fine.indexOf(room)
-    if (n < 0) return { is: 'dead', room, frame }
-    fine.splice(n, 1)
-  }
-  if (
+  const more = sent.parts
+    .flatMap((p) => p.deaths)
+    .filter(([room]) => {
+      const n = fine.indexOf(room)
+      if (n >= 0) fine.splice(n, 1)
+      return n < 0
+    })
+  const astray =
     s.stop !== o.stop ||
     s.detail !== o.detail ||
     sent.parts.length < sent.of ||
     ((!o.over || early) && s.room !== o.room)
-  )
-    return GAVE_UP.includes(s.stop) ? { is: 'unfinished', room: s.room } : unsure('beyond', s.room)
+  // And it can be somebody's own idea: what she touches in the frame she dies in is hers all the same. Only where
+  // `lacks` sees whether all of it is there in the end, and only on the way to that end.
+  if (more.length && (astray || baseline(id)!.kind !== 'collect'))
+    return { is: 'dead', room: more[0][0], frame: more[0][1] }
+  if (astray) return GAVE_UP.includes(s.stop) ? { is: 'unfinished', room: s.room } : unsure('beyond', s.room)
   if (!o.over && s.rest !== o.rest) return unsure('scene')
   // Where the way in begins with a scene, the simulator starts behind that, with one of several states that are kept,
   // the one that has the keys of the file. Outside the chapters another one of them is as good, as long as the time
@@ -116,7 +122,11 @@ export function gain(
     const total = (r: typeof sent) => r.parts.reduce((n, p) => n + p[what], 0)
     return total(official) - total(sent)
   }
-  return { saves: gained(kind === '文件计时' ? 'file' : 'chapter'), leaves: gained('leaves') < 0 }
+  return {
+    saves: gained(kind === '文件计时' ? 'file' : 'chapter'),
+    leaves: gained('leaves') < 0,
+    died: more.map(([room]) => room),
+  }
 }
 /** Whether it does everything that the official one is there for. The chapters are only about the time. */
 export function lacks(id: string, official: Ran, sent: Ran): Verdict | undefined {
@@ -144,7 +154,9 @@ export function verdict(id: string, official: Ran, sent: Ran, says: number, kind
     const fine = says > 0 && g.saves > had && !g.leaves && !isNoGlitch(id)
     return { is: fine ? 'mistimed' : 'off', says: says - had, saves: g.saves - had }
   }
-  return isNoGlitch(id) ? { is: 'unsure', why: 'glitch', saves: says - had } : { is: 'passed' }
+  return isNoGlitch(id)
+    ? { is: 'unsure', why: 'glitch', saves: says - had }
+    : { is: 'passed', ...(g.died.length && { died: g.died }) }
 }
 /** The end of the last chapter, which the simulator does not have. Whoever stands before it and has the same keys
  *  left as the official one ends like that one. */
@@ -184,7 +196,10 @@ export function told(v: Verdict, sent?: Ran): string {
       if (!end) return '计时对得上'
       const notes: string[] = []
       if (!end.over && end.detail === LAST_SCENE) notes.push('放到结尾过场，剩下的按键和官方版一样')
-      if (parts.some((p) => p.deaths.length)) notes.push('死亡都在官方版也死过的房间')
+      const more = v.died ?? []
+      const where = [...new Set(more.map(at).filter(Boolean))].join('、')
+      if (more.length) notes.push(`比官方版多死 ${more.length} 次${where && `，在 ${where}`}`, '东西一样不少')
+      else if (parts.some((p) => p.deaths.length)) notes.push('死亡都在官方版也死过的房间')
       if (notes.length || !end.over) return [...notes, '计时对得上'].join('，')
       return '从头放到尾，没死，计时对得上'
     }
