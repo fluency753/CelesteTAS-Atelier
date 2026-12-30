@@ -25,6 +25,11 @@
 //   npm run next -- relist <id>              puts one back that failed took off by mistake
 //   npm run next -- people                   says whose the names in our own credits are, and who the keepers are
 //   npm run next -- people sign <name> <public name of the account>   (also: unsign, keep, unkeep)
+//   npm run next -- proxy                    says how it is with the account that sends in what others found, for them
+//   npm run next -- proxy make <name>        makes it. Nobody can sign in to it
+//   npm run next -- proxy token              makes a new token for it, which goes into proxy_token.txt in the --extra
+//                                            folder (for --online, otherwise proxy_token_local.txt) and is not shown.
+//                                            The ones before end. `off` only ends them
 //   npm run next -- tables                   makes the tables in the public database that came after the move
 //   npm run next -- vault account            makes the account that only makes backups, and puts the address with
 //                                            its password on the clipboard
@@ -78,6 +83,7 @@ import {
 } from './next-online.js'
 import { judge, kept } from './next-judge.js'
 import { HOW, people } from './next-people.js'
+import { PROXY, proxy } from './next-proxy.js'
 import { FILE, lacking, readEnglish, spoken, toFill } from './next-english.js'
 import { lackShort } from './next-short.js'
 import { put, reader, take } from './next-vault.js'
@@ -415,13 +421,20 @@ try {
       const owner = asOwner(extraAt, '改这几张表要用管理账号，这台电脑上没有')
       return people(owner, given, true).finally(() => owner.end())
     })
+  } else if (command === 'proxy') {
+    const file = join(extraAt, flag('online') ? 'proxy_token.txt' : 'proxy_token_local.txt')
+    await on(async (db) => {
+      if (!flag('online') || !flag('write') || !folder) return proxy(db, given, flag('write'), file)
+      const owner = asOwner(extraAt, '建账号和令牌要用管理账号，这台电脑上没有')
+      return proxy(owner, given, true, file).finally(() => owner.end())
+    })
   } else
     throw new Refused(
       '可用的命令：sync <清单文件夹>，english <清单文件夹>，history <官方仓库副本>，account <项目编号> <地区>，backup，' +
         'restore <备份文件夹>，desk [off|paused|open]，waiting <空文件夹>，played <编号>…，count <编号> <房间> <帧数> <并之前> <照哪一份>，move <编号> <章> <文件> <原来的 SHA-256>，failed <编号> "<原因>"，relist <编号>，' +
         'played（单条）、failed、count（含 count <编号> 0）可加 --sha <投稿的 SHA-256>。' +
         'judge，tables，vault account|take|put，' +
-        HOW,
+        `${HOW}，${PROXY}`,
     )
 } catch (e) {
   if (e instanceof Refused) {

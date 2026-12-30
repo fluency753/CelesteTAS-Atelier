@@ -32,10 +32,11 @@ const TAKE_BACK = `update atelier_desk.submissions set stage='withdrawn',rev=rev
     log=${BLANK}||$2::jsonb
   where owner=any($1) and (stage in ('waiting','returned') or ${MOVED_ON})`
 
-/** What of somebody's is in the list, and how much of it they sent in. The rest is signed with their name. */
+/** What of somebody's is in the list, and how much of it they sent in. The rest is signed with their name, or was sent
+ *  in for them. */
 const listed = (entries: Brief[] = []) => ({
   listed: entries.length,
-  sent: entries.filter((e) => e.sender).length,
+  sent: entries.filter((e) => e.sender && !e.proxy).length,
 })
 
 export function accountRoutes(app: Hono, db: DB, { on, person, writer, form, people }: Desk) {
@@ -249,6 +250,11 @@ export function accountRoutes(app: Hono, db: DB, { on, person, writer, form, peo
        from atelier.events e where e.d->>'action'=any($1) order by (e.d->>'seq')::bigint desc limit 20`,
       [[...ACTIONS, 'grant', 'refuse', 'close', 'merge_login', 'bootstrap_admin']],
     )
+    // None of what it sent in counts for the account that sends things in for others.
+    const [{ proxied }] = await rows<{ proxied: number }>(
+      `select count(*)::int as proxied from atelier_desk.submissions s join atelier.accounts a on a.id=s.owner
+       where s.stage='listed' and a.d->>'proxy'='true'`,
+    )
     const [size] = await rows<{ bytes: number }>(
       'select pg_database_size(current_database())::float8 as bytes',
     )
@@ -266,7 +272,7 @@ export function accountRoutes(app: Hono, db: DB, { on, person, writer, form, peo
         closed: !!d.closed,
         discord: withDiscord(d),
         password: !!d.credentials,
-        ...listed(scores.get(d.name)?.entries),
+        ...(d.proxy ? { proxy: true, listed: 0, sent: proxied } : listed(scores.get(d.name)?.entries)),
         mine: a.ids.includes(d.id),
       })),
       failures: failures.map((f) => ({ ...f, last: moment(f.last.toISOString()) })),
@@ -300,6 +306,8 @@ export function accountRoutes(app: Hono, db: DB, { on, person, writer, form, peo
         const was = await accountById(sql, target, true)
         if (!was || was.retired) return missing('没有这个账号，或者已经并掉、注销了。')
         check(was.rev === rev, 'CHANGED', 412, { say: '这个账号刚刚有人改过。刷新以后再看一遍。' })
+        const pause = action === 'suspend' || action === 'resume'
+        check(!was.proxy || pause, 'SCOPE_DENIED', 403, { say: '代交账号只能停用和恢复。' })
         const role = action === 'admin' || action === 'contributor'
         check(
           !role || (action !== 'admin' && was.role !== 'admin') || confirm === true,
@@ -314,7 +322,7 @@ export function accountRoutes(app: Hono, db: DB, { on, person, writer, form, peo
         })
         await save(sql, 'accounts', {
           ...was,
-          ...((action === 'suspend' || action === 'resume') && { suspended: action === 'suspend' }),
+          ...(pause && { suspended: action === 'suspend' }),
           ...((action === 'admit' || action === 'admin') && { admitted: true }),
           ...(role && { role: action }),
         })

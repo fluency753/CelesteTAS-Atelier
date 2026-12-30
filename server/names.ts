@@ -29,3 +29,6 @@ export function alike(a: string, b: string) {
   const [one, two] = [a, b].map((name) => bare(name.normalize('NFKC')))
   return shape(one) === shape(two) || shape(one.toLowerCase()) === shape(two.toLowerCase())
 }
+/** Whether it can be a public name. Those are in addresses, too. */
+export const fits = (name: string, [min, max]: readonly [number, number]) =>
+  /^[\p{L}\p{N}_-]+$/u.test(name) && [...name].length >= min && [...name].length <= max

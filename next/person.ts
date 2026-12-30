@@ -151,7 +151,7 @@ export async function person<Tab extends string>(
   return {
     title: found?.name ?? who,
     nav: '',
-    head: `<h1 class="person" tabindex="-1">${esc(found?.name ?? who)}</h1>${signs.length ? `<p>${t`署名写作 ${signs.map(esc).join(t`、`)}。`}</p>` : ''}${own ? `<p>${t`${news}这是你的主页，别人只看得到公开的。${state}${own.suspended ? `<b>${t`这个账号停用了，只能看。`}</b>` : ''}`}</p>` : ''}`,
+    head: `<h1 class="person" tabindex="-1">${esc(found?.name ?? who)}</h1>${signs.length ? `<p>${t`署名写作 ${signs.map(esc).join(t`、`)}。`}</p>` : ''}${found?.no_account ? `<p>${t`还没有账号，这些是代交的。是你本人的话，注册以后找站长，都挂到你名下。`}</p>` : ''}${own ? `<p>${t`${news}这是你的主页，别人只看得到公开的。${state}${own.suspended ? `<b>${t`这个账号停用了，只能看。`}</b>` : ''}`}</p>` : ''}`,
     html: `${own ? ways(own) : ''}${sums(p)}
 ${open.length ? `<h2>${t`还没公开的`}</h2>${unlisted(open)}` : ''}
 ${es.length ? `${open.length ? `<h2>${t`公开的`}</h2>` : ''}${tabs(es, tab, here, '/')}<p class="found">${t`新的在前。`}</p>` : ''}${again.join('')}${whole.join('')}

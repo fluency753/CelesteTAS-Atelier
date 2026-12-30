@@ -1253,6 +1253,66 @@ try {
     await q.context().close()
   }
   console.log('The page about somebody, asking to be an administrator, and closing an account: OK')
+
+  {
+    // What the account for that sent in for somebody who has none.
+    await person('p_proxy', { name: '代交-Proxy', admitted: true, proxy: true })
+    const secret = 'at_proxy'
+    const later = new Date(Date.now() + 864e5).toISOString()
+    await put(env.db, 'agents', {
+      id: 'a_proxy',
+      owner: 'p_proxy',
+      name: '代交',
+      scopes: ['candidate:write'],
+    })
+    await put(env.db, 'tokens', { id: hash(secret), owner: 'p_proxy', agent: 'a_proxy', expires: later })
+    const res = await fetch(origin + '/api/next/submissions', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + secret },
+      body: JSON.stringify({ kind: 'tas', text: faster('3C'), how: '收录自 finder', how_en: 'Collected from finder', by: 'finder with Model X' }), // prettier-ignore
+    })
+    eq(res.status, 201)
+    const { id } = (await res.json()) as { id: string }
+    await env.db.pool.query(
+      `update atelier_desk.submissions set stage='listed',listed=now(),log=log||'[{"what":"listed"}]' where id=$1`,
+      [id],
+    )
+    await env.db.pool.query('update atelier_next.state set rev=rev+1')
+    for (const width of [1280, 390]) {
+      const p = await open('', width)
+      await go(p, '/#c-3c')
+      const who = p.locator(`.row:has(a[href="#${id}"]) .who a`)
+      assert.match(await who.innerText(), /^finder\swith\sModel\sX$/)
+      eq(await who.getAttribute('href'), '#u-finder')
+      await go(p, '/#' + id)
+      const facts = (await p.locator('main').innerText()).replace(/\s+/g, ' ')
+      assert.match(facts, /谁 finder with Model X 交的人 代交-Proxy 代交的账号，不是本人交的/)
+      eq(await p.locator('main a[href="#u-finder"]').count(), 1, 'only who found it leads there')
+      await fits(p, 'one that was sent in for somebody')
+      await p.locator('main a[href="#u-finder"]').click()
+      await p.getByRole('heading', { name: 'finder' }).waitFor()
+      await p.getByText('还没有账号，这些是代交的。').waitFor()
+      eq(await p.locator('.list.more .row').count(), 1)
+      await fits(p, 'the page about somebody without an account')
+      await go(p, '/#updates')
+      await p.getByText('上传者 代交-Proxy').waitFor()
+      eq(await p.locator('main a[href*="Proxy"], main a[href^="#u-%E4"]').count(), 0)
+      const boss = await open(await person('boss-' + width, { role: 'admin' }), width)
+      await go(boss, '/#admin')
+      const card = boss.locator('.who[data-id="p_proxy"]')
+      eq(await card.locator('summary .sub').allInnerTexts(), ['替别人交的，列表里 1 条，算归属里的人的'])
+      await card.locator('summary').click()
+      await card.getByText('登录不了，只认令牌').waitFor()
+      eq(await card.getByRole('button').allInnerTexts(), ['停用'])
+      await fits(boss, 'the account that sends in for others')
+      await boss.context().close()
+      await p.context().close()
+    }
+    await env.db.pool.query('delete from atelier_desk.submissions where id=$1', [id])
+    await env.db.pool.query('update atelier.accounts set d=d||\'{"name":"Proxy"}\' where id=\'p_proxy\'')
+    await env.db.pool.query('update atelier_next.state set rev=rev+1')
+  }
+  console.log('What was sent in for somebody without an account: OK')
   for (const width of [1280, 390]) {
     // A lead with its keys: both ways to play the room, and that it is not done.
     const p = await open('', width)

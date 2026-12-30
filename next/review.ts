@@ -22,6 +22,7 @@ import {
   stamp,
   type Html,
   written,
+  sender,
 } from './parts.js'
 import { placeOf } from './place.js'
 import { complain, sheet, told, visit } from './send.js'
@@ -321,7 +322,7 @@ function decide(e: SentPage): Html {
   /** Two entries about one room have the same name. */
   const which = (id: string) => {
     const one = byId(id)
-    return link(id) + (one?.sender ? t`（${named(one.sender, one.person)} 交的）` : '')
+    return link(id) + (one?.sender ? t`（${sender(one)} 交的）` : '')
   }
   const same = e.same ?? []
   const others = e.same_room.filter((id) => !same.includes(id))

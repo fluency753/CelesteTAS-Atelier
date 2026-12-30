@@ -26,8 +26,8 @@ const can = (a: Account): Change['action'][] =>
     ? []
     : [
         a.suspended ? 'resume' : 'suspend',
-        ...(a.admitted ? [] : ['admit' as const]),
-        ...(a.reviewer ? ['contributor' as const] : a.suspended ? [] : ['admin' as const]),
+        ...(a.admitted || a.proxy ? [] : ['admit' as const]),
+        ...(a.proxy ? [] : a.reviewer ? ['contributor' as const] : a.suspended ? [] : ['admin' as const]),
       ]
 /** In words what comes of it, for those that are asked twice. */
 const SURE: Partial<Record<Change['action'], string>> = {
@@ -38,12 +38,17 @@ const SURE: Partial<Record<Change['action'], string>> = {
 /** What was just done, for the page that is drawn anew. */
 let news = ''
 /** The same as on the page about them. One that is closed or was joined to another has no such page. */
-const count = ({ listed, sent }: Account) =>
-  listed ? t`列表里 ${listed} 条，其中自己交的 ${sent} 条` : t`列表里 0 条`
+const count = ({ listed, sent, proxy }: Account) =>
+  proxy
+    ? t`替别人交的，列表里 ${sent} 条，算归属里的人的`
+    : listed
+      ? t`列表里 ${listed} 条，其中自己交的 ${sent} 条`
+      : t`列表里 0 条`
 function card(a: Account) {
   const is = [
     a.keeper && t`站长`,
     a.reviewer && !a.keeper && t`管理员`,
+    a.proxy && t`代交`,
     a.suspended && !a.retired && t`停用`,
     a.retired && (a.closed ? t`注销了` : t`并掉了`),
     a.mine && t`你自己`,
@@ -52,7 +57,7 @@ function card(a: Account) {
   const facts = [
     [t`编号`, `<code>${esc(a.id)}</code>`],
     [t`注册`, date(a.since)],
-    [t`怎么登录`, a.retired ? t`登录不了` : ways || t`示例身份`],
+    [t`怎么登录`, a.retired ? t`登录不了` : a.proxy ? t`登录不了，只认令牌` : ways || t`示例身份`],
     [t`每天能交`, a.admitted ? t`30 条` : t`5 条，有一条进了列表就是 30 条`],
   ]
   const buttons = can(a).map((k) => `<button data-do="${k}">${DID[k]}</button>`)

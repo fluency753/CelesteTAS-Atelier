@@ -243,6 +243,7 @@ export async function head(
     ...(e.short && { short: e.short, short_en: e.short_en, short_by: e.short_by }),
     by: e.by,
     ...(e.sender && { sender: e.sender, ...(e.person && { person: e.person }) }),
+    ...(e.proxy && { proxy: true as const }),
     ...(e.split && { sent_with: { whole: e.split.of, nth: e.split.nth, of: e.split.all } }),
     uploaded: at.upload(e.id),
     ...(e.status === 'lead'

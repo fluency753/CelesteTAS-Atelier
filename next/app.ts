@@ -83,6 +83,7 @@ import {
   zoned,
   type Html,
   type State,
+  sender,
 } from './parts.js'
 import { clear, place } from './place.js'
 import { person } from './person.js'
@@ -401,8 +402,9 @@ function batch(b: Batch) {
     b.sent || !open
       ? open
       : `<details><summary>${t`线索${count.filter(Boolean).join(', ')}`}</summary>${open}</details>`
-  const uploader = b.sent ? byId(spots[0].id)?.person : behind(b.by)
-  return box(b.at, `${sum}<p>${t`上传者 ${named(b.by, uploader)}`}</p>`, news.join('') + told)
+  const sent = b.sent && byId(spots[0].id)
+  const uploader = sent ? sender(sent) : named(b.by, b.sent ? undefined : behind(b.by))
+  return box(b.at, `${sum}<p>${t`上传者 ${uploader}`}</p>`, news.join('') + told)
 }
 /** What the official version did itself is green, like a chapter where it is the fastest. */
 function official(b: Updates['official'][number]) {

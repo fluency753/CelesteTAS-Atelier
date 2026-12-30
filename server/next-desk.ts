@@ -29,12 +29,15 @@ import {
   type Stage,
 } from '../next/desk.js'
 import {
+  CLAIMED,
+  SIGNER,
   accountById,
   isAdmin,
   isKeeper,
   maySend,
   nameTaken,
   save,
+  signer,
   type Account,
   type Actor,
   type Person,
@@ -60,6 +63,7 @@ import { IS_DRAWN, canDraw, drawing, undraw } from './next-drawn.js'
 import { visitor, type Brief, type Detail } from './next-data.js'
 import { moment, type Fetch } from './next-official.js'
 import type { Score } from './next-people.js'
+import { alike, fits } from './names.js'
 import { asSent, tried } from './next-verdict.js'
 import { isEnglish, told } from './next-words.js'
 import { requestBody, source, whoIs } from './session.js'
@@ -94,16 +98,21 @@ export const numberOf = (chapter: string, room: string, mark: string) => {
   return [chapter.toLowerCase(), slug.slice(0, 30), mark].filter(Boolean).join('-')
 }
 /** Whose the entries are that were ever in the list: the public name of the account today, also when the one
- *  they were sent with was joined to it. */
-export const SENDERS = `select s.id,a.d->>'name' as person from atelier_desk.submissions s
+ *  they were sent with was joined to it. What was sent in for somebody is theirs: `person` is the name in the credit then,
+ *  or that of their account once they have one, and it is `open` as long as they have none. */
+export const SENDERS = `select s.id,a.d->>'proxy'='true' as proxy,a.d->>'proxy'='true' and p.d is null as open,
+    case when a.d->>'proxy'='true' then coalesce(p.d->>'name',nullif(${SIGNER},'')) else a.d->>'name' end as person
+  from atelier_desk.submissions s
   join atelier.accounts a on a.id=coalesce((select e.d->>'owner' from atelier.events e
     where e.d->>'action'='merge_login' and e.d->>'target'=s.owner limit 1),s.owner)
+  left join atelier.accounts p on p.id=${CLAIMED} and p.d->>'retired' is null
   where a.d->>'retired' is null and (s.stage='listed' or s.log @> '[{"what":"listed"}]')`
 /** Those that gave way to one that leaves the list come back. Values: that one, and the event. */
 export const COME_BACK = `update atelier_desk.submissions set stage='listed',rev=rev+1,log=log||$2::jsonb,
     listed=(log->-1->>'listed')::timestamptz,played=(log->-1->>'played')::boolean
   where stage='withdrawn' and log->-1->>'what'='replaced' and log->-1->>'to'=$1`
 
+const creditOf = (s: string) => `lower(${SIGNER.replace('s.d', s + '.d')})`
 /** One of the same person that saves more in the same place takes the place of the other: every spot the older
  *  one changes is changed by the better one too, on rooms that were the same. One that ran in the real game stays
  *  until the better one did, and one that is in our file until the better one is: the sync looks for it. For one that
@@ -112,6 +121,8 @@ export const ASIDE = `select distinct on (a.id) a.id,a.rev,a.played,a.listed,b.i
   from atelier_desk.submissions a join atelier_desk.submissions b
     on b.owner=a.owner and b.chapter=a.chapter and b.id<>a.id and b.stage='listed' and b.kind='tas'
   where a.stage='listed' and a.kind='tas' and (b.played or not a.played)
+    and (${creditOf('a')}=${creditOf('b')} or not exists(
+      select from atelier.accounts o where o.id=a.owner and o.d->>'proxy'='true'))
     and (b.d->'entry'->>'frames')::int>(a.d->'entry'->>'frames')::int
     and b.d#>>'{entry,into,sha}' is not distinct from a.d#>>'{entry,into,sha}'
     and coalesce(b.d#>'{entry,on,keys}',b.d->'entry'->'before')
@@ -458,8 +469,7 @@ export function deskRoutes(
       const body = await form(c, 1024)
       const name = typeof body.name === 'string' ? body.name.trim().normalize('NFKC') : ''
       const [min, max] = LIMITS.name
-      if (!/^[\p{L}\p{N}_-]+$/u.test(name) || [...name].length < min || [...name].length > max)
-        bad('name', `名字要 ${min} 到 ${max} 个字，只能用文字、数字、_ 和 -。`)
+      if (!fits(name, LIMITS.name)) bad('name', `名字要 ${min} 到 ${max} 个字，只能用文字、数字、_ 和 -。`)
       await db.quota(a.user.id, 'desk-name', 10, DAY)
       await tx(async (sql) => {
         const say = '这个名字有人用了，或者太像别人的名字，换一个。'
@@ -683,6 +693,25 @@ export function deskRoutes(
       throw new Problem(e.code, e.status, { ...e.details, say: `${what}，${wait}以后再来。` })
     })
   }
+  /** What is sent in for somebody counts for the name in the credit, which leads to the page about them. So it has to be
+   *  one that they could have here, and none that somebody else has. */
+  async function credited(by: string) {
+    const name = signer(by)
+    const [min, max] = LIMITS.name
+    if (!fits(name, LIMITS.name))
+      bad('by', `归属里 with 前面要是一个人的名字，${min} 到 ${max} 个字，只能用文字、数字、_ 和 -。`)
+    const known = await rows<{ name: string; claimed: boolean }>(
+      `select d->>'name' as name,false as claimed from atelier.accounts where d->>'retired' is null
+         and id is distinct from (select account from atelier_desk.names where lower(name)=lower($1)) union all
+       select distinct ${SIGNER},true from atelier_desk.submissions s
+         join atelier.accounts a on a.id=s.owner where a.d->>'proxy'='true'
+           and (s.stage<>'withdrawn' or s.log @> '[{"what":"listed"}]')`,
+      [name],
+    )
+    const other = known.find((r) => r.name && alike(r.name, name) && !(r.claimed && r.name === name))
+    if (other?.claimed) bad('by', `“${name}”和交过的“${other.name}”太像，是同一个人就写得一样。`)
+    if (other) bad('by', `已经有叫“${other.name}”的账号，分不清是不是同一个人。是的话，先由站长写明。`)
+  }
   /** Checks what was sent and works out its entry. Nothing is written yet. */
   async function read(c: Context, a: Person) {
     check((await site.mode()) === 'open', 'DESK_PAUSED', 503, { say: '现在暂停收稿，过一阵再来。' })
@@ -690,6 +719,7 @@ export function deskRoutes(
     await db.quota(source(c), 'desk-try-ip', 200, 600)
     const body = await form(c, LIMITS.file * 2)
     const sent = readForm(body)
+    if (a.user.proxy) await credited(sent.by)
     const known = { ...(await site.known()), github }
     const made = sent.kind === 'tas' ? await fromFile(sent.text, sent.of, known) : await fromLead(sent, known)
     const { chapter } = made.entry

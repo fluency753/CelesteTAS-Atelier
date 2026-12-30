@@ -37,6 +37,7 @@ import {
   open,
   stop,
   written,
+  sender,
 } from './parts.js'
 import { EN, counted, t, the, word } from './words.js'
 
@@ -243,7 +244,9 @@ function card(
   const facts = [
     [t`状态`, status(e.status, e.plays_through) + (!lead ? '' : e.done_by ? t`，已经做成` : t`，还没做成`)],
     [t`谁`, e.by.map((by) => named(by, e.sender ? e.person : behind(by))).join(t`、`)],
-    ...(e.sender && e.sender !== e.by[0] ? [[t`交的人`, named(e.sender, e.person)]] : []),
+    ...(e.sender && e.sender !== e.by[0]
+      ? [[t`交的人`, sender(e) + (e.proxy ? t` <small>代交的账号，不是本人交的</small>` : '')]]
+      : []),
     ...(e.sent_with
       ? [
           [

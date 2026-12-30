@@ -36,6 +36,8 @@ export type Brief = {
   sender?: string
   /** Its public name today. Not stored, but worked out when it is read. */
   person?: string
+  /** That account only sent it in for whoever stands in `by`, and `person` is them. */
+  proxy?: boolean
   base: Base
   /** Our file of the chapter that it was made on, by whoever sent it in or has a lead. Then it is only what is new about it:
    *  the frames, and the lines to replace, are those against this file, and `base` is the official version

@@ -20,10 +20,10 @@ export function apart(stored: Brief[], sent: (Brief & { sha?: string })[]) {
       whole.id,
       own.map((e) => e.id),
     )
-    const { sender, person, by, into } = whole
+    const { sender, person, proxy, by, into } = whole
     const how = `和另外 ${own.length - 1} 条一起交的，说明在总的那一页`
     const split = (e: Brief) => ({ ...e.split!, file: whole.sha })
-    pieces.push(...own.map((e) => ({ ...e, sender, person, by, into, how, split: split(e) })))
+    pieces.push(...own.map((e) => ({ ...e, sender, person, proxy, by, into, how, split: split(e) })))
   }
   return { ours: stored.filter((e) => !e.split), pieces, wholes }
 }

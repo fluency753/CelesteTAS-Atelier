@@ -38,6 +38,7 @@
 | `scripts/move.ts`、`scripts/next-move.ts`                  | 搬到另一家的空库：双击打开的窗口，和它做的事                                                                                          |
 | `scripts/next-desk.ts`                                     | 别人交来的东西：总开关、给实机测试的文件、过没过                                                                                      |
 | `scripts/next-people.ts`                                   | 署名是谁的账号，哪几个号是站长                                                                                                        |
+| `scripts/next-proxy.ts`                                    | 代交账号和它的令牌                                                                                                                    |
 | `scripts/next-english.ts`                                  | 读 `英文.json`，数还缺哪几句                                                                                                          |
 | `scripts/next-short.ts`                                    | 读 `讲解.json`，把短说明挂到我们自己的那几条上                                                                                        |
 | `migrations/002-next.sql`                                  | 新表，在 `atelier_next` 里，可以重复执行                                                                                              |
@@ -373,6 +374,7 @@ npm run next -- judge <编号>… --hold --write   # 只放这几份，以前放
 
 - 流水线写上去的条目、线索和收录版，署名是 `名字 with 模型`，`with` 前面的是人。哪个名字是哪个账号，记在 `atelier_desk.names` 里，用命令填。没填的名字照样显示，点不过去。
 - 别人在网页上交的，算交的那个账号的，不看他在归属栏里写了谁。并掉的账号，交的东西跟着走。
+- 所有已知的优化都收，别人找到的由**代交账号**交，算归属里 `with` 前面那个人的，见下面。
 - **总优化**：每一处并进收录版的时候快了几帧，照"收录版更新记录"全加起来，以后被换掉、被官方版追上的都不扣。**收录版采纳**：今天的收录版比官方版快的帧里有几帧是他的，所有人加起来就是首页那个总数，再加上 1D。**做成**：列表里他的改动，官方版已经有的也算。署名有两个人的，两个人各算全部。待实机的不算帧，单独写有几项。
 
 ```sh
@@ -382,6 +384,16 @@ npm run next -- people keep <账号的公开名字>             # 设成站长�
 npm run next -- tables --online --write                 # 线上的库里建这三张表、drawn 和 words，给视图加 sent，建过的不动，再跑也没事
 ```
 
+```sh
+npm run next -- proxy                                   # 代交账号怎么样了：令牌能用到哪天，替谁交了几条
+npm run next -- proxy make <名字>                       # 建代交账号，只有一个
+npm run next -- proxy token                             # 换一个新令牌，以前的作废；proxy off 只作废，不建新的
+```
+
+- **代交账号**只认令牌，没有密码，也没连 Discord，登录不了。令牌写进 `.local/next/proxy_token.txt`（本机的库是 `proxy_token_local.txt`），一年到期，不显示、不进仓库、不进日志。每天能交 30 份，审核和别人的一样。
+- 它交的，列表、个人页、合计都算归属里 `with` 前面的人的，这个人没有账号也有一页，页头写着东西是代交的。`person` 是那个人，另带 `proxy: true`。“交的人”“上传者”照样写代交账号。
+- 归属里的名字要能当公开名字。和别的账号同名、或者看着像的不收，先用 `people sign` 写明是不是同一个人；代交过的名字别人注册不了。本人注册以后，`people sign <归属里的名字> <他的账号>`，代交的都挂到他名下，他也能改成这个名字。
+- 同一个人在同一处又快了几帧，才换掉他以前那条，别人的不动。
 - 和别的命令一样，线上的加 `--online`，真写加 `--write`。写线上用 `.local/next/db.json` 里的管理账号。账号编号不显示，也不进网址。
 - 网站要用到这三张表，所以是先建表，再推代码。去掉它们：先换回以前的代码，再执行 `drop table atelier_desk.names, atelier_desk.keepers, atelier_desk.asks`。
 - 以前的备份里没有这三张表，照样能恢复，恢复时不碰它们。

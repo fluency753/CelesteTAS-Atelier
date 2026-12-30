@@ -96,7 +96,7 @@ const ABOUT_FILES =
   'json 里有 zip 的，是整份放过的那一套里和官方不一样的几份，盖到官方仓库 commit 那一次提交上就能放，里面的 说明.txt 写着怎么用，中英都有。'
 const ABOUT_DESK =
   '有 sender 的条目是访客交的，在模拟器里从头放到尾、计时对得上，或者管理员看过，才放进来：' +
-  'sender 是交的时候的账号名，person 是那个账号现在的名字，how、how_en 和 by 是他自己写的，不论写了谁都算 person 的。moved 里是换成了更快的一条的旧编号。' +
+  'sender 是交的时候的账号名，person 是那个账号现在的名字，how、how_en 和 by 是他自己写的，不论写了谁都算 person 的。带 proxy 的是代交账号替别人交的，算归属里的人的：person 是 by 里 with 前面的名字，他有账号了就是他的账号名。moved 里是换成了更快的一条的旧编号。' +
   '还没过实机的是 unverified。没并进收录版的不算进 chapters 里的 fastest。' +
   'uploaded 是他交的时间，不是通过的时间：等久了才通过的会插到早一点的位置，要找新东西，比编号，别只看最新的几条。' +
   '一份里有几处分得开的，拆成几条放在 entries 或者 other_kinds 里，带 sent_with：whole 是交来的那一份的编号，' +
@@ -220,7 +220,8 @@ export function nextRoutes(
       next.has(id) && n < next.size ? end(next.get(id)!, n + 1) : id
     const here = new Set(sent.map((r) => r.id))
     const moved = [...next.keys()].map((id) => [id, end(id)] as const).filter(([, to]) => here.has(to))
-    const theirs = sent.map((r) => ({ ...visitor(r), sha: r.sha, person: who.sent.get(r.id) }))
+    const whose = (id: string) => ({ person: who.sent.get(id), ...(who.proxied.has(id) && { proxy: true }) })
+    const theirs = sent.map((r) => ({ ...visitor(r), sha: r.sha, ...whose(r.id) }))
     const stored = entries.map((r) => r.brief)
     const { ours, pieces, wholes } = apart(stored, theirs)
     for (const e of pieces) came.set(e.id, came.get(sentAs(e))!)
@@ -558,7 +559,12 @@ export function nextRoutes(
     const [name, found] = [...(await s.score())].find(([name]) => name.toLowerCase() === asked) ?? []
     check(name && found, 'NOT_FOUND', 404)
     keep(c, s)
-    return c.json({ name, ...found, entries: found.entries.map((e) => e.id) } satisfies PersonPage)
+    return c.json({
+      name,
+      ...found,
+      entries: found.entries.map((e) => e.id),
+      ...(s.people.open.has(name) && { no_account: true as const }),
+    } satisfies PersonPage)
   })
   /** What was uploaded, batch by batch, the newest first, and what the official version did since the first. */
   app.get('/api/next/updates.json', async (c) => {
@@ -713,10 +719,10 @@ export function nextRoutes(
     const piece = ours?.brief.split && [...s.entries, ...s.own].find((e) => e.id === id)
     check(theirs ?? (ours?.brief.split ? piece : ours), 'NOT_FOUND', 404)
     const simulated = theirs && (await rows<{ yes: boolean }>(SIMULATED, [id]))[0]?.yes
-    const person = s.people.sent.get(id)
+    const whose = { person: s.people.sent.get(id), ...(s.people.proxied.has(id) && { proxy: true }) }
     const [answer, uses] = await Promise.all([
       pageOf(
-        ours ? { ...ours.brief, ...piece, ...ours.d } : { ...visitor({ ...theirs, simulated }), person },
+        ours ? { ...ours.brief, ...piece, ...ours.d } : { ...visitor({ ...theirs, simulated }), ...whose },
       ),
       s.uses(),
     ])

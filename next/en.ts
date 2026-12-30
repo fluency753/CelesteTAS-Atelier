@@ -355,6 +355,7 @@ export default {
     '<b>What it saves in the Atelier version has not been counted yet.</b> It becomes public once that is done.',
   '模拟器里从头放到尾过，还没过实机。':
     'Played from start to end in the simulator, not in the real game yet.',
+  ' <small>代交的账号，不是本人交的</small>': ' <small>An account that submits for others</small>',
   '还没过实机，帧数照交的人的计时。':
     'Not played in the real game yet. The frames are what the timing of the sender says.',
   '不能单独套，要和 {} 一起套在官方版上，整章快 {} 帧。':
@@ -687,6 +688,8 @@ export default {
   '已经登录了，刷新一下页面。': 'You are signed in already. Reload the page.',
   '账号刚刚在别处改过，再试一次。': 'The account was just changed elsewhere. Try again.',
   '登录过期了，重新登录一下。': 'Your session has expired. Sign in again.',
+  '还没有账号，这些是代交的。是你本人的话，注册以后找站长，都挂到你名下。':
+    'Has no account yet: these were submitted for them. If this is you, sign up and ask the site owner to move them to your account.',
   '这个名字有人用了，或者太像别人的名字，换一个。':
     'This name is taken, or too much like the name of somebody else. Try another.',
   '这个账号不能做这件事。': 'This account cannot do that.',
@@ -743,7 +746,8 @@ export default {
   '还差多少，英文': 'How far off, in Chinese',
   '试过什么，英文': 'What was tried, in Chinese',
   归属: 'Credit',
-  '会写在条目上，比如：名字 with 模型': 'Shown on the entry, for example: NAME with MODEL',
+  '会写在条目上，比如：名字 with 模型。别人找到的也收，写找到的那个人。':
+    'Shown on the entry, for example: NAME with MODEL. What somebody else found is welcome too, with their name.',
   登录以后交: 'Sign in to submit',
   '通过以后会公开，连同你的账号名。这里的改动有 AI 参与，别提交到人类 TAS 仓库。':
     'Once it passes it is public, with the name of your account. AI takes part in the changes here, so do not submit them to the human TAS repository.',
@@ -1302,6 +1306,10 @@ export default {
   '取消以后，这个号审不了稿，也打不开这一页。再点一次就取消。':
     'After that this account cannot review and cannot open this page. Click once more to remove it.',
   站长: 'Site owner',
+  代交: 'For others',
+  '替别人交的，列表里 {} 条，算归属里的人的':
+    'Submitted for others: {1} on the lists, counted for whoever is credited',
+  '登录不了，只认令牌': 'Nobody can sign in, there is only a token',
   并掉了: 'Merged',
   你自己: 'You',
   编号: 'ID',

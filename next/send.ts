@@ -246,7 +246,12 @@ export async function sheet(lead: boolean, old?: SentPage): Promise<Html> {
   const how = (hint: string) =>
     twice(area, 'how', t`一句话说清怎么省的`, t`怎么省的，英文`, hint, ' required') +
     `<p class="sub">${BOTH}</p>`
-  const by = input('by', t`归属`, t`会写在条目上，比如：名字 with 模型`, ' required')
+  const by = input(
+    'by',
+    t`归属`,
+    t`会写在条目上，比如：名字 with 模型。别人找到的也收，写找到的那个人。`,
+    ' required',
+  )
   const press = () => (ME?.signed_in ? t`交上去` : t`登录以后交`)
   const end =
     () => `<p class="sub after">${t`通过以后会公开，连同你的账号名。这里的改动有 AI 参与，别提交到人类 TAS 仓库。`}</p>

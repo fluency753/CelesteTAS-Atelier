@@ -20,6 +20,9 @@ export type Account = Row & {
   /** Nobody can sign in to it any more: it was joined to another one, or `closed` by its owner. */
   retired?: boolean
   closed?: boolean
+  /** It sends in what others found, and only a program does that, with a token. What it sent belongs to whoever stands
+   *  in the credit, and nobody can sign in to it. The command `proxy` makes one. */
+  proxy?: boolean
   /** The hash of the first way in: a user name or a Discord account. */
   provider?: string
   discord_provider?: string
@@ -98,16 +101,25 @@ export async function note(
 }
 
 /* ---------- names ---------- */
+/** The person in a credit, "Ada" of "Ada with Model X". */
+export const signer = (by: string) => by.split(' with ')[0].trim()
+/** The same of what somebody sent in, out of the row `s` of atelier_desk.submissions. */
+export const SIGNER = "btrim(split_part(s.d#>>'{entry,by,0}',' with ',1))"
+/** Whom the names in the credits of what was sent in for others belong to, once they have an account. */
+export const CLAIMED = `(select n.account from atelier_desk.names n where lower(n.name)=lower(${SIGNER}))`
 /** Whether somebody else has this name, or one that looks like it. The names our own list is signed with
- *  belong to somebody as well. */
+ *  belong to somebody as well, and so do those of whom something was sent in for: they have a page here. */
 export async function nameTaken(sql: Sql, name: string, except: string) {
   await alone(sql, 'atelier names')
   const { rows } = await sql.query<{ name: string }>(
     `select d->>'name' as name from atelier.accounts where id<>$1 union all
-     select name from atelier_desk.names where account<>$1`,
+     select name from atelier_desk.names where account<>$1 union all
+     select ${SIGNER} from atelier_desk.submissions s join atelier.accounts a on a.id=s.owner
+       where a.d->>'proxy'='true' and (s.stage<>'withdrawn' or s.log @> '[{"what":"listed"}]')
+         and ${CLAIMED} is distinct from $1`,
     [except],
   )
-  return rows.some((r) => alike(r.name, name))
+  return rows.some((r) => r.name && alike(r.name, name))
 }
 
 /* ---------- who is asking ---------- */
@@ -126,7 +138,7 @@ export async function whoHas(
     [hash(key ?? '')],
   )
   const [row] = rows
-  const live = row && !row.t.revoked && Date.parse(row.t.expires) > Date.now()
+  const live = row && !row.t.revoked && Date.parse(row.t.expires) > Date.now() && (program || !row.a.proxy)
   // A browser with an old session is somebody who is not signed in. A program has to be told.
   if (!live && !program) return undefined
   check(live && !!row.t.agent === program, 'TOKEN_REVOKED', 401)

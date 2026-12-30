@@ -45,6 +45,9 @@ export type Head = {
   /** The public name of that account today, for people/<name>.json. Who stands behind `by` in the others is in
    *  `people` of index.json. */
   person?: string
+  /** `sender` is an account that only sends in what others found. It counts for whoever stands in `by`, and `person` is
+   *  their name, whether they have an account or not. */
+  proxy?: true
   /** One of several changes that came in one file: the id of all of them together, which one this is, and of how many.
    *  What the sender said is with the whole. */
   sent_with?: { whole: string; nth: number; of: number }
@@ -368,6 +371,8 @@ export type Batch = {
 /** GET people/<name>.json: what somebody brought here. Only for those with something in the list. */
 export type PersonPage = {
   name: string
+  /** Nobody has signed up with this name: what is here was sent in for them. */
+  no_account?: true
   /** What every find of theirs saved in ours when it was put in, all together. Nothing is taken off when somebody
    *  does better, or the official version does it too. */
   saved: number

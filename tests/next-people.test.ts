@@ -15,6 +15,8 @@ const p: People = {
     ['v-1', 'cy'],
     ['v-gone', 'cy'],
   ]),
+  proxied: new Set(),
+  open: new Set(),
 }
 const entry = (id: string, frames: number, by: string[], more: Partial<Brief> = {}) =>
   ({ id, chapter: '1A', rooms: ['r-01'], order: 0, frames, status: 'verified', how: '', by, before: [], ...more }) as Partial<Brief> as Brief // prettier-ignore

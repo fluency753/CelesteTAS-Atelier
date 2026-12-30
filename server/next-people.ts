@@ -1,8 +1,9 @@
 // Whose work it is. Our own list is signed with a name and a model, "Ada with Model X", and says nothing
 // about accounts: which account is Ada's is written down in atelier_desk.names. What a visitor sent in is
-// theirs, whatever they wrote as the credit.
+// theirs, whatever they wrote as the credit. What the account for that sent in for somebody is Ada's again, also
+// as long as she has no account here.
 import type { PersonPage } from '../next/api.js'
-import type { Sql } from './accounts.js'
+import { signer, type Sql } from './accounts.js'
 import type { Brief, Chapter, OurVersion } from './next-data.js'
 import { SENDERS } from './next-desk.js'
 import { sentAs } from './next-split.js'
@@ -13,10 +14,12 @@ export type People = {
   signs: Map<string, string>
   /** By the entry that was sent in, also when it is no longer in the list. */
   sent: Map<string, string>
+  /** The entries that were sent in for somebody else. */
+  proxied: Set<string>
+  /** Those of whom something was sent in for, and who have no account here. */
+  open: Set<string>
 }
-export const NOBODY: People = { signs: new Map(), sent: new Map() }
-/** The part of a credit that is a person. */
-const signed = (by: string) => by.split(' with ')[0].trim()
+export const NOBODY: People = { signs: new Map(), sent: new Map(), proxied: new Set(), open: new Set() }
 export async function people(sql: Sql): Promise<People> {
   const rows = async <T>(q: string) => (await sql.query(q)).rows as T[]
   try {
@@ -25,11 +28,15 @@ export async function people(sql: Sql): Promise<People> {
         `select n.name,a.d->>'name' as person from atelier_desk.names n
            join atelier.accounts a on a.id=n.account where a.d->>'retired' is null`,
       ),
-      rows<{ id: string; person: string }>(SENDERS),
+      rows<{ id: string; person: string | null; proxy: boolean | null; open: boolean | null }>(SENDERS),
     ])
+    const open = new Set(sent.flatMap((r) => (r.open && r.person ? [r.person] : [])))
     return {
-      signs: new Map(signs.map((r) => [r.name, r.person])),
-      sent: new Map(sent.map((r) => [r.id, r.person])),
+      // Our own list can be signed with the name of one of them too.
+      signs: new Map([...[...open].map((name) => [name, name] as const), ...signs.map((r) => [r.name, r.person] as const)]), // prettier-ignore
+      sent: new Map(sent.flatMap((r) => (r.person ? [[r.id, r.person]] : []))),
+      proxied: new Set(sent.flatMap((r) => (r.proxy ? [r.id] : []))),
+      open,
     }
   } catch (e) {
     // Older than these tables.
@@ -40,7 +47,7 @@ export async function people(sql: Sql): Promise<People> {
 /** The accounts behind an entry. */
 export const personsOf = (p: People, e: Pick<Brief, 'id' | 'by' | 'sender' | 'split'>) => {
   const all =
-    e.sender || p.sent.has(e.id) ? [p.sent.get(sentAs(e))] : e.by.map((by) => p.signs.get(signed(by)))
+    e.sender || p.sent.has(e.id) ? [p.sent.get(sentAs(e))] : e.by.map((by) => p.signs.get(signer(by)))
   return [...new Set(all.filter((name) => name !== undefined))]
 }
 /** The public names of those who are written down for one of our files. */
@@ -50,7 +57,9 @@ export const peopleIn = (p: People, v: OurVersion, byId: Map<string, Brief>) =>
       // A visitor may write any name there. It stands for them only where nothing of our own is signed with it.
       const all = v.places.filter((e) => (e.by ?? byId.get(e.id)?.by ?? v.by).includes(by))
       const sent = all.length > 0 && all.every((e) => p.sent.has(e.id))
-      const person = sent ? p.sent.get(all[0].id) : p.signs.get(signed(by))
+      // Somebody can have sent in one of them, and the account for that another one: then the name is that person's.
+      const one = all.find((e) => p.proxied.has(e.id)) ?? all[0]
+      const person = sent ? p.sent.get(one.id) : p.signs.get(signer(by))
       return person === undefined ? [] : [[by, person]]
     }),
   )

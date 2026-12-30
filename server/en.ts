@@ -169,6 +169,13 @@ export default {
     'A name has {1} to {2} characters, letters, digits, _ and - only.',
   '这个名字有人用了，或者太像别人的名字，换一个。':
     'This name is taken, or too much like the name of somebody else. Try another.',
+  '归属里 with 前面要是一个人的名字，{} 到 {} 个字，只能用文字、数字、_ 和 -。':
+    'What stands before “with” in the credit has to be the name of one person, {1} to {2} characters, letters, digits, _ and - only.',
+  '“{}”和交过的“{}”太像，是同一个人就写得一样。':
+    '“{1}” is too much like “{2}”, who was credited before. If it is the same person, write it the same way.',
+  '已经有叫“{}”的账号，分不清是不是同一个人。是的话，先由站长写明。':
+    'There is an account called “{1}”, and it may be somebody else. If it is the same person, the site owner has to say so first.',
+  '代交账号只能停用和恢复。': 'The account that submits for others can only be suspended and resumed.',
   '只有管理员能看。': 'Only administrators can see this.',
   '{}，{}以后再来。': '{1}. Come back in {2}.',
   '现在暂停收稿，过一阵再来。': 'Submissions are paused. Come back later.',

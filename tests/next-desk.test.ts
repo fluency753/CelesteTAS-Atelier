@@ -30,6 +30,7 @@ import {
 } from '../next/desk.js'
 import { build, type Extra } from '../scripts/next-build.js'
 import { people } from '../scripts/next-people.js'
+import { proxy } from '../scripts/next-proxy.js'
 import type { Chapter } from '../server/next-data.js'
 import { load, missing, plan, write } from '../scripts/next-sync.js'
 import { people as accounts, users } from '../scripts/fixtures.js'
@@ -37,6 +38,7 @@ import { local } from '../scripts/local.js'
 import { note as noted } from '../server/accounts.js'
 import { hash, uid } from '../server/core.js'
 import { makeApp } from '../server/http.js'
+import { putAside } from '../server/next-desk.js'
 import { CHAPTERS, type Now } from '../server/next-official.js'
 import { DB, pool } from '../server/store.js'
 import { EXTRA, ROOMS, at, change, folder, tas, world, type Mine } from './next-world.js'
@@ -2484,6 +2486,127 @@ test('what an account sent belongs to the one it was merged into', async (t) => 
   const [mine, others] = [await me(admin), await me(Admin)]
   eq([mine.signed_in && mine.waiting, others.signed_in && others.waiting], [1, 2])
   await ok(decide(Admin, three, true))
+})
+
+test('what is sent in for somebody is theirs, with an account or without', async () => {
+  await clean()
+  const path = join(mkdtempSync(join(tmpdir(), 'atelier-proxy-')), 'proxy_token_local.txt')
+  const tell = async (write: boolean, ...what: string[]) => {
+    const lines = await proxy(db, what, write, path)
+    // The token goes into the file, and nowhere else.
+    assert.ok(!/at_/.test(lines.join()), lines.join('\n'))
+    return lines.join('\n')
+  }
+  const secret = () => readFileSync(path, 'utf8').trim()
+  const page = (name: string) => get<PersonPage>(`people/${encodeURIComponent(name)}.json`)
+  const none = async (name: string) =>
+    eq((await app.request(`/api/next/people/${encodeURIComponent(name)}.json`)).status, 404, name)
+
+  /* ---------- the account ---------- */
+  assert.match(await tell(false), /还没有代交账号/)
+  await assert.rejects(tell(true, 'token'), /先 proxy make/)
+  for (const name of ['两 个', 'x', 'Kai with Model X'])
+    await assert.rejects(tell(true, 'make', name), /名字/)
+  await assert.rejects(tell(true, 'make', 'KAI'), /有人用了/)
+  await assert.rejects(tell(true, 'what'), /要写成：proxy/)
+  const before = await rows(...EVERYTHING)
+  assert.match(await tell(false, 'make', '代交-Proxy'), /会这样改[^]*还没有写/)
+  eq(changed(before, await rows(...EVERYTHING)), [])
+  assert.match(await tell(true, 'make', '代交-Proxy'), /做好了[^]*登录不了，每天能交 30 份[^]*没有能用的/)
+  await assert.rejects(tell(true, 'make', '另一个'), /已经有了/)
+  assert.match(await tell(false, 'token'), /还没有写/)
+  assert.throws(secret)
+  assert.match(await tell(true, 'token'), /能用到 20/)
+  const first = secret()
+  assert.match(first, /^at_[\w-]{43}$/)
+  const account = (await rowsOf(env.db, 'accounts')).find((x) => x.name === '代交-Proxy')!
+  eq([account.role, account.admitted, account.proxy], ['contributor', true, true])
+  for (const way of ['provider', 'discord_provider', 'credentials']) assert.ok(!(way in account), way)
+  assert.ok(!JSON.stringify(await rows(...EVERYTHING)).includes(first), 'only its hash is kept')
+  // Whatever would sign somebody in there does not.
+  const session = uid('s')
+  await put(env.db, 'tokens', { id: hash(session), owner: account.id, expires: new Date(Date.now() + 1e7).toISOString() }) // prettier-ignore
+  eq((await me({ ...NOBODY, cookie: 'atelier=' + session })).signed_in, false)
+  // A new one ends the one before.
+  await tell(true, 'token')
+  const tool: Who = { ...NOBODY, token: secret() }
+  assert.notEqual(tool.token, first)
+  eq((await send({ ...NOBODY, token: first }, 'submissions.json')).status, 401)
+  eq(await own(tool), [])
+
+  /* ---------- whose it is ---------- */
+  const by = (name: string, more: object = {}) => ({ by: `${name} with Model X`, how: `收录自 ${name}`, how_en: `Collected from ${name}`, ...more }) // prettier-ignore
+  const cy = await person({ name: 'Cy' })
+  // Sent in by hand before there was that account, for the same person. That one stays with who sent it.
+  const old = await listed(cy, file(faster('2C'), by('exgota')))
+  eq((await page('Cy')).entries, [old.id])
+  await none('exgota')
+  for (const name of ['两 个', 'x', 'a.b'])
+    await no(send(tool, 'submissions', file(faster('3B'), by(name))), 422)
+  await no(send(tool, 'submissions', file(faster('3B'), by('Kаi'))), 422) // like Kai
+  const one = await listed(tool, file(faster('3B'), by('exgota')))
+  const two = await listed(tool, file(faster('4C', 0, 2), by('Vvauted')))
+  await no(send(tool, 'submissions', file(faster('5C'), by('Exgota'))), 422) // one person, one way to write it
+  const list = await index()
+  const entry = (id: string) => list.entries.find((e) => e.id === id)!
+  eq([entry(one.id).sender, entry(one.id).person, entry(one.id).proxy], ['代交-Proxy', 'exgota', true])
+  eq([entry(old.id).sender, entry(old.id).person, entry(old.id).proxy], ['Cy', 'Cy', undefined])
+  eq((await get<Page>(one.id + '.json')).person, 'exgota')
+  eq((await get<Page>(one.id + '.json')).proxy, true)
+  eq(list.people, { exgota: 'exgota', Vvauted: 'Vvauted' })
+  await none('代交-Proxy')
+  const theirs = await page('exgota')
+  eq([theirs.name, theirs.no_account, theirs.waiting, theirs.entries], ['exgota', true, 1, [one.id]])
+  eq((await page('Vvauted')).entries, [two.id])
+  eq((await page('Cy')).no_account, undefined)
+  await play(one.id)
+  eq([(await page('exgota')).done, (await page('exgota')).waiting], [1, 0])
+  assert.match(await tell(false), /替别人交的：Vvauted 列表里 1 条，exgota 列表里 1 条/)
+  // A change of theirs in our own list leads there too.
+  eq((await index()).people?.exgota, 'exgota')
+
+  /* ---------- a better one ---------- */
+  // Only of the same person: what somebody else found in the same place stays.
+  const same = await listed(tool, file(faster('4C', 0, 3), by('exgota')))
+  const aside = async () => (await putAside(db, new Date().toISOString())).map((r) => r.id)
+  eq(await aside(), [])
+  await listed(tool, file(faster('4C', 0, 4), by('Vvauted')))
+  eq(await aside(), [two.id])
+  await db.query('update atelier_next.state set rev=rev+1')
+  eq([(await row(two.id)).stage, (await row(same.id)).stage], ['withdrawn', 'listed'])
+
+  /* ---------- the administrators ---------- */
+  await people(db, ['keep', 'Admin'], true)
+  const at = async () => (await ok<AdminPage>(ask(Admin, 'admin.json'))).all!.accounts.find((a) => a.proxy)!
+  const shown = await at()
+  eq([shown.name, shown.listed, shown.sent, shown.password, shown.discord], ['代交-Proxy', 0, 3, false, false]) // prettier-ignore
+  const change = async (action: string) =>
+    ask(Admin, 'admin/' + shown.id, { action, reason: '试一下停用', confirm: true, rev: (await at()).rev })
+  await no(change('admin'), 403)
+  await ok(change('suspend'))
+  await no(send(tool, 'submissions', lead(by('exgota'))), 403)
+  await ok(change('resume'))
+  await people(db, ['unkeep', 'Admin'], true)
+
+  /* ---------- they come themselves ---------- */
+  const newcomer = await person({ name: 'tas_new' })
+  for (const name of ['exgota', 'EXGOTA', 'ехgota']) await no(send(newcomer, 'me', { name }), 409)
+  await people(db, ['sign', 'exgota', 'tas_new'], true)
+  await none('exgota')
+  const now = await page('tas_new')
+  eq([now.no_account, now.entries.toSorted()], [undefined, [one.id, same.id].sort()])
+  eq((await index()).entries.find((e) => e.id === one.id)?.person, 'tas_new')
+  await ok(send(newcomer, 'me', { name: 'exgota' }))
+  eq((await page('exgota')).entries.length, 2)
+  // It goes on, and what they send in themselves is with it.
+  const more = await listed(tool, file(faster('5C'), by('exgota')))
+  const self = await listed(newcomer, lead())
+  eq((await page('exgota')).entries.toSorted(), [one.id, same.id, more.id, self.id].sort())
+  eq((await page('Cy')).entries, [old.id])
+
+  await people(db, ['unsign', 'exgota'], true)
+  assert.match(await tell(true, 'off'), /没有能用的/)
+  eq((await send(tool, 'submissions.json')).status, 401)
 })
 
 test('the page about somebody', async () => {

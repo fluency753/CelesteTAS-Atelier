@@ -232,6 +232,9 @@ export type Account = {
   closed: boolean
   /** Looks after the others, and nobody can change it here. */
   keeper: boolean
+  /** Sends in what others found, with a token. Nobody signs in to it, and nothing counts for it: `sent` is how much of
+   *  that is in the list. */
+  proxy?: boolean
   discord: boolean
   password: boolean
   /** How many are on the page about them, and how many of these they sent in. */

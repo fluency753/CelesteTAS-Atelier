@@ -178,6 +178,9 @@ export const named = (written: string, person?: string) =>
   person ? `<a class="by" href="${esc(about(person))}">${signed(written)}</a>` : signed(written)
 /** Who is meant in our own list by what stands before the model. */
 export const behind = (written: string) => INDEX.people?.[written.split(' with ')[0]]
+/** The account that sent it in. One that does so for others has no page. */
+export const sender = (e: { sender?: string; person?: string; proxy?: boolean }) =>
+  named(e.sender!, e.proxy ? undefined : e.person)
 /** Who found it. What a visitor sent in is theirs, whatever they wrote as the credit. */
 export const credit = (e: { id: string; by: string[] }, by = e.by, between = t`、`) => {
   const own = byId(e.id)
@@ -185,7 +188,11 @@ export const credit = (e: { id: string; by: string[] }, by = e.by, between = t`�
 }
 /** When something was changed last, and by whom. Of our file of a chapter each name leads to its person. */
 export const when = (time: string, by: string, ours = '') => {
-  const sent = (name: string) => of(ours).find((e) => e.sender && e.by.includes(name))?.person
+  const sent = (name: string) => {
+    const all = of(ours).filter((e) => e.sender && e.by.includes(name))
+    // The name is somebody else's where they sent it in for that person.
+    return (all.find((e) => e.proxy) ?? all[0])?.person
+  }
   const names = ours ? by.split('、').map((name) => named(name, behind(name) ?? sent(name))) : [signed(by)]
   return time + (by ? t`，${names.join(t`、`)}` : '')
 }
