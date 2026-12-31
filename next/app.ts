@@ -428,9 +428,30 @@ function official(b: Updates['official'][number]) {
   const sum = own.length === 1 ? total(lost(own[0])) : ''
   return box(b.at, `${sum}<p>${ext(b.url, t`官方更新`)}${by}</p>`, rows.join(''))
 }
+/** The game itself: grey, nothing got faster by it. */
+function ofGame(n: Updates['notices'][number]) {
+  const lines = n.say.map((s, i) => `<li>${bare(s, n.say_en[i])}</li>`).join('')
+  const rooms = (n.rooms ?? []).map((r) => {
+    const files = r.files.map((id) => page(id, short(id))).join(', ')
+    const whose = r.ours ? t`只影响收录版的 ${files}` : t`影响 ${files}`
+    const head = `${page(r.chapter, short(r.chapter))} [${esc(r.room)}]`
+    return came('out', head, `<li>${bare(r.say, r.say_en)}</li><li>${whose}</li>`)
+  })
+  const kind = n.kind === 'game' ? t`游戏更新` : t`TAS 失效`
+  return box(
+    n.at,
+    `<p>${n.url ? ext(n.url, kind) : kind}</p>`,
+    came('out', esc(n.version), lines) + rooms.join(''),
+  )
+}
 async function news(): Promise<Html> {
-  const { batches, official: theirs } = await get<Updates>('updates.json' + rev())
-  const all = [...batches.map((b) => [b.at, batch(b)]), ...theirs.map((b) => [b.at, official(b)])]
+  // An answer that was kept from before there were notices has none.
+  const { batches, official: theirs, notices = [] } = await get<Updates>('updates.json' + rev())
+  const all = [
+    ...batches.map((b) => [b.at, batch(b)]),
+    ...theirs.map((b) => [b.at, official(b)]),
+    ...notices.map((n) => [n.at, ofGame(n)]),
+  ]
   return {
     title: t`更新记录`,
     head: `<h1>${t`更新记录`}</h1><p>${t`每一批的时间和内容。绿色是官方更新。${zoned().replace('，', ' ')}。`}</p>`,

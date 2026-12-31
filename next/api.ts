@@ -406,8 +406,21 @@ export type OfficialBatch = {
     rooms: string[]
   }[]
 }
-/** `official`: since the first batch, the newest first like the batches. */
-export type Updates = { rev: number; batches: Batch[]; official: OfficialBatch[] }
+/** Something about the game itself, written by hand: a new version of it, or what that does to the TASes. */
+export type Notice = {
+  at: Time
+  kind: 'game' | 'breaks'
+  /** The version of the game that it is about. */
+  version: string
+  url?: string
+  /** A line each, and the same ones in English. */
+  say: string[]
+  say_en: string[]
+  /** For `breaks`: where, why, and the files that play it that way. `ours`: only the Atelier version of them does. */
+  rooms?: { chapter: string; room: string; files: string[]; ours?: true; say: string; say_en: string }[]
+}
+/** `official`: since the first batch, the newest first like the batches, and like `notices`. */
+export type Updates = { rev: number; batches: Batch[]; official: OfficialBatch[]; notices: Notice[] }
 
 /** A room as the comparer draws it. Shapes are [width, height, x, y] or ['圆', radius, radius, x, y]. */
 export type Shape = (string | number)[]

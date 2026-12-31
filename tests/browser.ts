@@ -9,6 +9,7 @@ import { local } from '../scripts/local.js'
 import { move } from '../scripts/next-desk.js'
 import { knownOf } from '../scripts/next-judge.js'
 import { people } from '../scripts/next-people.js'
+import { NOTICES } from '../server/next-notices.js'
 import type { Archive, ArchivePart, Batch, FilePage, Index, Piece, Spot, Updates } from '../next/api.js'
 import { flat, frames, split, times, type Kind, type Timing } from '../next/core.js'
 import { hash, uid } from '../server/core.js'
@@ -576,7 +577,8 @@ try {
     assert.match(await theirs.last().innerText(), /-11f 1A 0:0[^]*->[^]*\[r-02\]/)
     const green = theirs.last().locator('.came section')
     eq(await green.evaluate((e) => getComputedStyle(e).backgroundColor), 'rgb(207, 238, 216)')
-    eq(await p.locator('.batch').count(), 3)
+    // Three batches, and what is written by hand about the game
+    eq(await p.locator('.batch').count(), 3 + NOTICES.length)
     eq(await p.locator('.batch summary').allInnerTexts(), ['线索新增 3 条'])
     await fits(p, 'the updates')
     // What a batch saved is told for every kind of file, and all of it. Nothing to tell: nothing went into ours.
