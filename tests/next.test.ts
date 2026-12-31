@@ -562,6 +562,15 @@ test('the new site: sync, pages and the official repository', async (t) => {
     const is = (await all()).get('2BG')!
     eq([is.done, is.waiting, is.stuck], [['2b-r-01'], [], []])
     eq(await also('2b-r-02'), undefined)
+    // Nor when the file has a way of its own there, or is slower with it, though the official keys are the same.
+    for (const why of [its, '2B：只省章节计时。这份看文件计时，换上反而慢 20 帧']) {
+      const other = await say(['2B_r-01'], { '2B_r-02': why })
+      eq(other.said, [['2b-r-01'], []])
+      await other.next.go()
+      const { done, waiting, stuck } = (await all()).get('2BG')!
+      eq([done, waiting, stuck], [['2b-r-01'], [], []], why)
+      eq(await also('2b-r-02'), undefined)
+    }
     writeFileSync(join(played, 'whole.json'), JSON.stringify(list))
     await (await sync({ whole: join(played, 'whole.json') })).go()
     eq((await all()).get('2BG'), ours.get('2BG'))

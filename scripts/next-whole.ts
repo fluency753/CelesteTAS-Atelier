@@ -29,7 +29,8 @@ type Place = {
   换掉了?: boolean
 }
 /** Of all the reasons why one was not used, this is the one that somebody can do something about: it was tried,
- *  and what comes after it does not work. In the others the file does not play that room, or in a way of its own. */
+ *  and what comes after it does not work. In the others the file does not play that room, or in a way of its own, or
+ *  it would be slower by its own clock. Nothing waits there, also when the official file has the same keys. */
 const STUCK = '接不上'
 /** A room, and the files that its lines are from. */
 type Played = Room & { files: string[] }
@@ -98,7 +99,9 @@ export async function wholeRuns(
         else lost(x.处)
       }
     }
-    about(row?.没用上, (x) => (x.换掉了 ? 'gone' : x.为什么?.includes(STUCK) ? 'not' : undefined))
+    about(row?.没用上, (x) =>
+      !x.换掉了 && x.为什么?.includes(STUCK) ? 'not' : x.换掉了 || x.为什么 ? 'gone' : undefined,
+    )
     about(row?.用上, () => 'with')
     const found = { with: [] as string[], not: [] as string[], gone: [] as string[] }
     for (const e of done) {

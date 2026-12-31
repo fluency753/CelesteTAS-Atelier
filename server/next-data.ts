@@ -192,7 +192,8 @@ export type Other = {
   with: string[]
   /** Entries that were left out of it, because it did not work with them. */
   not: string[]
-  /** Entries that something newer took the place of, in every room of theirs that it plays. */
+  /** Entries that are not in it and that nothing waits for: something newer took their place in every room of theirs
+   *  that it plays, or it has a way of its own there, or it would be slower with them. */
   gone?: string[]
   /** Every file that was ever ours, the first one first. The site keeps them all. */
   versions?: OurVersion[]
