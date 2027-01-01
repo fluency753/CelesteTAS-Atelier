@@ -271,8 +271,7 @@ export async function file(
     ? found(t`做成`, t`处`, [done])
     : [
         some.length && `<h2>${t`做成`} ${some.length} ${t`处`}</h2>${parts(some, b.short)}`,
-        idle.length &&
-          `<details class="idle"><summary>${t`用上了，在这份里不省帧的 ${idle.length} 处`}</summary>${parts(idle, b.short)}</details>`,
+        idle.length && `<h2>${t`用上了，在这份里不省帧的 ${idle.length} 处`}</h2>${parts(idle, b.short)}`,
       ]
         .filter(Boolean)
         .join('')

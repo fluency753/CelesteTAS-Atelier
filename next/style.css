@@ -1805,7 +1805,7 @@ pre.code {
   outline: 3px solid var(--red);
   outline-offset: 2px;
 }
-:is(.drop, .use, .idle) summary {
+:is(.drop, .use) summary {
   cursor: pointer;
   min-height: 44px;
   display: flex;

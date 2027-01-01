@@ -522,7 +522,7 @@ try {
     }
     await p.unroute(many)
     // Measured room by room: what each place saves in this file, also what is nothing of ours. One that saves nothing
-    // is folded away, and does not count.
+    // stands below and does not count.
     const way = { rooms: ['s1 (0)'], say: '照官方 1SH0 的走法', say_en: 'Same inputs as the official 1SH0' }
     const shares: FilePage['shares'] = [
       { id: '2b-r-01', rooms: ['r-01'], frames: 3, through: ['2B', '2BG'] },
@@ -566,22 +566,21 @@ try {
       )
       assert.match(await row.innerText(), /照官方 1SH0 的走法/)
     }
-    const idle = p.locator('details.idle')
-    eq(await idle.locator('summary').innerText(), '用上了，在这份里不省帧的 1 处')
-    eq(await idle.locator('.row').isVisible(), false)
-    await idle.locator('summary').click()
-    eq(await idle.locator('.fr').innerText(), '0f')
-    await idle.locator('a.rm').waitFor()
+    // Nothing is folded away on these pages.
+    const idle = p.locator('main h2').nth(1)
+    eq(await idle.innerText(), '用上了，在这份里不省帧的 1 处')
+    const still = idle.locator('xpath=following-sibling::div[1]').locator('.row')
+    eq([await still.count(), await still.locator('.fr').innerText()], [1, '0f'])
+    await still.locator('a.rm[href="#2b-r-02"]').waitFor()
+    eq(await p.locator('main details').count(), 0)
     await fits(p, 'what each place saves')
     await go(p, '/?lang=en#c-2bg')
-    // The notice about the translation stands over it.
-    await idle.evaluate((d) => ((d as HTMLDetailsElement).open = true))
     const english = (await p.locator('main').innerText()).replace(/\s+/g, ' ')
     for (const words of [
       'Done 3',
       'Below is how much each place saves in this file, 3 frames in all.',
       'Same inputs as the official 1SH0',
-      '1 more place is in it and saves nothing here',
+      '1 place in it that saves nothing here',
       `-${own}f in 2B, used in 2B, 2BG`,
     ])
       // prettier-ignore

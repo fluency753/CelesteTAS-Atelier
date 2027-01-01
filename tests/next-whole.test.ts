@@ -210,6 +210,15 @@ test('which changes were in the files that were played', async (t) => {
     })
     eq(both.with, ['2s-0-1'], 'what saves something is in there')
     eq(both.shares!.map((x) => [x.id, x.frames, x.through]), [['2s-0-1', 3, ['2S', '2SHCG', '2AG']], [undefined, -1, undefined]]) // prettier-ignore
+    // Something newer has its room, and in front of that it saved its frame: it is listed, and not in there any more.
+    const past = { ...idle, 帧: 1, 换掉了: true }
+    const [after] = await of({
+      ...{ ...golden, 我们: 9669, 用上: [{ 处: '2S_0-1_1f' }] },
+      没用上: [{ 处: '2S_5_2f', 为什么: '后来的把这一间换成了别的走法', 换掉了: true }],
+      明细: [ours, past],
+    })
+    eq([after.with, after.gone], [['2s-0-1'], ['2s-5']])
+    eq(after.shares!.map((x) => [x.id, x.frames]), [['2s-0-1', 1], ['2s-5', 1]]) // prettier-ignore
     // It was replaced since. The place stays, or the sum would be wrong.
     eq(lost, [])
     const [gone] = await of({ ...golden, 用上: [], 明细: [{ ...ours, 处: '2S_0_1f' }] })

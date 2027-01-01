@@ -143,11 +143,12 @@ export async function wholeRuns(
         else lost(x.处)
       }
     }
+    // What saves something is in there. One that was replaced since has its frames still, and is not: that is said below.
+    about(row?.明细?.flatMap(({ 处 }) => (处 ? [{ 处 }] : [])), () => 'with') // prettier-ignore
     about(row?.没用上, (x) =>
       !x.换掉了 && x.为什么?.includes(STUCK) ? 'not' : x.换掉了 || x.为什么 ? 'gone' : undefined,
     )
     about(row?.用上, () => 'with')
-    about(row?.明细?.flatMap(({ 处 }) => (处 ? [{ 处 }] : [])), () => 'with') // prettier-ignore
     const found = { with: [] as string[], not: [] as string[], gone: [] as string[] }
     for (const e of done) {
       if (said.has(e.id)) {
