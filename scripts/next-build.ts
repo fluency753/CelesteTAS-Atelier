@@ -1420,6 +1420,8 @@ export async function build(
   const { uploader } = extra
   must(uploader, 'extra.json 里没有写 uploader，也就是谁上传的')
   const { runs, zips } = await wentWhole(extra.whole).catch((e) => {
+    // What it says does not fit together: somebody has to look at that first.
+    if (e instanceof Refused) throw e
     // New changes do not have to wait for this. What the site says about it stays as it is.
     notes.push(`整份实机的结果先不动，${extra.whole} 读不了：${(e as Error).message}`)
     return { runs: [], zips: [] }
@@ -1448,8 +1450,9 @@ export async function build(
       with: used = [],
       not = [],
       gone,
+      shares,
     }: Partial<Other> = runs.find((o) => o.id === c.id) ?? was ?? {}
-    chapters[i] = { ...c, run, zip, with: used, not, ...(gone && { gone }) }
+    chapters[i] = { ...c, run, zip, with: used, not, ...(gone && { gone }), ...(shares && { shares }) }
   }
   const others = runs.filter((o) => !chapters.some((c) => c.id === o.id))
   notes.push(...shorten(folder, entries, called, before.entries, (id) => !!before.sent?.has(id)))

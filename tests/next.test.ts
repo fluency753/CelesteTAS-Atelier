@@ -555,6 +555,46 @@ test('the new site: sync, pages and the official repository', async (t) => {
     await (await say(['2B_r-02'], { '5A_s-01': stuck, '2B_r-01': stuck })).next.go()
     eq((await all()).get('2BG')!.stuck, ['2b-r-01', '5a-s-01'])
     eq(await also('5a-s-01'), { ...nowhere, waiting: ['any', '5S'], stuck: ['2BG'] })
+    // Measured room by room: what each saves in this file. That has to add up, or nothing is written at all.
+    const measured = async (明细: object[], more: object = {}) => {
+      const 稿子 = [{ ...list.稿子[0], 用上: [{ 处: '2B_r-01' }, { 处: '2B_r-02' }], 明细, ...more }]
+      writeFileSync(join(played, 'whole.json'), JSON.stringify({ ...list, 稿子 }))
+      return sync({ whole: join(played, 'whole.json') })
+    }
+    const here = (处: string | null, 帧: number, more = {}) => ({ 处, 房间: 'r-01', 帧, ...more })
+    const way = { 说: '照官方 3A 的走法', 英: 'Same inputs as the official 3A' }
+    const [before] = (await db.query('select rev from atelier_next.state')).rows
+    await assert.rejects(
+      measured([here('2B_r-01', 1), here('2B_r-02', 2)]),
+      /2BG\.tas：明细加起来是 3 帧，整份快 2 帧/,
+    )
+    eq((await db.query('select rev from atelier_next.state')).rows, [before])
+    const parts = [here('2B_r-01', 1), here('2B_r-02', 0), here(null, 1, way)]
+    await (await measured(parts)).go()
+    eq((await measured(parts)).n, 0)
+    const shares = [
+      { id: '2b-r-01', rooms: ['r-01'], frames: 1 },
+      { id: '2b-r-02', rooms: ['r-01'], frames: 0 },
+      { rooms: ['r-01'], frames: 1, say: way.说, say_en: way.英 },
+    ]
+    eq((await get<FilePage>('official/2bg.json')).shares, shares)
+    const head = (await all()).get('2BG')!
+    eq([head.faster_by, head.done, head.places], [2, ['2b-r-01', '2b-r-02'], 2])
+    // The list does not have it any more, and its frame is still one of the two.
+    const hide = (from: string, to: string) =>
+      db.query('update atelier_next.entries set id=$2,brief=jsonb_set(brief,$3,to_jsonb($2::text)) where id=$1', [from, to, '{id}']) // prettier-ignore
+    await hide('2b-r-01', '2b-gone')
+    await db.query('update atelier_next.state set rev=rev+1')
+    const [{ id, ...nameless }, ...others] = shares
+    eq([(await get<FilePage>('official/2bg.json')).shares, id], [[nameless, ...others], '2b-r-01'])
+    await hide('2b-gone', '2b-r-01')
+    // The official one got faster since: then they add up to something else, and the page is like before.
+    await db.query(`update atelier_next.official set now=jsonb_set(now,'{frames}','149') where chapter='2BG'`)
+    await db.query('update atelier_next.state set rev=rev+1')
+    const late = await get<FilePage>('official/2bg.json')
+    eq([late.ours!.faster_by, late.shares, late.ours!.places], [1, undefined, undefined])
+    await db.query(`update atelier_next.official set now=jsonb_set(now,'{frames}','150') where chapter='2BG'`)
+    await db.query('update atelier_next.state set rev=rev+1')
     // Something newer took the place of one in every room: it is not in there, and nothing waits either.
     const past = await say(['2B_r-01'], {}, ['2B_r-02'])
     eq(past.said, [['2b-r-01'], []])

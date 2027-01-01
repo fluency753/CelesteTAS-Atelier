@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { BASELINES } from '../next/baselines.js'
 import { flat, rooms, split } from '../next/core.js'
 import { packs, zip } from '../scripts/next-pack.js'
+import { Refused } from '../scripts/next-build.js'
 import { wholeRuns } from '../scripts/next-whole.js'
 import type { Entry, Pack } from '../server/next-data.js'
 import { ROOMS, at, change, timed } from './next-world.js'
@@ -154,6 +155,73 @@ test('which changes were in the files that were played', async (t) => {
       )
     ).filter((o) => o.run)
     eq(said.with, ['goes on'], 'what is said counts more')
+  })
+  await t.test('where the frames come from, and that they add up', async () => {
+    const two = [entry('2s-0-1', '0 (1)', '9,R', 1, '2S'), entry('2s-5', '5', '9,L', 2, '2S')]
+    const names = new Map([
+      ['2S_0-1_1f', '2s-0-1'],
+      ['2S_5_2f', '2s-5'],
+    ])
+    const lost: string[] = []
+    const of = async (...稿子: object[]) => {
+      put({ 稿子 })
+      const all = await wholeRuns(
+        file,
+        two,
+        (name) => names.get(name),
+        (name) => lost.push(name),
+      )
+      return all.filter((o) => o.run)
+    }
+    // One of two is in there and saves nothing. And a frame that is nothing of ours.
+    const golden = { 稿: '2SHCG.tas', 官方: 9671, 我们: 9670, 用上: [{ 处: '2S_0-1_1f' }, { 处: '2S_5_2f' }] }
+    const ours = { 处: '2S_0-1_1f', 房间: '0 (1)、1 (2)', 帧: 1 }
+    const idle = { 处: '2S_5_2f', 房间: '5、6', 帧: 0 }
+    const [say, say_en] = ['照官方 1SH0 的走法', 'Same inputs as the official 1SH0']
+    const theirs = { 处: null, 房间: 's1 (0)', 帧: 1, 说: say, 英: say_en }
+    const heart = { 稿: '1HC.tas', 官方: 3920, 我们: 3919, 用上: [], 明细: [theirs] }
+    eq(await of({ ...golden, 明细: [ours, idle] }, heart), [
+      {
+        id: '1HC',
+        ...run(3919, 3920),
+        with: [],
+        not: [],
+        shares: [{ rooms: ['s1 (0)'], frames: 1, say, say_en }],
+      },
+      {
+        ...{ id: '2SHCG', ...run(9670, 9671), with: ['2s-0-1', '2s-5'], not: [] },
+        shares: [
+          { id: '2s-0-1', rooms: ['0 (1)', '1 (2)'], frames: 1 },
+          { id: '2s-5', rooms: ['5', '6'], frames: 0 },
+        ],
+      },
+    ])
+    // Without it everything is as it was.
+    eq(await of(golden), [{ id: '2SHCG', ...run(9670, 9671), with: ['2s-0-1', '2s-5'], not: [] }])
+    // A whole run plays two files that have it. One that got slower counts as well.
+    const any = { 稿: '0 - Any%.tas', 官方: 900, 我们: 898 }
+    const [both] = await of({
+      ...any,
+      明细: [
+        { ...ours, 帧: 2, 经由: ['2S', '2SHCG'] },
+        { ...ours, 经由: ['2AG'] },
+        { ...theirs, 帧: -1 },
+      ],
+    })
+    eq(both.with, ['2s-0-1'], 'what saves something is in there')
+    eq(both.shares!.map((x) => [x.id, x.frames, x.through]), [['2s-0-1', 3, ['2S', '2SHCG', '2AG']], [undefined, -1, undefined]]) // prettier-ignore
+    // It was replaced since. The place stays, or the sum would be wrong.
+    eq(lost, [])
+    const [gone] = await of({ ...golden, 用上: [], 明细: [{ ...ours, 处: '2S_0_1f' }] })
+    eq([gone.shares, lost], [[{ rooms: ['0 (1)', '1 (2)'], frames: 1 }], ['2S_0_1f']])
+
+    const bad = async (why: RegExp, 明细: object[], more = {}) =>
+      assert.rejects(of({ ...golden, ...more, 明细 }), (e) => e instanceof Refused && why.test(e.message))
+    await bad(/2SHCG\.tas：明细加起来是 3 帧，整份快 1 帧/, [ours, { ...idle, 帧: 2 }])
+    await bad(/明细加起来是 0 帧/, [])
+    await bad(/s1 \(0\) 没写是哪一处，也没写原因/, [{ ...theirs, 说: undefined }])
+    // Not faster, so there is nothing to tell.
+    eq(await of({ ...golden, 我们: 9671, 明细: [ours] }), [])
   })
   await t.test('what does not make sense is said', async () => {
     put({ 稿子: [{ 稿: '3XY.tas', 官方: 2, 我们: 1 }] })

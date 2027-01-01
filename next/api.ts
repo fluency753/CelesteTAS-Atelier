@@ -304,6 +304,9 @@ export type FileHead = {
     official?: Timing
     /** Ids of what was in it then. */
     done: string[]
+    /** In how many places those frames are saved, where somebody measured it: `shares` of its page. Some of `done` can
+     *  save nothing here, and some places can be nothing of ours. */
+    places?: number
     /** Played from start to finish in this file as well, but not together with those yet. */
     apart: string[]
     /** Done in the chapter, and the keys are the same here, but not played in this file yet. */
@@ -314,9 +317,22 @@ export type FileHead = {
     leads: string[]
   }
 }
+/** Without an `id` it is nothing that was found here. Then `say` tells where it is from, or it has gone from the list
+ *  since. `through`: for a whole run, the files that have it. */
+export type Share = {
+  id?: string
+  rooms: string[]
+  frames: number
+  say?: string
+  say_en?: string
+  through?: string[]
+}
 export type FileList = { about: string; rev: number; files: FileHead[] }
 export type FilePage = FileHead & {
   steps: FileStep[]
+  /** What each place saves in this file, adding up to `faster_by`. That can be another number than the entry has, and
+   *  0 for one that is in there and saves nothing. */
+  shares?: Share[]
   /** Ours, for a file with changes of its own. */
   versions?: OurStep[]
   /** For a whole run: what it plays, in its order. `from` and `to`: only this stretch of the file. */

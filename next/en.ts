@@ -237,6 +237,8 @@ export default {
   '一共 {} 版，计时没变的也列，最新的在上。条和上面官方的用同一把尺，{}，绿的一截是那次省掉的。{}。':
     '{1|version} in all, also those with the same timing, newest on top. The bars have the same scale as the official ones above; {2}. The green part is what was saved then. {3}.',
   '显示全部 {} 版': 'Show all {1}',
+  '{}“做成”数的是这一份里省了帧的地方，别的是单章里找到、这里也用得上的，':
+    '{1} Done counts the places that save frames in this file, the rest are found in the chapters and work here too. ',
   '{}下面数的是单章里找到、这里也用得上的，':
     '{1} The counts below are improvements found in the chapters that work here too. ',
   '-几f': '-Nf',
@@ -269,6 +271,13 @@ export default {
   这一份自己: 'this file itself',
   '换好的稿子还没放上来，': 'The finished file is not up yet. ',
   '下面每一处都能点进去看。': 'Each one below has its own page.',
+  '下面写的是每一处在这份里省几帧，加起来就是 {} 帧。':
+    'Below is how much each place saves in this file, {1|frame} in all.',
+  '用上了，在这份里不省帧的 {} 处': '{1|more place is|more places are} in it and {1:saves|save} nothing here',
+  '在 {} 里 -{}f': '-{2}f in {1}',
+  '{} 都用上了': 'used in {1}',
+  '那时候在里面的一处改动，后来换掉了': 'A change that was in it then and has been replaced since',
+  '{}，': '{1}.',
   '{}，{}{}': '{1}. {2}{3}',
   这一份自己有改动: 'Has improvements of its own',
   '把{}{}做成的改动换进去': 'Has the improvements from {2} in it',

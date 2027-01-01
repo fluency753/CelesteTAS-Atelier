@@ -10,7 +10,17 @@ import { move } from '../scripts/next-desk.js'
 import { knownOf } from '../scripts/next-judge.js'
 import { people } from '../scripts/next-people.js'
 import { NOTICES } from '../server/next-notices.js'
-import type { Archive, ArchivePart, Batch, FilePage, Index, Piece, Spot, Updates } from '../next/api.js'
+import type {
+  Archive,
+  ArchivePart,
+  Batch,
+  FileList,
+  FilePage,
+  Index,
+  Piece,
+  Spot,
+  Updates,
+} from '../next/api.js'
 import { flat, frames, split, times, type Kind, type Timing } from '../next/core.js'
 import { hash, uid } from '../server/core.js'
 import { makeApp } from '../server/http.js'
@@ -511,6 +521,74 @@ try {
       await fits(p, 'many of them')
     }
     await p.unroute(many)
+    // Measured room by room: what each place saves in this file, also what is nothing of ours. One that saves nothing
+    // is folded away, and does not count.
+    const way = { rooms: ['s1 (0)'], say: '照官方 1SH0 的走法', say_en: 'Same inputs as the official 1SH0' }
+    const shares: FilePage['shares'] = [
+      { id: '2b-r-01', rooms: ['r-01'], frames: 3, through: ['2B', '2BG'] },
+      { id: '2b-r-02', rooms: ['r-02'], frames: 0 },
+      { ...way, frames: 1 },
+      { ...way, rooms: ['s2'], frames: -1, through: ['1HC'] },
+    ]
+    await p.route(/\/api\/next\/official(\/2bg)?\.json/, async (route) => {
+      const response = await route.fetch()
+      const json = (await response.json()) as FilePage & FileList
+      const its = (json.files?.find((f) => f.id === '2BG') ?? json).ours!
+      Object.assign(its, { done: ['2b-r-01', '2b-r-02'], places: 3 })
+      await route.fulfill({ response, json: json.files ? json : { ...json, shares } })
+    })
+    const text = async (of: string) =>
+      (await p.locator(of).allInnerTexts()).map((s) => s.replace(/\s+/g, ' ').trim())
+    const all2b = (await (await app.request('/api/next/index.json')).json()) as Index
+    const own = all2b.entries.find((e) => e.id === '2b-r-01')!.frames
+    await go(p, '/#golden')
+    assert.match((await text('.files a[href="#c-2bg"]'))[0], /^2BG.*-3f.*做成 3/)
+    await go(p, '/#c-2bg')
+    eq(await p.locator('main h2').first().innerText(), '做成 3 处')
+    assert.match(await played(1), /快 3 帧。下面写的是每一处在这份里省几帧，加起来就是 3 帧。$/)
+    const rows = 'main h2:first-of-type + div .row'
+    eq((await text(rows + ' .fr')).slice(0, 3), ['-3f', '-1f', '+1f'])
+    eq((await text(rows + ' small'))[0], `在 2B 里 -${own}f，2B、2BG 都用上了`)
+    eq(await p.locator(rows).first().locator('a.rm').getAttribute('href'), '#2b-r-01')
+    for (const [i, name] of ['2BG s1 (0)', '1HC s2'].entries()) {
+      const row = p.locator(rows).nth(i + 1)
+      eq(
+        await row
+          .locator('.rm')
+          .innerText()
+          .then((s) => s.replace(/\s+/g, ' ')),
+        name,
+      )
+      eq(
+        [await row.locator('a').count(), await row.locator('.who').count()],
+        [0, 0],
+        'it leads nowhere and names nobody',
+      )
+      assert.match(await row.innerText(), /照官方 1SH0 的走法/)
+    }
+    const idle = p.locator('details.idle')
+    eq(await idle.locator('summary').innerText(), '用上了，在这份里不省帧的 1 处')
+    eq(await idle.locator('.row').isVisible(), false)
+    await idle.locator('summary').click()
+    eq(await idle.locator('.fr').innerText(), '0f')
+    await idle.locator('a.rm').waitFor()
+    await fits(p, 'what each place saves')
+    await go(p, '/?lang=en#c-2bg')
+    // The notice about the translation stands over it.
+    await idle.evaluate((d) => ((d as HTMLDetailsElement).open = true))
+    const english = (await p.locator('main').innerText()).replace(/\s+/g, ' ')
+    for (const words of [
+      'Done 3',
+      'Below is how much each place saves in this file, 3 frames in all.',
+      'Same inputs as the official 1SH0',
+      '1 more place is in it and saves nothing here',
+      `-${own}f in 2B, used in 2B, 2BG`,
+    ])
+      // prettier-ignore
+      assert.ok(english.includes(words), words + ' | ' + english.slice(0, 900))
+    await fits(p, 'the same in English')
+    await p.unrouteAll()
+    await go(p, '/?lang=zh#c-2bg')
     await go(p, '/#c-2bg')
     // What was played can be downloaded, only what is not official.
     const all = p.getByRole('link', { name: /^下载换好的 1 份（\d+ KB）$/ })

@@ -565,6 +565,12 @@ footer p {
 .how b {
   font-weight: 600;
 }
+/* What it saves in its own file, where a list says what it saves in another one. */
+.how small {
+  display: block;
+  font-size: 14px;
+  color: var(--sub);
+}
 .meta {
   grid-column: 1/-1;
   display: flex;
@@ -1799,7 +1805,7 @@ pre.code {
   outline: 3px solid var(--red);
   outline-offset: 2px;
 }
-:is(.drop, .use) summary {
+:is(.drop, .use, .idle) summary {
   cursor: pointer;
   min-height: 44px;
   display: flex;

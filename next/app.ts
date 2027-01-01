@@ -7,6 +7,7 @@ import {
   type ChapterView,
   type Head,
   type Index,
+  type Share,
   type Spot,
   type Status,
   type Updates,
@@ -61,6 +62,7 @@ import {
   titled,
   of,
   onPage,
+  open,
   order,
   paint,
   partOf,
@@ -143,17 +145,44 @@ const tabs = (es: Head[], now: Tab, to: string, between = '-') =>
 const HEAD = [t`房间`, t`省几帧`, t`状态`, t`怎么省的`, t`谁`, t`上传时间`]
   .map((t) => `<span>${t}</span>`)
   .join('')
-function line(e: Head, inChapter: boolean, to: string) {
+/** What one saves in a whole file, and beside it how many it saves in its own where that is another number. */
+const savesHere = ({ frames }: Share) => (frames ? change(-frames) : '<span class="fr out">0f</span>')
+function elsewhere({ frames, through = [] }: Share, e: Head) {
+  const some = [
+    frames === e.frames ? '' : t`在 ${short(e.chapter)} 里 -${e.frames}f`,
+    through.length > 1 ? t`${through.map(short).join(t`、`)} 都用上了` : '',
+  ].filter(Boolean)
+  return some.length ? `<small>${some.join(t`，`)}</small>` : ''
+}
+function line(e: Head, inChapter: boolean, to: string, part?: Share) {
   const first = e.done_by ? t`已做成，见 ${titled(e.done_by)}` : e.gap && bare(e.gap, e.gap_en)
   const gap = first ? `<b>${t`${first}。`}</b>` : ''
-  return `<li><div class="row" data-s="${tone(e)}"><a class="rm to" href="${to}">${inChapter ? '' : `<b>${short(e.chapter)}</b> `}${placeList(e.rooms)}${partOf(e)}</a>${saves(e)}
-<span class="how">${gap}${gist(e)}</span><span class="meta">
+  return `<li><div class="row" data-s="${tone(e)}"><a class="rm to" href="${to}">${inChapter ? '' : `<b>${short(e.chapter)}</b> `}${placeList(e.rooms)}${partOf(e)}</a>${part ? savesHere(part) : saves(e)}
+<span class="how">${gap}${gist(e)}${part ? elsewhere(part, e) : ''}</span><span class="meta">
 <span class="stc">${status(e.status, e.plays_through)}${marked(e.official)}</span>
 <span class="who">${credit(e)}</span>${stamp(e.uploaded)}</span></div></li>`
 }
-const list = (es: Head[], inChapter = false, to = (e: Head) => '#' + e.id) =>
+/** A place that is nothing of ours, or that the list has no more: it leads nowhere, and nobody is named. */
+const bareLine = (part: Share, of: string) =>
+  `<li><div class="row" data-s="${TONE.verified}"><span class="rm"><b>${part.through?.map(short).join(t`、`) || esc(of)}</b> ${placeList(part.rooms)}</span>${savesHere(part)}
+<span class="how">${part.say ? bare(part.say, part.say_en) + open(part.say, part.say_en) : t`那时候在里面的一处改动，后来换掉了`}</span><span class="meta">
+<span class="stc">${status('verified')}</span></span></div></li>`
+const listed = (rows: string[], inChapter = false) =>
   `<div class="${inChapter ? 'nochap' : ''}"><div class="list"><div class="lh" aria-hidden="true">${HEAD}</div></div>
-<ul class="list more">${es.map((e) => line(e, inChapter, to(e))).join('')}</ul></div>`
+<ul class="list more">${rows.join('')}</ul></div>`
+const list = (es: Head[], inChapter = false, to = (e: Head) => '#' + e.id) =>
+  listed(
+    es.map((e) => line(e, inChapter, to(e))),
+    inChapter,
+  )
+/** Where the frames of a file come from. `of`: what that file is called. */
+const parts = (all: Share[], of: string) =>
+  listed(
+    all.map((part) => {
+      const e = byId(part.id ?? '')
+      return e ? line(e, false, '#' + e.id, part) : bareLine(part, of)
+    }),
+  )
 const sorted = (tab: Tab) =>
   `<p class="found">${tab === 'lead' ? t`差得最少的在前，不按像素算的排最后。` : t`新的在前。`}</p>`
 
@@ -569,7 +598,7 @@ function where(): Where {
   if (isKind(h)) return { page: 'kind', nav: 'home', make: () => ofKind(h) }
   const b = baseline(/^c-([a-z0-9-]+)$/.exec(h)?.[1] ?? '')
   if (b && b.kind !== 'side')
-    return { page: 'file', nav: 'home', make: () => file(b, whole.has('#' + h), list) }
+    return { page: 'file', nav: 'home', make: () => file(b, whole.has('#' + h), list, parts) }
   const [entry, pair = ''] = h.split('-vs-')
   const e = byId(entry)
   if (e) {

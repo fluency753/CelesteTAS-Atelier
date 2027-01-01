@@ -8,6 +8,7 @@ import {
   type FileStep,
   type Head,
   type OurStep,
+  type Share,
 } from './api.js'
 import { BASELINES, CATEGORIES, baseline, type Baseline, type Category } from './baselines.js'
 import {
@@ -156,11 +157,11 @@ function ruler(all: number[]) {
 
 /** A tile like those of the chapters. Times are on the page of each. */
 function one({ id, name, trip, ours }: FileHead) {
-  const { state, faster_by, done, apart, waiting, stuck, leads } = ours!
+  const { state, faster_by, done, places = done.length, apart, waiting, stuck, leads } = ours!
   return tile({
     ...{ name: name + (trip ? ` <small>${trip}</small>` : ''), to: to(id) },
     ...{ state: colourOf(state), ahead: faster_by },
-    ...{ done: done.length + apart.length, waiting: waiting.length, leads: stuck.length + leads.length },
+    ...{ done: places + apart.length, waiting: waiting.length, leads: stuck.length + leads.length },
   })
 }
 let last: FileHead[] = []
@@ -202,6 +203,7 @@ export async function fill() {
 export async function kind(k: Category): Promise<Html> {
   const { files } = await get<FileList>('official.json' + rev())
   const mine = files.filter((f) => f.kind === k)
+  const counted = mine.some((f) => f.ours!.places !== undefined)
   /** A chapter begins on a line of its own, a little apart from the one before. */
   const chapters = [...new Set(mine.map((f) => f.chapter?.[0]))]
   const tiles = chapters.map((n) => {
@@ -210,7 +212,7 @@ export async function kind(k: Category): Promise<Html> {
   })
   return {
     title: word(CATEGORIES[k].title),
-    head: `<h1 tabindex="-1">${word(CATEGORIES[k].title)}</h1><p>${t`${word(CATEGORIES[k].about)}下面数的是单章里找到、这里也用得上的，`}<span class="n">${t`-几f`}</span> ${t`是整份在真实游戏里跑出来的。`}</p>`,
+    head: `<h1 tabindex="-1">${word(CATEGORIES[k].title)}</h1><p>${counted ? t`${word(CATEGORIES[k].about)}“做成”数的是这一份里省了帧的地方，别的是单章里找到、这里也用得上的，` : t`${word(CATEGORIES[k].about)}下面数的是单章里找到、这里也用得上的，`}<span class="n">${t`-几f`}</span> ${t`是整份在真实游戏里跑出来的。`}</p>`,
     html: `${kinds(k)}
 ${key({ ...SAY, fast: t`比官方版快` })}
 ${mine.length ? `<ol class="chs files${k === 'full' ? ' long' : ''}">${tiles.join('')}</ol>` : empty(t`还没有数据`, t`过一阵再来。`)}
@@ -219,8 +221,13 @@ ${k === 'collect' && mine.some((f) => baseline(f.id)?.path.startsWith('202/')) ?
   }
 }
 
-/** One file. */
-export async function file(b: Baseline, whole: boolean, list: (es: Head[]) => string): Promise<Html> {
+/** One file. `parts`: the same list, with what each saves in this file. */
+export async function file(
+  b: Baseline,
+  whole: boolean,
+  list: (es: Head[]) => string,
+  parts: (all: Share[], of: string) => string,
+): Promise<Html> {
   const every = () => get<FileList>('official.json' + rev())
   const [f, { files }] = await Promise.all([
     get<FilePage>(`official/${b.id.toLowerCase()}.json${rev()}`),
@@ -252,10 +259,27 @@ export async function file(b: Baseline, whole: boolean, list: (es: Head[]) => st
     if (!es.length) return ''
     return `<h2>${title} ${es.length} ${unit}</h2>${about && `<p class="sub">${about}</p>`}${list(es)}`
   }
+  const { shares } = f
+  /** The newest ones first, and behind them what has no page. */
+  const inOrder = (all: Share[]) => {
+    const own = (x: Share) => byId(x.id ?? '')
+    const ours = all.filter(own).sort((x, y) => onPage(own(x)!, own(y)!))
+    return [...ours, ...all.filter((x) => !own(x))]
+  }
+  const [some, idle] = [true, false].map((is) => inOrder((shares ?? []).filter((x) => !!x.frames === is)))
+  const made = !shares
+    ? found(t`做成`, t`处`, [done])
+    : [
+        some.length && `<h2>${t`做成`} ${some.length} ${t`处`}</h2>${parts(some, b.short)}`,
+        idle.length &&
+          `<details class="idle"><summary>${t`用上了，在这份里不省帧的 ${idle.length} 处`}</summary>${parts(idle, b.short)}</details>`,
+      ]
+        .filter(Boolean)
+        .join('')
   /** Where the frames come from: this file, others of these kinds that it plays, or the chapters. */
-  const from = done.map((id) => byId(id)?.chapter ?? b.id)
+  const from = (shares ? some.flatMap((x) => x.id ?? []) : done).map((id) => byId(id)?.chapter ?? b.id)
   // Before it had an address of its own, all that is known of such a change is that some file got faster.
-  if (run && !from.length) {
+  if (run && !shares && !from.length) {
     const others = (files.length ? files : (await every()).files).filter((x) => x.ours?.run)
     const plays = [...f.reads, ...(f.parts ?? []).map((x) => x.id)]
     from.push(...plays.filter((id) => others.some((x) => x.id === id)))
@@ -270,10 +294,11 @@ export async function file(b: Baseline, whole: boolean, list: (es: Head[]) => st
   ].filter(Boolean)
   const only = whose.length === 1 && from.includes(b.id)
   const { file: own, zip } = f
-  const rest = `${zip || (own && only) ? '' : t`换好的稿子还没放上来，`}${done.length ? t`下面每一处都能点进去看。` : ''}`
-  const passed =
-    went &&
-    t`${only ? t`这一份自己有改动` : t`把${theirs.length && whose.length === 1 ? ' ' : ''}${whose.join(t`、§都有`)}做成的改动换进去`}，${went}${rest.replace(/，$/, '。')}`
+  const rest = `${zip || (own && only) ? '' : t`换好的稿子还没放上来，`}${shares ? t`下面写的是每一处在这份里省几帧，加起来就是 ${faster_by} 帧。` : done.length ? t`下面每一处都能点进去看。` : ''}`
+  const swapped =
+    whose.length &&
+    t`${only ? t`这一份自己有改动` : t`把${theirs.length && whose.length === 1 ? ' ' : ''}${whose.join(t`、§都有`)}做成的改动换进去`}，`
+  const passed = went && `${swapped || ''}${went}${rest.replace(/，$/, '。')}`
   const beside = own ? besides(b.path, own.needs) : ''
   const button = (url: string, text: string, about: string) =>
     `<p class="after"><a class="btn main" href="${esc(here(url))}" download>${text}</a></p>${about && `<p class="sub">${about}</p>`}`
@@ -312,7 +337,7 @@ export async function file(b: Baseline, whole: boolean, list: (es: Head[]) => st
     html: `<p class="note">${about.join('')} ${ext(f.url, t`去看 ${esc(b.path)}`)}</p>
 ${passed ? `<p class="note">${passed}</p>` : ''}${download}
 ${others(b.id)}
-${found(t`做成`, t`处`, [done])}
+${made}
 ${found(t`做成，还没合在一起放`, t`处`, [apart], t`在这一份里从头放过了，还没和别的改动合在一起放。`)}
 ${found(t`待实机`, t`处`, [ownWaiting, waiting.filter((id) => !ownWaiting.includes(id))], untried)}
 ${found(t`线索§多`, t`条`, [stuck, leads], stuck.length ? t`前 ${stuck.length} 条在单章里做成了，直接换进这一份走不通，要重新接。` : '')}

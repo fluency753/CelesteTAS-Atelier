@@ -5,9 +5,10 @@ import { existsSync, readFileSync } from 'node:fs'
 import { basename, dirname, resolve } from 'node:path'
 import { BASELINES, baseline } from '../next/baselines.js'
 import { flat, rooms, type Room } from '../next/core.js'
-import type { Block, Entry, Other } from '../server/next-data.js'
+import type { Block, Entry, Other, Share } from '../server/next-data.js'
 import { gather } from '../server/next-official.js'
 import { sentAs } from '../server/next-split.js'
+import { Refused } from './next-build.js'
 
 export type Whole = {
   /** When the last one was played, in UTC. */
@@ -19,8 +20,19 @@ export type Whole = {
   /** The commit of the official repository that both were made from. Without it there is nothing to download. */
   官方提交?: string
   /** Frames, as the game says, also for the official one: what its file says can be out of date. A file that was not played, or not to its end, is not here. */
-  稿子: { 稿: string; 官方: number; 我们: number; 用上?: Place[]; 没用上?: Place[] }[]
+  稿子: {
+    稿: string
+    官方: number
+    我们: number
+    用上?: Place[]
+    没用上?: Place[]
+    /** Where the frames come from, measured room by room. */
+    明细?: Part[]
+  }[]
 }
+/** `处`: null where it is nothing of ours, and then `说` tells what it is, in English in `英`. `经由`: for a whole
+ *  run, the files it plays that have it. `帧` is how many it saves in this file, which can be none. */
+type Part = { 处: string | null; 房间: string; 帧: number; 说?: string; 英?: string; 经由?: string[] }
 /** One of our changes, called after its file. */
 type Place = {
   处: string
@@ -68,6 +80,38 @@ function shelf(folder: string) {
   }
 }
 
+/** The parts of a file, one for each entry. They have to add up to what it saves, or its page would say one thing at the
+ *  top and another one below: then nothing is written at all. */
+function shares(
+  { 稿, 官方, 我们, 明细 }: Whole['稿子'][number],
+  called: (place: string) => string | undefined,
+): Share[] | undefined {
+  if (!明细) return undefined
+  const no = (what: string) => new Refused(`whole.json 的 ${稿}：${what}`)
+  const sum = 明细.reduce((n, x) => n + x.帧, 0)
+  if (sum !== 官方 - 我们) throw no(`明细加起来是 ${sum} 帧，整份快 ${官方 - 我们} 帧，对不上`)
+  const out: Share[] = []
+  for (const { 处, 房间, 帧, 说, 英, 经由 } of 明细) {
+    if (!处 && !说) throw no(`明细里 ${房间} 没写是哪一处，也没写原因`)
+    const id = 处 ? called(处) : undefined
+    const through = (经由 ?? []).filter((x) => baseline(x))
+    const same = id && out.find((x) => x.id === id)
+    if (same) {
+      same.frames += 帧
+      const all = [...new Set([...(same.through ?? []), ...through])]
+      if (all.length) same.through = all
+      continue
+    }
+    out.push({
+      ...(id && { id }),
+      ...{ rooms: 房间.split('、'), frames: 帧 },
+      ...(!处 && { say: 说, ...(英 && { say_en: 英 }) }),
+      ...(through.length > 0 && { through }),
+    })
+  }
+  return out
+}
+
 /** `called`: which entry a place in whole.json is. Those that nobody knows go to `lost`. `came`: when a visitor sent
  *  something in, in UTC. What came later than the last run was in none of them, also when one of its rooms was played
  *  that way before: whoever goes on with ours can put a room back. */
@@ -103,6 +147,7 @@ export async function wholeRuns(
       !x.换掉了 && x.为什么?.includes(STUCK) ? 'not' : x.换掉了 || x.为什么 ? 'gone' : undefined,
     )
     about(row?.用上, () => 'with')
+    about(row?.明细?.flatMap(({ 处 }) => (处 ? [{ 处 }] : [])), () => 'with') // prettier-ignore
     const found = { with: [] as string[], not: [] as string[], gone: [] as string[] }
     for (const e of done) {
       if (said.has(e.id)) {
@@ -144,12 +189,14 @@ export async function wholeRuns(
       else if (spots.includes('in')) found.with.push(e.id)
     }
     const run = row && row.我们 > 0 && row.我们 < row.官方 && row
+    const parts = run && shares(run, called)
     // Also those of which there is nothing to say: something may have been said before.
     out.push({
       id: b.id,
       ...(run && { run: { frames: run.我们, at: list.放完, official: run.官方 } }),
       ...{ with: run ? found.with : [], not: found.not },
       ...(found.gone.length > 0 && { gone: found.gone }),
+      ...(parts && { shares: parts }),
     })
   }
   return out

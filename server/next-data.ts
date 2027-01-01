@@ -195,8 +195,23 @@ export type Other = {
   /** Entries that are not in it and that nothing waits for: something newer took their place in every room of theirs
    *  that it plays, or it has a way of its own there, or it would be slower with them. */
   gone?: string[]
+  /** Where the frames of `run` come from, adding up to what it saves. Not there where nobody measured that. */
+  shares?: Share[]
   /** Every file that was ever ours, the first one first. The site keeps them all. */
   versions?: OurVersion[]
+}
+/** What one place saves in a whole file, room by room as the game played it. */
+export type Share = {
+  /** The entry. Without one it is nothing that was found here, and `say` has the reason. */
+  id?: string
+  rooms: string[]
+  /** That can be another number than the entry has, which counts in its own file. 0: it is in there and saves
+   *  nothing. Less than 0: slower there. */
+  frames: number
+  say?: string
+  say_en?: string
+  /** For a whole run: which of the files that it plays have it. */
+  through?: string[]
 }
 /** What visitors are told about a sync. It is written down when it happens, because entries move on. */
 export type Log = Omit<Batch, 'at'>

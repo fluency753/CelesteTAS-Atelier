@@ -97,6 +97,7 @@ const NAMES: Record<string, string> = {
   run: '整份实机的结果',
   not: '走不通的几处',
   gone: '被后来的换掉的几处',
+  shares: '每处省几帧',
   split: '拆成几条',
 }
 const differ = (a: object, b: object) => {

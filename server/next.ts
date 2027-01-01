@@ -28,7 +28,7 @@ import { MOVED, SIMULATED, deskRoutes } from './next-desk.js'
 import { DRAWN } from './next-drawn.js'
 import { NOBODY, people, peopleIn, scores, type People, type Score } from './next-people.js'
 import { NOTICES } from './next-notices.js'
-import { dates, fileHead, filePage, files, ours, since, type Files } from './next-files.js'
+import { dates, fileHead, filePage, files, ours, sharesOf, since, type Files } from './next-files.js'
 import {
   CHAPTERS,
   checkOfficial,
@@ -91,10 +91,12 @@ const ABOUT_FILES =
   '整局的计时由程序重写，提交里没有人名：through 和 by 是照它用到的各章稿子推出来的，加起来对得上才写。' +
   '每一份的 json 里有计时的每一次变化，整局的 parts 是它依次用了哪几份、从哪一间到哪一间。' +
   'ours 是单章里找到、这一份也用得上的，还有这一份自己的，写的是 index.json 里的编号，单章自己没有这一栏：' +
-  'run 是换上我们的以后，整份在真实游戏里从头放到尾的计时，faster_by 是它比官方版快几帧，有 official 的是官方文件里写的计时旧了，照官方版实放的计时算；done 是放的时候在里面的；' +
+  'run 是换上我们的以后，整份在真实游戏里从头放到尾的计时，faster_by 是它比官方版快几帧，有 official 的是官方文件里写的计时旧了，照官方版实放的计时算；done 是放的时候在里面的，places 是这几帧一共省在几处；' +
   'apart 是在这一份里也从头放过、还没和 done 那几处合在一起放的；' +
   'waiting 是单章里做成了、这一份里按键一样、还没整份放过的；stuck 是单章里做成了、直接换进这一份走不通的；leads 是线索。' +
-  '各处的帧数加起来不等于整份快几帧，没有 run 的别自己加。这一份自己有改动的，json 里的 file 是改好的整份。' +
+  '各处自己的帧数加起来不等于整份快几帧，没有 run 的别自己加。' +
+  '量过的，每一份的 json 里有 shares：每一处在这一份里省几帧，加起来就是 faster_by，0 是用上了、在这里不省帧。没有 id 的不是这里找到的改动，say 写着为什么省；through 是整局里哪几份用上了。' +
+  '这一份自己有改动的，json 里的 file 是改好的整份。' +
   'json 里有 zip 的，是整份放过的那一套里和官方不一样的几份，盖到官方仓库 commit 那一次提交上就能放，里面的 说明.txt 写着怎么用，中英都有。'
 const ABOUT_DESK =
   '有 sender 的条目是访客交的，在模拟器里从头放到尾、计时对得上，或者管理员看过，才放进来：' +
@@ -339,6 +341,15 @@ export function nextRoutes(
       }
       return ours(f, files, [...all.entries, ...all.own], went, earlier)
     }
+    /** The same with how many places its frames come from, and which. */
+    const counted = async (id: string) => {
+      const its = await found(id)
+      const shares = sharesOf([...all.entries, ...all.own], all.others.get(id), its)
+      return {
+        its: its && { ...its, ...(shares && { places: shares.filter((x) => x.frames).length }) },
+        shares,
+      }
+    }
     /** What can be downloaded of one: what was played when it took the time that its page tells. */
     const zip = async (id: string) => {
       const { zip, run } = all.others.get(id) ?? {}
@@ -381,7 +392,7 @@ export function nextRoutes(
       return ourSteps(origin, id, versions, official, (v) => peopleIn(all.people, v, byId))
     }
     const known = { ...all, rev, checked, head, mode, history, asSent }
-    return { ...known, view, near, official, rooms, found, zip, uses, score, steps }
+    return { ...known, view, near, official, rooms, counted, zip, uses, score, steps }
   }
   const tracksOf = async (chapter: string): Promise<Track[]> =>
     (
@@ -497,7 +508,7 @@ export function nextRoutes(
   app.get('/api/next/official.json', async (c) => {
     const s = await site()
     const files = [...(await s.official()).values()]
-    const all = await Promise.all(files.map(async (f) => fileHead(origin, f, await s.found(f.b.id))))
+    const all = await Promise.all(files.map(async (f) => fileHead(origin, f, (await s.counted(f.b.id)).its)))
     keep(c, s)
     return c.json({ about: ABOUT_FILES, rev: s.rev, files: all } satisfies FileList)
   })
@@ -508,7 +519,8 @@ export function nextRoutes(
     check(found, 'NOT_FOUND', 404)
     keep(c, s)
     const { ours, versions } = (found.b.kind !== 'side' && s.chapters.get(id)) || {}
-    const page = filePage(origin, found, await s.found(id), ours?.[0], await s.zip(id))
+    const { its, shares } = await s.counted(id)
+    const page = filePage(origin, found, its, ours?.[0], await s.zip(id), shares)
     const all = versions && (await s.steps(id))
     return c.json({ ...page, ...(all && { versions: all }) } satisfies FilePage)
   })

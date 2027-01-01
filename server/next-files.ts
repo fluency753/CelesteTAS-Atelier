@@ -179,6 +179,24 @@ export function ours(
   }
 }
 
+/** Where the frames of a file come from, as long as they add up to what its page says at the top: the official one can
+ *  have become faster since it was played. What was in it and has no frames of its own there saved none. */
+export function sharesOf(
+  entries: Brief[],
+  { shares: all, run }: Partial<Other> = {},
+  found?: FileHead['ours'],
+): FilePage['shares'] {
+  if (!all || !found?.run || found.run.frames !== run?.frames) return undefined
+  if (all.reduce((n, x) => n + x.frames, 0) !== found.faster_by) return undefined
+  const known = new Map(entries.map((e) => [e.id, e]))
+  const rest = found.done.filter((id) => !all.some((x) => x.id === id))
+  return [
+    // One that the list has no more stays as a place, for the sum.
+    ...all.map(({ id, ...x }) => ({ ...(id && known.has(id) && { id }), ...x })),
+    ...rest.map((id) => ({ id, rooms: known.get(id)!.rooms, frames: 0 })),
+  ]
+}
+
 export function fileHead(
   origin: string,
   { b, now, steps, updated }: File,
@@ -263,8 +281,10 @@ export const filePage = (
   found?: FileHead['ours'],
   own?: Ours,
   zip?: Pack,
+  shares?: FilePage['shares'],
 ): FilePage => ({
   ...fileHead(origin, f, found),
+  ...(shares && { shares }),
   ...(own && { file: { url: fileUrl(origin, own), name: own.name, needs: own.reads } }),
   ...(zip && { zip: packed(origin, f.b.id, zip) }),
   steps: f.steps,
