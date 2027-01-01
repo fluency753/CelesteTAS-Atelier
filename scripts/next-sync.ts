@@ -143,7 +143,7 @@ export async function load(db: Pool, folder?: string) {
     const [zips, files] = [true, false].map((is) => all.filter((r) => isZip(r.name) === is))
     const tracks = await rows("select sha,chapter,d->>'made' as made from atelier_next.tracks")
     const maps = await rows('select chapter,room,sha from atelier_next.maps')
-    const [{ head }] = await rows('select head from atelier_next.state')
+    const [{ head, rev }] = await rows('select head,rev from atelier_next.state')
     // In the same order in every database: without one the rows come as they were last changed, and a whole run
     // would name the same places in another order. By bytes, because each computer sorts letters its own way.
     const sent = (await hasDesk(sql))
@@ -173,6 +173,7 @@ export async function load(db: Pool, folder?: string) {
       maps: new Map<string, string>(maps.map((r) => [`${r.chapter} ${r.room}`, r.sha])),
       /** The commit of the official repository that it has been followed up to. */
       head: head as string | null,
+      rev: rev as number,
       /** Only read here: what visitors sent in and is on the site. */
       sent: new Map<string, Entry>(sent.map((r) => [r.id, visitor<Entry>(r)])),
       came: new Map<string, string>(sent.map((r) => [r.id, moment(r.listed.toISOString())])),
@@ -526,6 +527,19 @@ export const total = (p: Plan, remove = false) =>
     0,
   )
 
+/** The site is no longer what the plan was made for. Nothing was written. */
+export class Changed extends Refused {}
+/** Reads, plans and writes once more when something changed in between: a program runs this, and it would stop and
+ *  call somebody just because a visitor sent something in at that moment. */
+export async function steady(work: () => Promise<void>, say: (s: string) => void, more = 2): Promise<void> {
+  try {
+    return await work()
+  } catch (e) {
+    if (!(e instanceof Changed) || !more) throw e
+  }
+  say('准备的时候网站上有了变化，照现在的再算一遍')
+  return steady(work, say, more - 1)
+}
 export async function write(db: Pool, p: Plan, rows: Rows, have: Stored, seeds: Seeds, remove = false) {
   const sql = await db.connect()
   const batches = <T>(list: T[], size: number) =>
@@ -608,7 +622,12 @@ export async function write(db: Pool, p: Plan, rows: Rows, have: Stored, seeds: 
       await sql.query('delete from atelier_next.tracks where sha=any($1)', [p.tracks.gone])
       await sql.query("delete from atelier_next.maps where chapter||' '||room=any($1)", [p.maps.gone])
     }
-    await sql.query('update atelier_next.state set rev=rev+1,synced=now()')
+    // The plan was held against what was there when it was read. Asked only now, last like everywhere else: whoever
+    // takes something back first takes away its picture and then changes this row, and the other way round the two
+    // would wait for each other.
+    const still = 'update atelier_next.state set rev=rev+1,synced=now() where rev=$1'
+    if (!(await sql.query(still, [have.rev])).rowCount)
+      throw new Changed('准备同步的时候网站上有了变化，请再跑一遍')
     const { entries, chapters, files, tracks, maps: m } = p
     const news = log(p, rows, have, remove)
     const any = [news.add, news.change, news.gone, news.files].some((list) => list.length)

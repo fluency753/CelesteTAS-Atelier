@@ -97,6 +97,7 @@ import {
   missing,
   plan,
   started,
+  steady,
   total,
   translate,
   write,
@@ -203,42 +204,45 @@ async function sync() {
     say(`库：${where}`)
     const old = await started(db)
     if (old) say(await look(db, true))
-    const have = await load(db, flag('online') ? join(extraAt, 'seen') : undefined)
-    const official = { ...seeds.chapters, ...Object.fromEntries(have.official) }
-    const known = {
-      entries: [...have.entries.values()],
-      tracks: have.tracks,
-      sent: have.sent,
-      came: have.came,
-      chapters: have.chapters,
-      file: fileOf(db),
-      theirs: theirsOf(db),
+    const once = async () => {
+      const have = await load(db, flag('online') ? join(extraAt, 'seen') : undefined)
+      const official = { ...seeds.chapters, ...Object.fromEntries(have.official) }
+      const known = {
+        entries: [...have.entries.values()],
+        tracks: have.tracks,
+        sent: have.sent,
+        came: have.came,
+        chapters: have.chapters,
+        file: fileOf(db),
+        theirs: theirsOf(db),
+      }
+      let last = 0
+      const rows = await build(resolve(folder), extra, official, known, texts(), (s) => {
+        if (Date.now() - last < 5000) return
+        last = Date.now()
+        say('  正在切' + s)
+      })
+      for (const line of rows.notes) say(line)
+      const p = plan(rows, have, missing(have, seeds))
+      const remove = flag('remove')
+      const list = readEnglish(resolve(folder, FILE))
+      const all = translate(p, rows, have, list, remove)
+      if (typeof list === 'string') say(`${list}，网站上的英文先不动`)
+      if (!have.words) say('库里还没有放英文的表，先不写。线上的用 tables --online 加')
+      for (const line of describe(p, rows, have, remove)) say(line)
+      keepLeads(p, have, extra.leadsIn ? 'leads.json' : '清单文件夹里没有 leads.json，extra.json')
+      const left = p.entries.gone.length + p.files.gone.length + p.tracks.gone.length + p.maps.gone.length
+      if (left && !remove) say('清单里没有了的先留着。要一起删，加上 --remove')
+      if (!total(p, remove)) say('和库里一样，不用写。')
+      else if (!flag('write')) say(NOT_YET)
+      else {
+        await write(db, p, rows, have, seeds, remove)
+        say('写好了。')
+      }
+      for (const line of lacking(all, rows.english ?? have.words ?? new Map())) say(line)
+      for (const line of lackShort(rows.entries, rows.uploader)) say(line)
     }
-    let last = 0
-    const rows = await build(resolve(folder), extra, official, known, texts(), (s) => {
-      if (Date.now() - last < 5000) return
-      last = Date.now()
-      say('  正在切' + s)
-    })
-    for (const line of rows.notes) say(line)
-    const p = plan(rows, have, missing(have, seeds))
-    const remove = flag('remove')
-    const list = readEnglish(resolve(folder, FILE))
-    const all = translate(p, rows, have, list, remove)
-    if (typeof list === 'string') say(`${list}，网站上的英文先不动`)
-    if (!have.words) say('库里还没有放英文的表，先不写。线上的用 tables --online 加')
-    for (const line of describe(p, rows, have, remove)) say(line)
-    keepLeads(p, have, extra.leadsIn ? 'leads.json' : '清单文件夹里没有 leads.json，extra.json')
-    const left = p.entries.gone.length + p.files.gone.length + p.tracks.gone.length + p.maps.gone.length
-    if (left && !remove) say('清单里没有了的先留着。要一起删，加上 --remove')
-    if (!total(p, remove)) say('和库里一样，不用写。')
-    else if (!flag('write')) say(NOT_YET)
-    else {
-      await write(db, p, rows, have, seeds, remove)
-      say('写好了。')
-    }
-    for (const line of lacking(all, rows.english ?? have.words ?? new Map())) say(line)
-    for (const line of lackShort(rows.entries, rows.uploader)) say(line)
+    await steady(once, say)
     // What official.json brought into a new database can be some days old.
     if (flag('write') && !old) say(await look(db))
   } finally {

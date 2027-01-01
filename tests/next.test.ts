@@ -21,7 +21,18 @@ import { unpack } from '../next/route.js'
 import { Refused, build, type Extra } from '../scripts/next-build.js'
 import { counter } from '../scripts/next-copy.js'
 import { fill, keep } from '../scripts/next-online.js'
-import { describe, fileOf, keepLeads, load, missing, plan, total, write } from '../scripts/next-sync.js'
+import {
+  Changed,
+  describe,
+  fileOf,
+  keepLeads,
+  load,
+  missing,
+  plan,
+  steady,
+  total,
+  write,
+} from '../scripts/next-sync.js'
 import { people, users } from '../scripts/fixtures.js'
 import { local, migrate } from '../scripts/local.js'
 import { hash } from '../server/core.js'
@@ -519,7 +530,23 @@ test('the new site: sync, pages and the official repository', async (t) => {
     for (const [name, text] of Object.entries(files)) writeFileSync(join(played, name), text)
     const next = await sync({ whole: join(played, 'whole.json') })
     eq([next.n, next.lines.at(-1)], [78, '别的种类的实机结果：新增 78 份，改 0 份'])
+    const stale = await sync({ whole: join(played, 'whole.json') })
     await next.go()
+    // What was read before that is not written any more. It is read once more then, and that is written.
+    await assert.rejects(stale.go(), Changed)
+    let tries = 0
+    const disturbed = async () => {
+      const again = await sync({ whole: join(played, 'whole.json') })
+      if (!tries++) await db.query('update atelier_next.state set rev=rev+1')
+      await again.go()
+    }
+    await steady(disturbed, () => {})
+    eq(tries, 2)
+    const never = () => Promise.reject(new Changed(String(++tries)))
+    await assert.rejects(
+      steady(never, () => {}),
+      { message: '5' },
+    )
     eq((await sync({ whole: join(played, 'whole.json') })).n, 0)
     const run = { time: '0:02.516', frames: 148, date: at(4) }
     const best = { faster_by: 2, run, done: ['2b-r-02'], stuck: ['2b-r-01'] }

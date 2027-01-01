@@ -484,7 +484,8 @@ function byHand(n: Updates['notices'][number]) {
 }
 async function news(): Promise<Html> {
   // An answer that was kept from before there were notices has none.
-  const { batches, official: theirs, notices = [] } = await get<Updates>('updates.json' + rev())
+  const { batches, official: theirs, notices: received } = await get<Updates>('updates.json' + rev())
+  const notices = Array.isArray(received) ? received : []
   const all = [
     ...batches.map((b) => [b.at, batch(b)]),
     ...theirs.map((b) => [b.at, official(b)]),

@@ -86,6 +86,7 @@ function bar(s: Step, scale: Scale) {
 
 /** Every time the timing of a file changed, the newest first. */
 export function updates(steps: FileStep[], whole: boolean, scale: Scale, history: string, note: string) {
+  if (!steps.length) return `<p class="after">${ext(history, t`在官方仓库看每次改动`)}</p>`
   const shown = newest(steps, whole)
   const early = steps[0].date > '2019' ? t`文件里从 ${date(steps[0].date)} 起才写计时，更早的看不出。` : ''
   return `<h2>${t`官方TAS更新记录`}</h2>
@@ -348,7 +349,7 @@ ${found(t`做成，还没合在一起放`, t`处`, [apart], t`在这一份里从
 ${found(t`待实机`, t`处`, [ownWaiting, waiting.filter((id) => !ownWaiting.includes(id))], untried)}
 ${found(t`线索§多`, t`条`, [stuck, leads], stuck.length ? t`前 ${stuck.length} 条在单章里做成了，直接换进这一份走不通，要重新接。` : '')}
 ${f.parts?.length ? `<h2>${t`由这些拼成`}</h2><ol class="pieces">${f.parts.map(part).join('')}</ol>` : ''}
-${f.steps.length ? updates(f.steps, whole, scale, f.history, note) : `<p class="after">${ext(f.history, t`在官方仓库看每次改动`)}</p>`}
+${updates(f.steps, whole, scale, f.history, note)}
 ${ourUpdates(f.versions, whole, scale)}`,
   }
 }

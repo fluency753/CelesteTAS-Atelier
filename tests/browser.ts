@@ -30,6 +30,7 @@ import { fromFile, instead } from '../server/next-check.js'
 import { withTime } from '../server/next-verdict.js'
 import type { Page as Entry } from '../next/api.js'
 import { english } from './browser-english.js'
+import { held } from './browser-held.js'
 import { cloud, drawnBy } from './next-cloud.js'
 import { asFiveA, fives, shorter } from './next-five.js'
 import { ROOMS, change as edit } from './next-world.js'
@@ -1727,6 +1728,7 @@ try {
   }
   console.log('One that failed by mistake: OK')
 
+  await held({ origin, open, person, go, fits })
   await english({ browser, origin, db: env.db, person, faster, errors })
   // The browser itself writes down every answer that is a refusal. Those were asked for here.
   eq(

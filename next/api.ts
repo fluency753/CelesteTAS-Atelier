@@ -605,15 +605,20 @@ export type Archive = Counts & {
 }
 
 const seen = new Map<string, Promise<unknown>>()
-/** Each address is asked for once. A failed answer is forgotten, so a retry asks again. */
+/** Each address is asked for once. A failed answer is forgotten, so a retry asks again. So is what is told of updates:
+ *  a line written by hand comes with the code, and the number of the site stays as it is. */
 export function get<T>(path: string): Promise<T> {
   let answer = seen.get(path) as Promise<T> | undefined
   if (!answer) {
-    answer = fetch('/api/next/' + path).then((r) => {
+    const updates = path.split('?', 1)[0] === 'updates.json'
+    answer = fetch('/api/next/' + path, updates ? { cache: 'no-cache' } : undefined).then((r) => {
       if (!r.ok) throw Error(String(r.status))
       return r.json() as Promise<T>
     })
-    answer.catch(() => seen.delete(path))
+    const forget = () => {
+      seen.delete(path)
+    }
+    answer.then(updates ? forget : undefined, forget)
     seen.set(path, answer)
   }
   return answer

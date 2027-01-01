@@ -9,6 +9,8 @@ test('notices written by hand', () => {
   eq(times, [...times].sort().reverse(), 'the newest first')
   for (const n of NOTICES) {
     ok(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(n.at), n.at)
+    ok(Number.isFinite(Date.parse(n.at)), n.at)
+    eq(new Date(n.at).toISOString(), n.at.replace('Z', '.000Z'), n.at)
     eq(n.say.length, n.say_en.length, 'a line in English for each')
     eq(!!n.rooms, n.kind === 'breaks')
     eq(!n.version, n.kind === 'words')

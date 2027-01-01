@@ -848,6 +848,13 @@ export default {
   '官方版的数据没取到。检查一下网络，再选一次文件。':
     'The official version did not load. Check your network, then pick the file again.',
   '其中 ': 'Of these, ',
+  '{} 和收录版按键一模一样': '{1} has the same inputs as the Atelier version',
+  '，比当时的官方版快 {} 帧': ', {1|frame} faster than the official version it was based on',
+  '现在的官方版里没有 {}，请先在新版上核对改动。':
+    'The current official version does not include {1}. Check your changes against the current version first.',
+  '你是在 <b>{}</b> 的官方版上改的，现在的官方版是 <b>{}</b>。':
+    'You changed the official version of <b>{1}</b>. The current official version is from <b>{2}</b>.',
+  '比你改的那一版慢 {} 帧。': '{1|frame} slower than the version you changed.',
   '{} 和已经收的 {} 按键一模一样': '{1} has the very same inputs as {2}, which is here already',
   '；': '; ',
   '{} 已经收过一种改法，按键和你的不一样。': '{1} changed this already, with other inputs than yours.',
@@ -941,8 +948,8 @@ export default {
     'You changed the official version of <b>{1}</b>. The current one is from <b>{2}</b>, and {3|room} changed in between: {4}.',
   '比你改的那一版快 {} 帧。': '{1|frame} faster than the version you changed.',
   '你自己没有改动，这就是那时候的官方版。': 'You changed nothing. This is the official version of that time.',
-  '整份 {}，比现在的官方版 {} 慢，是因为改的那一版旧。':
-    'The whole file has {1}, slower than {2} of the current official version, because the version you changed is old.',
+  '整份 {}，比现在的官方版 {} 慢 {} 帧。':
+    'The whole file takes {1}, {3|frame} slower than the current official time of {2}.',
   '{}，这些已经收过了': '{1}: these are here already',
   '{}，这处已经收过了': '{1}: this is here already',
   '{}，看不出省了几帧': '{1}: cannot tell how many frames it saves',
