@@ -129,6 +129,12 @@ export function hash(runs: [string, number][]) {
   return (a.toString(16).padStart(8, '0') + b.toString(16).padStart(8, '0')).slice(0, 12)
 }
 /** Rooms in the order of their #lvl_ labels. A label seen again gets #2, #3 and so on. */
+/** What stands before the first label is a room too, and its name is ''. Whoever writes down rooms calls it 开头. */
+export const HEAD = '开头'
+/** And where only plain letters will do: in an address, in the name of a file, and in English. */
+export const OPENING = 'opening'
+export const readRoom = (s: string) => (s.trim() === HEAD ? '' : s.trim())
+export const writeRooms = (list: string[]) => list.map((r) => r || HEAD).join('、')
 export function rooms(lines: Line[]): Room[] {
   const room = (id: string, file = '', line = 0): Room => ({
     id,

@@ -3,7 +3,7 @@
 // is held against what was sent in. Nothing of it is taken when anything is off.
 import type { Entry, Base } from '../server/next-data.js'
 import { diff, played, shape, startsOf, type Files } from '../server/next-diff.js'
-import { fingerprints, flat, rooms, times, type Fingerprint, type Timing } from '../next/core.js'
+import { fingerprints, flat, rooms, times, type Fingerprint, type Timing, writeRooms } from '../next/core.js'
 
 /** A row of the list. `rooms`: all that it names, also those in which its keys are the ones that were there before. */
 export type Piece = { nth: number; rooms: string[]; frames: number }
@@ -12,7 +12,7 @@ export type Under = { f: Files; base: Base; on?: Timing & { sha: string; name: s
 
 const label = (room: string) => room.split('#')[0]
 const list = (rooms: string[]) =>
-  rooms.slice(0, 6).join('、') + (rooms.length > 6 ? ` 等 ${rooms.length} 间` : '')
+  writeRooms(rooms.slice(0, 6)) + (rooms.length > 6 ? ` 等 ${rooms.length} 间` : '')
 function must(ok: unknown, message: string): asserts ok {
   if (!ok) throw Error(message)
 }

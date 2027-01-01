@@ -576,7 +576,7 @@ function already(id: string, h: HistoryPage, yours: Room[]) {
 const timingOf = (h: HistoryPage) => (h.now.kind === '文件计时' ? 'FileTime' : 'ChapterTime')
 const DIFF = `<h2 class="far">${t`你改了什么`}</h2><div id="cmp"></div>`
 
-const names = (list: string[]) => few(list.map((r) => r || t`开头`), 12) // prettier-ignore
+const names = (list: string[]) => few(list, 12)
 /** How the rooms of a file differ from those of the one it was made from. Nothing when they do not. */
 function misfit(rooms: Room[], order: string[]) {
   const lost = order.filter((r) => !rooms.some((x) => x.id === r))

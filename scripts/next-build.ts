@@ -22,6 +22,10 @@ import {
   type Kind,
   type Reads,
   type Room,
+  HEAD,
+  OPENING,
+  readRoom,
+  writeRooms,
 } from '../next/core.js'
 import { hash } from '../server/core.js'
 import {
@@ -159,8 +163,16 @@ function must(ok: unknown, message: string): asserts ok {
 const unsplit = (lines: string[]) => lines.join('\n')
 /** Some rooms carry the visit in their name, `r-01 (0)`. Other words behind it say where in the room. */
 const ROOM = /[\w-]+(?: \([\d.]+\))?/g
-const names = (label: string, known: Set<string>) =>
-  [...new Set(label.match(ROOM)?.filter((w) => known.has(w)))].sort()
+/** Whether a label names what stands before the first label of a file: 开头、a-00, or 、a-00 with nothing there. Not
+ *  `a-00 开头`, which is at the beginning of a-00. */
+const fromHead = (label: string) => /^(、|$)|(^|、)开头(?=、| |$)/.test(label.trim())
+const names = (label: string, known: Set<string>) => {
+  const said = label.match(ROOM)?.filter((w) => known.has(w)) ?? []
+  return [...new Set(fromHead(label) && known.has('') ? ['', ...said] : said)].sort()
+}
+/** The same label with that written the other way. */
+const respelled = (label: string) =>
+  /^(、|$)/.test(label) ? HEAD + label : label.replace(/^开头(?=、|$)/, '')
 /** Some labels carry the visit: r-01 (0), r-01 (1). A lead that names r-01 means all of them. */
 const meant = (label: string, named: (id: string) => boolean) =>
   named(label) || named(label.replace(/ \(\d+\)$/, ''))
@@ -220,20 +232,21 @@ function level(where: string, c: Listing, named: string[], has: (room: string) =
   if (c.帧 !== 0) return undefined
   const each = c.分帧 ?? []
   must(each.length, `${where}：写的是 0 帧，没有写“分帧”，也就是哪一间早几帧、哪一间等几帧`)
-  const by_room = each.map(({ 房间: room, 帧: frames, 说, 英 }) => {
-    must(has(room), `${where}：“分帧”里的 ${room} 这一章没有`)
-    must(Number.isInteger(frames) && frames, `${where}：“分帧”里 ${room} 的帧数要是不等于 0 的整数`)
+  const by_room = each.map(({ 房间: said, 帧: frames, 说, 英 }) => {
+    const room = readRoom(said)
+    must(has(room), `${where}：“分帧”里的 ${said} 这一章没有`)
+    must(Number.isInteger(frames) && frames, `${where}：“分帧”里 ${said} 的帧数要是不等于 0 的整数`)
     const [say, say_en] = [说, 英].map((s) => s?.trim().replace(/\s+/g, ' '))
-    must(say && say_en, `${where}：“分帧”里 ${room} 的“说”“英”要都写`)
+    must(say && say_en, `${where}：“分帧”里 ${said} 的“说”“英”要都写`)
     return { room, frames, say: inOurWords(say), say_en }
   })
   const sum = by_room.reduce((n, x) => n + x.frames, 0)
   must(!sum, `${where}：写的是 0 帧，“分帧”加起来却是 ${sum} 帧`)
   const rooms = [...new Set(by_room.map((x) => x.room))].sort()
-  must(rooms.join() === named.join(), `${where}：“分帧”里写的是 ${rooms.join('、')}，和“房间”不一样`)
-  const lines = (said: 'say' | 'say_en') =>
-    by_room.map((x) => `${minus(x.frames)} [${x.room}] ${x[said]}`).join('\n')
-  return { by_room, short: lines('say'), short_en: lines('say_en') }
+  must(rooms.join() === named.join(), `${where}：“分帧”里写的是 ${writeRooms(rooms)}，和“房间”不一样`)
+  const lines = (said: 'say' | 'say_en', head: string) =>
+    by_room.map((x) => `${minus(x.frames)} [${x.room || head}] ${x[said]}`).join('\n')
+  return { by_room, short: lines('say', HEAD), short_en: lines('say_en', OPENING) }
 }
 /** What the list says of a change that the official version has by now, before the commit. */
 const TAKEN = '官方已有'
@@ -284,7 +297,7 @@ function sentences(folder: string) {
     const m = /^-(\d+)f \[(.+?)(?:，(.+?))?\]: (.+)$/.exec(line)
     if (!m) continue
     const [, frames, where, flag, how] = m
-    const rooms = where.split('、').map((r) => r.match(ROOM)?.[0] ?? r)
+    const rooms = where.split('、').map((r) => r.match(ROOM)?.[0] ?? readRoom(r))
     out.push({ chapter, frames: +frames, rooms: rooms.sort(), flag, how: inOurWords(how) })
   }
   return { name, lines: out }
@@ -351,7 +364,7 @@ export async function build(
         (e.chapter === chapter &&
           [...e.rooms].sort().join() === [...named].sort().join() &&
           e.frames === c.帧),
-      `${chapter} ${c.房间}：和交来的对不上，${c.编号} 是 ${e.chapter} ${e.rooms.join('、')} -${e.frames}f`,
+      `${chapter} ${c.房间}：和交来的对不上，${c.编号} 是 ${e.chapter} ${writeRooms(e.rooms)} -${e.frames}f`,
     )
     must(e.status === 'verified', `${c.编号} 还没标成实机验过。先跑 npm run next -- played ${c.编号}`)
     return e
@@ -585,7 +598,7 @@ export async function build(
       for (const c of claimed.filter((c) => c.file === b.file).sort((p, q) => p.from - q.from)) {
         if (from < c.from) break
         from -= c.new.length - c.old.length
-        must(from >= c.from + c.old.length, `${id}：有两处改动叠在一起，分不开（${b.room}）`)
+        must(from >= c.from + c.old.length, `${id}：有两处改动叠在一起，分不开（${b.room || HEAD}）`)
       }
       return { ...b, from, to: from + b.old.length - 1 }
     })
@@ -593,7 +606,7 @@ export async function build(
       const at = live.flatMap((_, i) => (!singles[i] && named[i].includes(b.room.split('#')[0]) ? [i] : []))
       must(
         at.length === 1,
-        `${id}：${b.room} 里有一处不同，清单里${at.length ? '有两条' : '没有'}认领它的改动`,
+        `${id}：${b.room || HEAD} 里有一处不同，清单里${at.length ? '有两条' : '没有'}认领它的改动`,
       )
       own[at[0]].push(b)
     }
@@ -629,14 +642,16 @@ export async function build(
     const entered = made.filter((m) => !m.sent)
     const stem = (m: (typeof made)[number]) => {
       const nth = { 前一处: '1', 后一处: '2' }[partOf(m.c.房间) ?? '']
+      const [first, ...others] = m.s.rooms.map((r) => r || OPENING)
       const parts = m.c.单处文件
         ? m.c.单处文件.replace(/^.*\//, '').replace(/_\d+f\.tas$/, '')
-        : [id, m.s.rooms[0], ...m.s.rooms.slice(1).slice(-1)].join('_')
-      const name = nth ? [id, m.s.rooms[0], nth].join('_') : parts
-      return name
+        : [id, first, ...others.slice(-1)].join('_')
+      const name = (nth ? [id, first, nth].join('_') : parts)
+        .replace(HEAD, OPENING)
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/-$/, '')
+      return name === id.toLowerCase() ? `${name}-${OPENING}` : name
     }
     const stored = mineOf(id)
     const keysOf = (after?: Fingerprint[]) => JSON.stringify(after)
@@ -667,8 +682,8 @@ export async function build(
     })
     made.forEach(({ c }, i) => {
       const file = c.单处文件?.replace(/^.*\//, '').replace(/\.tas$/, '')
-      for (const name of [file, `${id}_${c.房间}（${c.谁找到的}）`, `${id}_${c.房间}`])
-        if (name && !called.has(name)) called.set(name, ids[i]!)
+      const rows = [c.房间, respelled(c.房间)].flatMap((s) => [`${id}_${s}（${c.谁找到的}）`, `${id}_${s}`])
+      for (const name of [file, ...rows]) if (name && !called.has(name)) called.set(name, ids[i]!)
     })
     /** Every key of the chapter with these lines put in, whatever line it is written in, room by room or not. */
     const keysWith = (blocks: Change[], byRoom: boolean) => {
@@ -741,7 +756,7 @@ export async function build(
           ? keep(id, single.replace(/^.*\//, ''), read(single))
           : keep(
               id,
-              `${id}_${parts.map(inFile).join('_')}_${frames}f.tas`,
+              `${id}_${parts.map((r) => inFile(r || OPENING)).join('_')}_${frames}f.tas`,
               Buffer.from(unsplit(replayed?.single ?? put)),
             )
       const n2 = m.s.rooms.length
@@ -868,7 +883,7 @@ export async function build(
   }
   must(total === list.合计快几帧, `各章加起来是 ${total} 帧，清单写的合计是 ${list.合计快几帧} 帧`)
   for (const t of said.filter((t) => !used.has(t)))
-    notes.push(`说明里有一句没有对应的改动，没用上：${t.chapter} ${t.rooms.join('、')} -${t.frames}f`)
+    notes.push(`说明里有一句没有对应的改动，没用上：${t.chapter} ${writeRooms(t.rooms)} -${t.frames}f`)
 
   // Changes in the files of other kinds. They are not among the frames of the chapters, and what is wrong with
   // one of them holds up nothing else: the site keeps what it has of that file, until the list is right again.
@@ -1095,14 +1110,14 @@ export async function build(
     const { from, against, blocks, what } = own
     const named = (id: string) => lead.rooms.some((r) => is({ id }, r))
     const keys = leadKeys(against, blocks, named, fingerprints(all))
-    const other = keys.changed.join('、')
+    const other = writeRooms(keys.changed)
     must(
       keys.changed.length <= mostOf(lead.chapter).rooms,
       `${file} 和${what}有 ${keys.changed.length} 间不一样，不像只换了线索那几间`,
     )
     must(
       keys.entry.after.some(([id]) => named(id)),
-      `${file} 换的是 ${other}，线索写的是 ${lead.rooms.join('、')}`,
+      `${file} 换的是 ${other}，线索写的是 ${writeRooms(lead.rooms)}`,
     )
     const { time, frames } = from ?? base
     const told = times(own.lines)[base.timing]

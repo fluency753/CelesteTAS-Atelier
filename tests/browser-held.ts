@@ -2,7 +2,15 @@
 // file is sent. Both have to say the same. The answers of the site are made up: one chapter with every past it can have.
 import assert from 'node:assert/strict'
 import type { Page } from 'playwright'
-import type { ChapterPage, HistoryPage, Index, RoomList, TextPage, Updates } from '../next/api.js'
+import type {
+  ChapterPage,
+  HistoryPage,
+  Index,
+  Page as EntryPage,
+  RoomList,
+  TextPage,
+  Updates,
+} from '../next/api.js'
 import { clock, fingerprints, flat, rooms, split } from '../next/core.js'
 
 type Site = {
@@ -178,6 +186,8 @@ export async function held({ origin, open, person, go, fits }: Site) {
   for (const width of [1280, 390])
     for (const taken of [false, true]) {
       const p = await open(taken ? await person('held-' + width) : '', width)
+      // The page would begin with the file that was chosen before, and say something about that one first.
+      await p.addInitScript(() => location.host && sessionStorage.clear())
       if (!taken)
         await p.route(at('index.json*'), async (route) => {
           const response = await route.fetch()
@@ -249,4 +259,58 @@ export async function held({ origin, open, person, go, fits }: Site) {
   eq(await p.getByRole('heading', { name: '官方TAS更新记录' }).count(), 0)
   await p.context().close()
   console.log('What a file is held against: OK')
+  await opening({ open, go, fits })
+}
+
+/** A change that reaches into what stands before the first label. */
+async function opening({ open, go, fits }: Pick<Site, 'open' | 'go' | 'fits'>) {
+  for (const [width, lang] of [
+    [1280, 'zh'],
+    [390, 'en'],
+  ] as const) {
+    const p = await open('', width)
+    await p.addInitScript(() => location.host && localStorage.setItem('atelier-ai-note', 'yes'))
+    await p.route('**/api/next/2b-r-01.json*', async (route) => {
+      const response = await route.fetch()
+      const page = (await response.json()) as EntryPage
+      const [r] = page.compare
+      const versions = r.versions.map(({ route: _, ...v }) => v)
+      page.rooms = ['', ...page.rooms]
+      page.compare = [{ ...r, room: '', map: undefined, never: true, others: [], versions }, r]
+      page.changes = [{ ...page.changes![0], room: '', from: 1, to: 1 }, ...page.changes!]
+      await route.fulfill({ response, json: page })
+    })
+    await p.route('**/api/next/text/2b/*', async (route) => {
+      const response = await route.fetch()
+      const page = (await response.json()) as TextPage
+      await route.fulfill({
+        response,
+        json: { ...page, lines: ['console load 2', '   5', '', ...page.lines] },
+      })
+    })
+    const name = lang === 'zh' ? '开头' : 'opening'
+    await go(p, `/?lang=${lang}#2b-r-01`)
+    const words = async (at: string) => (await p.locator(at).innerText()).replace(/\s+/g, ' ')
+    assert.match(await words('main h1'), RegExp(`^2B ${name}(、|, )r-01`))
+    assert.match(await words('.use'), RegExp(name))
+    // It opens where there is something to see, and the other one is a click away.
+    const rooms = p.locator('#rms button')
+    const on = async () => [await p.locator('.cmp[aria-busy=false]').count(), await rooms.evaluateAll((all) => all.map((b) => `${b.textContent} ${b.ariaPressed}`))] // prettier-ignore
+    await p.locator('.cmp[aria-busy=false]').waitFor()
+    eq(await on(), [1, [`${name} false`, 'r-01 true']])
+    await rooms.first().click()
+    await p.locator('.cmp[aria-busy=false]').waitFor()
+    await p.waitForURL(/-at-opening$/)
+    eq(await on(), [1, [`${name} true`, 'r-01 false']])
+    await p
+      .getByText(lang === 'zh' ? '这间房没有路线，只能看按键。' : 'This room has no route')
+      .first()
+      .waitFor()
+    await fits(p, 'a change before the first label')
+    await p.reload()
+    await p.locator('.cmp[aria-busy=false]').waitFor()
+    eq(await on(), [1, [`${name} true`, 'r-01 false']], 'the address says which one')
+    await p.context().close()
+  }
+  console.log('A change before the first label: OK')
 }

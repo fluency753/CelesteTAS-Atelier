@@ -86,6 +86,7 @@ import {
   type Html,
   type State,
   sender,
+  roomName,
 } from './parts.js'
 import { clear, place } from './place.js'
 import { person } from './person.js'
@@ -386,7 +387,7 @@ function batch(b: Batch) {
     const spot = e.flag ? ', ' + word(e.flag).replace('～', '~') : e.part ? ' ' + word(e.part) : ''
     // Many rooms take more than one line on a phone. It breaks between two of them, and not at the hyphen of one.
     const rooms = placeName(e.rooms, ', ', ', ').split(', ')
-    const text = `[${rooms.map((r) => `<span class="r">${esc(r)}</span>`).join(', ')}${esc(spot)}]`
+    const text = `[${rooms.map((r) => `<span class="r">${esc(roomName(r))}</span>`).join(', ')}${esc(spot)}]`
     return byId(e.id) ? `<a href="#${e.id}">${text}</a>` : text
   }
   const saves = (n: number) => change(-n)
@@ -449,7 +450,7 @@ function official(b: Updates['official'][number]) {
   const own = b.files.filter((f) => b.by || CHAPTERS.includes(f.id))
   const after = b.files.filter((f) => !own.includes(f))
   const rows = own.map((f) => {
-    const places = f.rooms.map((r) => `<li>[${esc(r)}]</li>`)
+    const places = f.rooms.map((r) => `<li>[${esc(roomName(r))}]</li>`)
     const more = places.length > 12 ? `<li>${t`等 ${places.length} 间`}</li>` : ''
     return came(
       'none',

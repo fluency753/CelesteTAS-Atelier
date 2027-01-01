@@ -1,6 +1,7 @@
 // What visitors sent in, for those who look after the site: the main switch, the files that still have to
 // run in the real game, and how that went. This is all the account of this computer may do with them (see
 // the end of migrations/003-desk.sql).
+import { HEAD, writeRooms } from '../next/core.js'
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { gunzipSync, gzipSync } from 'node:zlib'
@@ -71,7 +72,7 @@ const event = (e: Omit<Event, 'at'>) => JSON.stringify({ at: moment(now()), ...e
 const plain = (s: string) => s.replace(new RegExp(`(?:\\s|${HIDDEN.source})+`, 'g'), ' ').trim()
 /** With the start of the checksum: somebody may have sent another file since the one that was run. */
 const line = ({ id, sha, d: { entry: e, sender } }: Row) =>
-  `  ${id}：${e.chapter} ${e.rooms.join('、')}，-${e.frames}f，${plain(sender)} 交的，SHA-256 ${sha.slice(0, 12)}`
+  `  ${id}：${e.chapter} ${writeRooms(e.rooms)}，-${e.frames}f，${plain(sender)} 交的，SHA-256 ${sha.slice(0, 12)}`
 
 export const desk = (db: Pool) =>
   run(db, false, async (sql) => {
@@ -219,7 +220,7 @@ export type Count = { id: string; rooms: string[]; frames: number; into: string;
 export const OFFICIAL = /^(官方版|official)$/
 /** Writes down what a file is worth in ours. The site only shows it. One that waited for this comes on the list. */
 export async function count(db: Pool, c: Count, write: boolean, github: Fetch) {
-  const said = (e: Brief) => `${e.chapter} ${e.rooms.join('、')}，-${e.frames}f`
+  const said = (e: Brief) => `${e.chapter} ${writeRooms(e.rooms)}，-${e.frames}f`
   const { id, frames, rooms } = c
   if (!Number.isInteger(frames) || frames < 1 || frames > LIMITS.frames)
     throw new Refused(`帧数要是 1 到 ${LIMITS.frames} 的整数，这里是 ${c.frames}`)
@@ -255,7 +256,7 @@ export async function count(db: Pool, c: Count, write: boolean, github: Fetch) {
       )
       entry = again(made, entry)
     }
-    if (!rooms.some((r) => has(entry, r))) throw new Refused(`${id}：${rooms.join('、')} 他都没改`)
+    if (!rooms.some((r) => has(entry, r))) throw new Refused(`${id}：${writeRooms(rooms)} 他都没改`)
     const keep = (room: string) => rooms.includes(room.split('#')[0])
     const then = new Map(into && 'keys' in into ? into.keys : into?.rooms)
     if (entry.after!.filter(([r]) => keep(r)).every(([r, h]) => then.get(r) === h))
@@ -354,7 +355,7 @@ export async function move(db: Pool, { id, chapter, file, sha }: Move, write: bo
     const checksum = hash(file)
     const said = [
       line(row),
-      `    换成 ${chapter} ${made.entry.rooms.join('、')}，-${made.entry.frames}f，照${made.entry.on ? '收录版' : '官方版'}改，SHA-256 ${checksum.slice(0, 12)}`,
+      `    换成 ${chapter} ${writeRooms(made.entry.rooms)}，-${made.entry.frames}f，照${made.entry.on ? '收录版' : '官方版'}改，SHA-256 ${checksum.slice(0, 12)}`,
     ]
     if (!write) return [...said, `会换成：${next}`, NOT_YET]
     // Whose it is, when it came, and every word of it stay. What a simulator said was about the other file.
@@ -409,7 +410,7 @@ function about({ id, sha, sent, log, d: { entry: e, sender } }: Row) {
   return {
     编号: id,
     章: e.chapter,
-    房间: e.rooms,
+    房间: e.rooms.map((r) => r || HEAD),
     省几帧: e.frames,
     /** Then the two above are only what the site makes of it, and `count` is still to come. */
     待算: !e.into,

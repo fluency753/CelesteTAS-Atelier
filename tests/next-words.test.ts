@@ -190,7 +190,7 @@ test('the English of a finished sentence', () => {
     ],
     [
       '房间和收录版对不上：少了 a-1、a-2 等 9 间，多了 开头。先交一条线索说清楚。',
-      'The rooms do not match the Atelier version: a-1, a-2 … 9 rooms in all missing, start added. Submit a lead first and explain.',
+      'The rooms do not match the Atelier version: a-1, a-2 … 9 rooms in all missing, opening added. Submit a lead first and explain.',
     ],
     ['管理员随手写的一句', undefined],
   ] // prettier-ignore

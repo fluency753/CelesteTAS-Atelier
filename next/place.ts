@@ -1,7 +1,7 @@
 // One place: what to do with it, and its rooms side by side.
 import { get, type Page } from './api.js'
 import { baseline } from './baselines.js'
-import { mount, type Compared, type Options } from './compare.js'
+import { mount, type Compared, type Options, firstOf } from './compare.js'
 import { link as fileLink } from './files.js'
 import { pad } from './keys.js'
 import {
@@ -39,6 +39,7 @@ import {
   stop,
   written,
   sender,
+  roomName,
 } from './parts.js'
 import { EN, counted, t, the, word } from './words.js'
 
@@ -108,7 +109,7 @@ function keysOf(e: Place, main: boolean): [buttons: string, steps: string] {
   /** Every button has its own keys with it. Another page can be made while this one is on the screen. */
   const keys = (c: Change) => `data-copy="${esc(c.new.map(pad).join('\n') + '\n')}"`
   const at = (c: Change) =>
-    `${several('room') ? esc(c.room) + t`，` : ''}${several('file') ? esc(c.file) + ' ' : ''}${span(c)}`
+    `${several('room') ? esc(roomName(c.room)) + t`，` : ''}${several('file') ? esc(c.file) + ' ' : ''}${span(c)}`
   const download = (first: boolean) =>
     `<a class="btn${first && main ? ' main' : ''}" href="${esc(here(e.download!.url))}" download>${t`下载${e.status === 'lead' ? t`这份` : t`改好的`} ${fileOf(e)}`}</a>`
   const old = fits ? '' : t`照旧版算，`
@@ -249,7 +250,7 @@ function card(
 ) {
   const lines = (e.official_lines ?? []).map((q) => {
     const url = `${REPOSITORY}/blob/HEAD/${q.file}#L${q.from}-L${q.to}`
-    return `${t`${esc(q.room)}：`}${ext(url, t`${q.file} 第 ${q.from}–${q.to} 行`)}`
+    return `${t`${esc(roomName(q.room))}：`}${ext(url, t`${q.file} 第 ${q.from}–${q.to} 行`)}`
   })
   const lead = e.status === 'lead'
   const facts = [
@@ -367,7 +368,13 @@ export function placeOf(e: Place, crumb: string, view: View = {}, top?: string):
   const apart =
     e.sender || e.made_on || met.every((r) => r.versions.find((v) => v.id === 'new')?.name !== '收录版')
   const same = lead ? [] : e.rooms.filter((r) => !roomsOf(e).includes(r))
-  const where = e.rooms.length > 1 ? ` ${[...shared].map(esc).join(t`、`)} ` : t`这间房`
+  const where =
+    e.rooms.length > 1
+      ? ` ${[...shared]
+          .map(roomName)
+          .map(esc)
+          .join(t`、`)} `
+      : t`这间房`
   const also = apart
     ? t`${where.trimStart()}还收过别的改法：${near}。`
     : t`收录版在${where}还有${others.length > 1 ? t`几` : t`另一`}处改动：${near}。下面的收录版里都有，画面从这一处开始放。`
@@ -388,7 +395,14 @@ ${
 ${e.also_in ? alsoIn(e.also_in) : ''}
 ${e.tried?.length ? `<h2>${t`试过什么`}</h2><ul class="tried">${e.tried.map((zh, i) => `<li>${written(zh, e.tried_en?.[i])}${open(zh, e.tried_en?.[i])}</li>`).join('')}</ul>` : ''}
 <h2>${lead && !e.changes ? t`官方版现在怎么走` : drawn ? t`两条路线` : t`新旧按键`}</h2>
-${others.length && !lead ? `<p class="sub">${also}</p>` : ''}${same.length ? `<p class="sub">${t`另外 ${same.length} 间（${same.map(esc).join(t`、`)}）按键和${the(e.made_on ? t`收录版` : t`官方版`)}一样，这里不比。`}</p>` : ''}<div id="cmp"></div>
+${others.length && !lead ? `<p class="sub">${also}</p>` : ''}${
+      same.length
+        ? `<p class="sub">${t`另外 ${same.length} 间（${same
+            .map(roomName)
+            .map(esc)
+            .join(t`、`)}）按键和${the(e.made_on ? t`收录版` : t`官方版`)}一样，这里不比。`}</p>`
+        : ''
+    }<div id="cmp"></div>
 ${own ? '' : `<p class="next"><a class="btn" href="#c-${e.chapter.toLowerCase()}">${baseline(e.chapter)!.kind === 'side' ? t`${e.chapter} 的其他优化点` : t`回到 ${short(e.chapter)}`}</a></p>`}</article>`,
     after() {
       compare(e.compare, {
@@ -401,7 +415,7 @@ ${own ? '' : `<p class="next"><a class="btn" href="#c-${e.chapter.toLowerCase()}
         a: view.a,
         b: view.b,
         onPick(a, b, at) {
-          const where = e.compare.length > 1 && at !== e.compare[0].room ? '-at-' + slug(at) : ''
+          const where = e.compare.length > 1 && at !== firstOf(e.compare).room ? '-at-' + slug(at) : ''
           view.pick?.(`#${e.id}-vs-${a}-${b}${where}`)
         },
       })

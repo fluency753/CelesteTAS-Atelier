@@ -7,7 +7,7 @@ export default {
   /* ---------- pieces of sentences ---------- */
   收录版: 'the Atelier version',
   官方版: 'the official version',
-  开头: 'start',
+  开头: 'opening',
   '{} 小时': '{1|hour}',
   '{} 分钟': '{1|minute}',
 

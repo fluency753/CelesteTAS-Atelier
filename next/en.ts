@@ -25,7 +25,7 @@ export default {
   '处，实机验过': ', verified in game',
   '待实机 {}': 'Awaiting {1}',
   '线索 {}': '{1:Lead|Leads} {1}',
-  开头: 'start',
+  '开头§房': 'opening',
   ' 等 {} 间': ' … {1|room} in all',
   '等 {} 间': '… {1|room} in all',
   '，{}': ', {1}',

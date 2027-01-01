@@ -4,7 +4,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { basename, dirname, resolve } from 'node:path'
 import { BASELINES, baseline } from '../next/baselines.js'
-import { flat, rooms, type Room } from '../next/core.js'
+import { flat, rooms, type Room, readRoom } from '../next/core.js'
 import type { Block, Entry, Other, Share } from '../server/next-data.js'
 import { gather } from '../server/next-official.js'
 import { sentAs } from '../server/next-split.js'
@@ -104,7 +104,7 @@ function shares(
     }
     out.push({
       ...(id && { id }),
-      ...{ rooms: 房间.split('、'), frames: 帧 },
+      ...{ rooms: 房间.split('、').map(readRoom), frames: 帧 },
       ...(!处 && { say: 说, ...(英 && { say_en: 英 }) }),
       ...(through.length > 0 && { through }),
     })

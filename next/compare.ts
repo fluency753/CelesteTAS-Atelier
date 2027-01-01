@@ -168,6 +168,8 @@ const close = (u: Route, w: Route) =>
     return false
   })
 
+/** The room that is looked at first. What stands before the first label has no picture, and there is little to see. */
+export const firstOf = <T extends { room: string }>(list: T[]) => list.find((p) => p.room) ?? list[0]
 export function mount(el: HTMLElement, compared: Compared[], o: Options) {
   el.classList.add('cmp')
   el.innerHTML = HTML
@@ -1062,7 +1064,8 @@ export function mount(el: HTMLElement, compared: Compared[], o: Options) {
     list($('tb'), b, a, [m.b, m.a], [rows[1], rows[0]], B.numbers, false)
     $('cps').textContent = ''
     $('hd').textContent = one ? t`这间房的按键` : t`按键差在哪`
-    cp.textContent = one ? t`复制整间 ${place.room} 的按键` : t`复制乙整间 ${place.room} 的按键`
+    const room = roomName(place.room)
+    cp.textContent = one ? t`复制整间 ${room} 的按键` : t`复制乙整间 ${room} 的按键`
     cp.disabled = false
     layout()
     // A little into it, unless they only part at the very end.
@@ -1072,7 +1075,7 @@ export function mount(el: HTMLElement, compared: Compared[], o: Options) {
     el.setAttribute('aria-busy', 'false')
   }
   function enter(room: string | undefined, a?: string, b?: string, quiet = false) {
-    place = places.find((p) => p.room === room) || places[0]
+    place = places.find((p) => p.room === room) || firstOf(places)
     const has = (id?: string) => (id && find(id) ? id : null)
     if (quiet && !a && !find('new')) solo = true
     // The version it was made from, unless only today's can be drawn.
@@ -1220,7 +1223,8 @@ export function mount(el: HTMLElement, compared: Compared[], o: Options) {
   on($('cp'), 'click', async () => {
     const { rows } = books()[1]
     const lines = rows.map((r) => pad(r.text)).join('\n')
-    const ok = await copy(`#lvl_${place.room.split('#')[0]}\n${lines}\n`)
+    const label = place.room && `#lvl_${place.room.split('#')[0]}\n`
+    const ok = await copy(`${label}${lines}\n`)
     $('cps').textContent = ok ? t`已复制 ${rows.length} 行` : t`浏览器没让复制，请手动选上面的文字`
   })
   const resized = new ResizeObserver(() => {

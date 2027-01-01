@@ -7,7 +7,7 @@ import { gunzipSync, gzipSync } from 'node:zlib'
 import type { Context, Hono } from 'hono'
 import type { PoolClient } from 'pg'
 import { SENDABLE, baseline } from '../next/baselines.js'
-import { flat, rooms, split } from '../next/core.js'
+import { OPENING, flat, rooms, split } from '../next/core.js'
 import {
   HIDDEN,
   LIMITS,
@@ -91,7 +91,7 @@ const FORGET = `update atelier_desk.submissions set rev=rev+1,sha=null,body=null
   where ${MOVED_ON} and log->-1->>'to'=$1`
 /** The number of something: which file, the first room, and what tells it from others there. */
 export const numberOf = (chapter: string, room: string, mark: string) => {
-  const slug = room
+  const slug = (room || OPENING)
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')

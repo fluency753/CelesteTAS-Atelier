@@ -64,6 +64,7 @@ GET ${o}/api/next/index.json
     entry, status is verified (played in the real game), unverified (done, not played yet) or lead;
     official.state is unchanged, base_changed (the official rooms changed since), already_has_it, or
     partly_has_it (only official.rooms of its rooms; the Atelier version plays the official ones since).
+    In "rooms" an empty name is what stands before the first #lvl_ label, such as the wait at the very start.
     "other_kinds": the same for frames that no chapter has, found in the file of a dashless, collectibles,
     golden or full run.
 GET ${o}/api/next/<id>.json

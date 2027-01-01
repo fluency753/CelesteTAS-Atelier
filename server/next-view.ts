@@ -323,7 +323,8 @@ export function page(
       start: left ? 0 : (e.starts?.[room] ?? 0),
       others: others.filter((x) => x.before.some(([r]) => r === room)).map((x) => x.id),
       map: name ? maps.get(name) : undefined,
-      never: !sha && !!official && !(room in official.labels),
+      // What stands before the first label is never drawn.
+      never: !room || (!sha && !!official && !(room in official.labels)),
       versions,
       against: e.on && versions.find((v) => v.id !== 'new' && e.on!.sha.startsWith(v.text))?.id,
     }

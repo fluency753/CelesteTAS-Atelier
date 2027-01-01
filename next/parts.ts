@@ -2,7 +2,7 @@
 // places, and the list of everything on the site.
 import type { ChapterView, Head, Index, Standing, Status } from './api.js'
 import { baseline, type Baseline } from './baselines.js'
-import { minus } from './core.js'
+import { OPENING, minus } from './core.js'
 import { here as local, inEnglish, zone } from './time.js'
 import { EN, t, word } from './words.js'
 
@@ -116,7 +116,7 @@ export function tile(o: {
 export const key = (say: Record<State, string>) =>
   `<p class="key">${(['fast', 'wait', 'lead', 'none'] as const).map((k) => `<span data-s="${k}">${say[k]}</span>`).join('')}</p>`
 /** What stands ahead of the first label has no name of its own. */
-export const roomName = (r: string) => r || t`开头`
+export const roomName = (r: string) => r || t`开头§房`
 export const room = (r: string) => `<span class="r">${esc(roomName(r))}</span>`
 export const roomList = (r: string[]) => r.map(room).join(t`、`)
 export const few = (r: string[], n = 6) =>
@@ -243,7 +243,7 @@ export const checked = (k: keyof typeof CHECK) => {
 }
 /** The colour of an entry: what makes a chapter gold is gold, and so on. */
 export const tone = (e: Head) => (past(e) || e.done_by ? 'out' : TONE[e.status])
-export const slug = (r: string) => r.toLowerCase().replace(/[^a-z0-9]+/g, '-')
+export const slug = (r: string) => (r || OPENING).toLowerCase().replace(/[^a-z0-9]+/g, '-')
 
 /** The address of the page that is open, the way it is written: browsers spell other letters out. */
 export const place = () => {

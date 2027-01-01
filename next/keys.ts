@@ -198,10 +198,13 @@ export function reach(a: Book, b: Book, ends: [a: boolean, b: boolean]): Reach {
   return { rows, frames }
 }
 
-/** The lines that are no keys but do something, each with the frame that it stands before. */
+/** Keys for 0 frames. */
+const idle = (text: string) => INP.test(text) && !count(text)
+/** The lines that are no keys but do something, each with the frame that it stands before. And keys for 0 frames: what
+ *  was a wait of 1 frame on the other side is told that way. */
 const commands = ({ rows, keys }: Book, until: number) =>
   rows.slice(0, until).flatMap(({ text, start }, row) => {
-    if (start >= 0 || !works(text) || INP.test(text)) return []
+    if (!idle(text) && (start >= 0 || !works(text) || INP.test(text))) return []
     const at = rows.slice(row).find((r) => r.start >= 0)?.start ?? keys.length
     return [{ row, what: spelled(text), at }]
   })
@@ -219,7 +222,7 @@ export function differs(
     for (let k = r.start; k >= 0 && k < r.end; k++) owner[k] = i
   })
   const changed = side.rows.map(({ text, start, end }, row) => {
-    if (start < 0 || row >= until[0]) return false
+    if (start < 0 || idle(text) || row >= until[0]) return false
     for (let i = start; i < end; i++) if (m[i] < 0 && side.keys[i] !== AUTO) return true
     const j = owner[m[start]]
     return j >= 0 && count(other.rows[j].text) !== count(text)

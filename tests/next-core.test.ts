@@ -540,6 +540,8 @@ test('which lines differ: keys, and commands between them', () => {
   eq(both(wait(3), ['5,R', '2,L']), [['SkipInput,3'], []], 'one side does not have it')
   eq(both(wait(3), ['5,R', '2,L', 'SkipInput,3']), [['SkipInput,3'], ['SkipInput,3']], 'at another place')
   eq(both(['5,R', '# here', '', '***', '2,L'], ['5,R', '2,L']), [[], []], 'these do nothing')
+  eq(both(['5,R', '1', '2,L'], ['5,R', '0', '2,L']), [['1'], ['0']], 'no wait any more')
+  eq(both(['5,R', '0', '2,L'], ['5,R', '0', '2,L']), [[], []], 'nor was there one')
   // The keys before or after it are others. It is the same one still, wherever its frame is by now.
   eq(both(['Set,A,1', ...wait(3)], ['Set,A,1', '4,R', 'SkipInput,3', '2,L']), [['5,R'], ['4,R']])
   eq(both(['5,R', 'Set,A,1', '9,U', '2,L'], ['5,R', 'Set,A,1', '9,D', '2,L']), [['9,U'], ['9,D']])

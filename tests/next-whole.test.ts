@@ -196,6 +196,9 @@ test('which changes were in the files that were played', async (t) => {
         ],
       },
     ])
+    // What stands before the first label has no name, and is called 开头 in the list.
+    const [early] = await of({ ...heart, 明细: [{ ...theirs, 房间: '开头、s1 (0)' }] })
+    eq(early.shares![0].rooms, ['', 's1 (0)'])
     // Without it everything is as it was.
     eq(await of(golden), [{ id: '2SHCG', ...run(9670, 9671), with: ['2s-0-1', '2s-5'], not: [] }])
     // A whole run plays two files that have it. One that got slower counts as well.

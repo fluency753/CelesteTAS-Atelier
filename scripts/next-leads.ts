@@ -3,6 +3,7 @@
 // first, so each one is held against what the site can take.
 import { readFileSync } from 'node:fs'
 import { z } from 'zod'
+import { readRoom } from '../next/core.js'
 import { CHAPTERS } from '../next/chapters.js'
 
 /** Beside leads.json: the .tas of those that have one. */
@@ -24,7 +25,7 @@ const list = <T extends z.ZodType>(of: T) => z.array(of, '要写成列表')
 const FIELDS = z.object({
   id: word.regex(/^\d[a-z0-9-]*-lead$/, '要写成 6a-05-lead 这样'),
   chapter: word.refine((c) => CHAPTERS.includes(c), '没有这一章'),
-  rooms: list(word).min(1, '一间都没有'),
+  rooms: list(word.transform(readRoom)).min(1, '一间都没有'),
   frames: z.int('要写成整数').min(0, '不能比 0 小'),
   how: text,
   by: list(text).min(1, '一个都没有'),

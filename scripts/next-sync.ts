@@ -3,7 +3,7 @@ import { gunzipSync } from 'node:zlib'
 import type { Pool } from 'pg'
 import type { Spot } from '../next/api.js'
 import { BASELINES } from '../next/baselines.js'
-import { minus } from '../next/core.js'
+import { HEAD, minus, writeRooms } from '../next/core.js'
 import {
   visitor,
   type Brief,
@@ -436,9 +436,9 @@ export function describe(p: Plan, rows: Rows, have: Stored, remove = false) {
   const out: string[] = []
   const entry = new Map(rows.entries.map((e) => [e.id, e]))
   const line = (e: Entry) => {
-    const where = `${e.chapter} ${e.rooms.join('、')}${e.part ? '，' + e.part : ''}`
+    const where = `${e.chapter} ${writeRooms(e.rooms)}${e.part ? '，' + e.part : ''}`
     const how = e.split ? `${e.split.of} 拆成的第 ${e.split.nth} 条，一共 ${e.split.all} 条` : e.how
-    const each = e.by_room?.map((x) => `${x.room} ${minus(x.frames)}`)
+    const each = e.by_room?.map((x) => `${x.room || HEAD} ${minus(x.frames)}`)
     const saves = `${e.status === 'lead' ? '可能省 ' : '-'}${e.frames}f${each ? `（${each.join('，')}）` : ''}`
     return `${where}  ${saves}  ${how || e.short}`
   }
@@ -484,7 +484,7 @@ export function describe(p: Plan, rows: Rows, have: Stored, remove = false) {
   }
   for (const id of joined(rows, have)) {
     const { chapter, rooms, frames } = have.sent.get(id)!
-    out.push(`  收录版里并进了别人交的 ${id}：${chapter} ${rooms.join('、')}  -${frames}f`)
+    out.push(`  收录版里并进了别人交的 ${id}：${chapter} ${writeRooms(rooms)}  -${frames}f`)
   }
   const count = (name: string, q: Plan['files'], unit: string) => {
     const old = q.gone.length ? `，${remove ? '删掉' : '用不着了'} ${q.gone.length} ${unit}` : ''

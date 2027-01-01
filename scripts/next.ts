@@ -48,6 +48,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import type { Pool } from 'pg'
+import { readRoom } from '../next/core.js'
 import type { Mode } from '../next/desk.js'
 import { pool } from '../server/store.js'
 import { gather, officialFile, type Text } from '../server/next-official.js'
@@ -355,7 +356,7 @@ try {
     const github = kept(join(extraAt, 'official'), fetch)
     const c = {
       id,
-      rooms: (rooms ?? '').split(/[、,]/).filter(Boolean),
+      rooms: rooms ? rooms.split(/[、,]/).map(readRoom) : [],
       frames: +frames,
       into,
       on: base,
