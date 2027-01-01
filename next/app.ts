@@ -249,7 +249,12 @@ function remarks(c: ChapterView, updates?: ChapterPage['updates']) {
     )
   }
   for (const w of c.waiting) out.push(t`另有一份 ${w.time}（${w.frames} 帧）只过了模拟器，待实机，不算。`)
-  for (const w of c.overtaken) out.push(t`收录版 ${w.time}（${w.frames} 帧）已经被官方版追上，留作记录。`)
+  for (const w of c.overtaken)
+    out.push(
+      w.level && w.frames === c.official.frames
+        ? t`收录版 ${w.time}（${w.frames} 帧）和官方版一样快，里面的改动都是 -0f。`
+        : t`收录版 ${w.time}（${w.frames} 帧）已经被官方版追上，留作记录。`,
+    )
   return out
 }
 async function chapter(id: string, tab: Tab, whole: boolean): Promise<Html> {
@@ -398,13 +403,16 @@ function batch(b: Batch) {
     const more = e.apart ? t` (官方已有)` : e.status === 'unverified' ? t` (待实机)` : ''
     return `${more}${by === b.by ? '' : ` <small>${credit(e, e.by, ', ')}</small>`}`
   }
+  /** A -0f is told room by room: where it is earlier, and where it waits for that. */
+  const apart = (e: Spot): Spot[] =>
+    e.by_room?.map((x) => ({ ...e, rooms: [x.room], part: undefined, frames: x.frames })) ?? [e]
   const spots: Spot[] = [...b.add, ...b.change, ...b.gone]
   /** The chapters, and behind them the files of other kinds that have something of their own. */
   const all = [...new Set([...CHAPTERS, ...[...spots, ...b.files].map((e) => e.chapter)])]
   const news = all.map((c) => {
     const of = <T extends { chapter: string }>(list: T[]) => list.filter((e) => e.chapter === c)
     const places = [
-      each(of(done), (e) => `${saves(e.frames)} ${at(e)}${who(e)}`),
+      each(of(done).flatMap(apart), (e) => `${saves(e.frames)} ${at(e)}${e.frames < 0 ? '' : who(e)}`),
       each(of(better), (e) => t`${saves(e.frames)} ${at(e)} (原来 -${(e as (typeof better)[0]).was}f)`),
       each(of(b.gone), (e) => t`去掉 ${at(e)} (-${e.frames}f)`),
       of(same).length ? `<li>${t`化简按键, 帧数不变: ${of(same).map(at).join(' ')}`}</li>` : '',

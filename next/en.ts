@@ -29,6 +29,7 @@ export default {
   ' 等 {} 间': ' … {1|room} in all',
   '等 {} 间': '… {1|room} in all',
   '，{}': ', {1}',
+  ' title="整份计时不变"': ' title="Same total time"',
   ' title="放得到底，总计时不变"': ' title="Plays to the end, same total time"',
   待算: 'To be counted',
   '<small>可能省</small> {}f': '<small>may save</small> {1}f',
@@ -83,6 +84,8 @@ export default {
     'There is another one, {1} ({2|frame}), that was only played in the simulator. It awaits the in-game check and does not count.',
   '收录版 {}（{} 帧）已经被官方版追上，留作记录。':
     'The official version has caught up with the Atelier version {1} ({2|frame}). It is kept as a record.',
+  '收录版 {}（{} 帧）和官方版一样快，里面的改动都是 -0f。':
+    'The Atelier version {1} ({2|frame}) is as fast as the official one. All that is new in it is -0f.',
   '{} 帧': '{1|frame}',
   '去看 {}.tas': 'See {1}.tas',
   '{} 暂无线索': 'No leads for {1} yet',
@@ -321,6 +324,8 @@ export default {
   '官方已有。': 'Already official.',
   '官方版 {}已经改成一样的按键，不用再套。':
     'The official version {1} now has the same inputs. No need to apply this.',
+  '官方版 {}用另一种按键做了同样的改动，不用再套。':
+    'The official version {1} made the same change with other inputs. No need to apply this.',
   '官方版 {}用另一种按键做出了同样的 {} 帧，不用再套。':
     'The official version {1} gets the same {2|frame} with other inputs. No need to apply this.',
   '官方版 {}改了同一间{}。收录版现在用官方的写法，不用再套。':
@@ -375,6 +380,8 @@ export default {
     'Does not work on its own. Put it into the official version together with {1}: that saves {2|frame} over the whole chapter.',
   '没单独试过。': 'Not tried on its own.',
   '实机验的是和 {} 一起。': 'In the real game it was verified together with {1}.',
+  '{}计时不变（-0f）。': 'The {1} takes as long as before (-0f).',
+  '再凑几帧就能真快，见线索 {}。': 'With a few more frames it gets faster for real, see the lead {1}.',
   整章: 'whole chapter',
   整份: 'whole file',
   '{}收录版（{} 帧）': 'the {1}Atelier version ({2|frame})',
@@ -427,6 +434,8 @@ export default {
     'Each of them works on its own and has its own inputs and download. The lists have these. Below is the whole file as it was sent in.',
   '线索，没做成，没核过。': 'A lead: not done, not checked.',
   '补上以后可能省 {}f。': 'May save {1}f once it works.',
+  '早的 {} 帧已经以 -0f 并进收录版，见 {}。':
+    'The {1|frame} that it is early so far {1:is|are} in the Atelier version already, as a -0f: see {2}.',
   已经做成: 'Done',
   '<b>已做成。</b>下面是当时写的。': '<b>Done.</b> What follows was written before.',
   还差多少: 'How far off',

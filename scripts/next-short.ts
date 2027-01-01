@@ -57,7 +57,10 @@ export function shorten(
   theirs: (id: string) => boolean,
 ): string[] {
   const list = readShort(join(folder, SHORT))
-  const mine = new Map(entries.filter((e) => e.status !== 'lead' && !e.split).map((e) => [e.id, e]))
+  // Of a -0f these are the sentences that the list has for each of its rooms.
+  const mine = new Map(
+    entries.filter((e) => e.status !== 'lead' && !e.split && !e.by_room).map((e) => [e.id, e]),
+  )
   if (list === undefined || typeof list === 'string') {
     const old = new Map(was.map((e) => [e.id, e]))
     for (const e of mine.values()) {
@@ -77,7 +80,9 @@ export function shorten(
       ? theirs(id) || entries.some((x) => x.id === id && x.split)
         ? '是别人交的'
         : entries.some((x) => x.id === id)
-          ? '是线索'
+          ? entries.some((x) => x.id === id && x.by_room)
+            ? '0 帧的用“分帧”里写的'
+            : '是线索'
           : '没有这一条'
       : !one.success
         ? `${[...new Set(one.error.issues.map((i) => COLUMNS[String(i.path[0])] ?? String(i.path[0] ?? '这一项')))].join('、')}没写对`

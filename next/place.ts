@@ -13,6 +13,7 @@ import {
   day,
   esc,
   ext,
+  goesOn,
   here,
   gist,
   how,
@@ -75,9 +76,11 @@ function alertOf(e: Place) {
       o.same_inputs
         ? t`官方版 ${who}已经改成一样的按键，不用再套。`
         : o.same_find
-          ? o.frames === e.frames
-            ? t`官方版 ${who}用另一种按键做出了同样的 ${e.frames} 帧，不用再套。`
-            : t`官方版 ${who}改了同一间${saved(o.frames)}。收录版现在用官方的写法，不用再套。`
+          ? e.by_room
+            ? t`官方版 ${who}用另一种按键做了同样的改动，不用再套。`
+            : o.frames === e.frames
+              ? t`官方版 ${who}用另一种按键做出了同样的 ${e.frames} 帧，不用再套。`
+              : t`官方版 ${who}改了同一间${saved(o.frames)}。收录版现在用官方的写法，不用再套。`
           : t`官方版 ${who}在这间房自己也省了 ${o.frames} 帧，走法和这里不一样。两种能不能叠起来，还没试过。`
     }</p>`
   return `<p class="alert">${t`<b>底稿变了。</b>官方版 ${who}改过这间房${
@@ -167,19 +170,26 @@ function use(e: Place, own: boolean) {
         : file.replayed
           ? t`模拟器里从头放到尾过，还没过实机。`
           : t`还没过实机，帧数照交的人的计时。`
-    return `<b>${IN_OURS[state]}</b>${how()}${ran}`
+    return `<b>${IN_OURS[state]}</b>${how()}${ran}${next()}`
   }
   const state = e.merged?.state ?? 'not_yet'
+  const all = baseline(e.chapter)!.kind === 'side' ? t`整章` : t`整份`
+  /** What a -0f does is said above, room by room. */
+  const even = e.by_room ? t`${all}计时不变（-0f）。` : ''
+  /** Where somebody goes on with it. */
+  const next = () => {
+    const leads = goesOn(e.id).map((l) => link(l.id) + (l.gap ? t`（${bare(l.gap, l.gap_en)}）` : ''))
+    return leads.length ? t`再凑几帧就能真快，见线索 ${leads.join(t`、`)}。` : ''
+  }
   /** How to take it: on which file, and what the whole chapter saves with it. */
   const how = () => {
     const together = (list: string[]) => list.map(link).join(t`、`)
     if (e.alone === false)
-      return t`不能单独套，要和 ${together(others)} 一起套在官方版上，整章快 ${total} 帧。`
+      return t`不能单独套，要和 ${together(others)} 一起套在官方版上，整章快 ${total} 帧。` + even
     if (!e.alone)
-      return `${t`没单独试过。`}${e.checked_with!.length ? t`实机验的是和 ${together(e.checked_with!)} 一起。` : ''}`
+      return `${t`没单独试过。`}${e.checked_with!.length ? t`实机验的是和 ${together(e.checked_with!)} 一起。` : ''}${even}`
     // Not those that are only another way in our file with it: there its keys are the official ones.
     const n = roomsOf(e).length
-    const all = baseline(e.chapter)!.kind === 'side' ? t`整章` : t`整份`
     const base = on
       ? t`${state === 'not_yet' ? '' : t`并进来以前的`}收录版（${on.frames} 帧）`
       : the(t`官方版`)
@@ -193,6 +203,7 @@ function use(e: Place, own: boolean) {
       : n > 1
         ? t`${counted(n)}间要一起套在${base}上`
         : t`单独套在${base}上就行`
+    if (e.by_room) return `${put}${t`。`}${even}${own}`
     return (
       t`${put}，${all}快 ${saved} 帧。` + (saved === e.frames ? '' : t`并进收录版快 ${e.frames} 帧。`) + own
     )
@@ -308,10 +319,12 @@ export function placeOf(e: Place, crumb: string, view: View = {}, top?: string):
   const missing = () => {
     const gap = e.gap && bare(e.gap, e.gap_en)
     const far = e.gap && gap + stop(e.gap, e.gap_en)
+    const early = byId(e.zero_by ?? '')?.by_room?.reduce((n, x) => n + Math.max(0, x.frames), 0)
     const more = [
       e.changes && `<b>${t`线索，没做成，没核过。`}</b>`,
       e.gap && (e.changes ? far : `<b>${far}</b>`) + open(e.gap, e.gap_en),
       e.frames && t`补上以后可能省 ${e.frames}f。`,
+      early && t`早的 ${early} 帧已经以 -0f 并进收录版，见 ${link(e.zero_by!)}。`,
     ]
     const [color, label, first, button] = e.done_by
       ? [
@@ -368,8 +381,7 @@ export function placeOf(e: Place, crumb: string, view: View = {}, top?: string):
 <h1 class="place" tabindex="-1"><b>${short(e.chapter)}</b> ${placeList(e.rooms)}${partOf(e)}${saves(e)}</h1>
 ${
   e.short
-    ? `<p class="say">${whole(gist(e), e.short, e.short_en)}${by ?? ''}</p>
-<details class="full"><summary>${t`详细说明`}</summary><p>${say}</p></details>`
+    ? `<p class="say">${e.by_room ? gist(e) : whole(gist(e), e.short, e.short_en)}${by ?? ''}</p>${e.how ? `\n<details class="full"><summary>${t`详细说明`}</summary><p>${say}</p></details>` : ''}`
     : `<p class="say">${say}</p>`
 }`,
     html: `<article>${top ?? ''}${e.pieces ? inPieces(e.pieces) : ''}${alertOf(e)}${lead ? missing() : use(e, own)}

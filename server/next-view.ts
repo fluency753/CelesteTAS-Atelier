@@ -137,6 +137,7 @@ export function chapterView(
     timing: own!.timing,
     date: at.upload(own!.sha),
     by: own!.by,
+    ...(own!.level && { level: true as const }),
     file: fileUrl(origin, own!),
     needs: own!.reads,
     made_on: { commit: own!.base.commit, date: own!.base.date },
@@ -186,7 +187,8 @@ export function credited(syncs: Batch[], sent: Batch[]): Batch[] {
         const own = e.chapter === chapter && theirs.get(e.id)
         if (own) own.files = [{ chapter, was: at, now: (at = timing(at.frames - e.frames)) }]
       }
-      return at.frames === now.frames ? [] : [{ chapter, was: at, now }]
+      const level = b.add.some((e) => e.chapter === chapter && e.by_room)
+      return at.frames === now.frames && !level ? [] : [{ chapter, was: at, now }]
     })
     return { ...b, files, add: b.add.filter((e) => !theirs.has(e.id)) }
   })
@@ -238,6 +240,7 @@ export async function head(
     rooms: e.rooms,
     part: e.part,
     frames: e.frames,
+    ...(e.by_room && { by_room: e.by_room }),
     status: e.status,
     how: e.how,
     ...(e.short && { short: e.short, short_en: e.short_en, short_by: e.short_by }),
@@ -247,7 +250,11 @@ export async function head(
     ...(e.split && { sent_with: { whole: e.split.of, nth: e.split.nth, of: e.split.all } }),
     uploaded: at.upload(e.id),
     ...(e.status === 'lead'
-      ? { gap: e.gap, gap_size: e.gap_size, done_by: e.done_by, plays_through: e.plays_through }
+      ? {
+          ...{ gap: e.gap, gap_size: e.gap_size, done_by: e.done_by },
+          ...(e.zero_by && { zero_by: e.zero_by }),
+          plays_through: e.plays_through,
+        }
       : { alone: e.alone ?? null, with: e.with ?? [] }),
     official: await standing(e, now, history),
     base: {

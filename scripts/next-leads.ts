@@ -35,6 +35,8 @@ const FIELDS = z.object({
   /** The commit of the official file it was found on, or the beginning of that. */
   at: word.regex(/^[0-9a-f]{7,40}$/, '要写官方那一版的提交号，至少 7 位'),
   done_by: word.optional(),
+  /** The frames it has so far are in our file already as a -0f: the address of that one. */
+  zero_by: word.optional(),
   /** Its keys: a whole .tas, in which only what the lead is about was changed. */
   file: word.regex(/^[\w-]+\.tas$/, '只写文件名，像 6a-05-lead.tas').optional(),
   /** What that file was made from: our file of the chapter, or the official one. */

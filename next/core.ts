@@ -286,7 +286,13 @@ type Mark = {
  * or only some of its rooms, and with those the rest is of no use as it is.
  */
 export function mark(
-  change: { frames: number; before: Fingerprint[]; after?: Fingerprint[]; taken?: string },
+  change: {
+    frames: number
+    by_room?: unknown
+    before: Fingerprint[]
+    after?: Fingerprint[]
+    taken?: string
+  },
   now: Fingerprint[],
   updates: Update[],
 ): Mark | null {
@@ -302,8 +308,9 @@ export function mark(
     const all = had.length === change.before.length || (-told.d >= change.frames && told.rooms.every(mine))
     return { kind: all ? 'has' : 'part', told: true, update: told, ...(!all && { rooms: had }) }
   }
-  // An update that touched only these rooms and saved at least as much is the same find.
-  const own = updates.find((u) => hits(u) && -u.d >= change.frames && u.rooms.every(mine))
+  // An update that touched only these rooms and saved at least as much is the same find. Of a -0f that says nothing:
+  // every update saves at least as much.
+  const own = !change.by_room && updates.find((u) => hits(u) && -u.d >= change.frames && u.rooms.every(mine))
   return own ? { kind: 'has', update: own } : { kind: 'moved', update: last }
 }
 
@@ -320,6 +327,8 @@ export type History = {
     text: string,
   ][]
 }
+/** How frames that are saved are written everywhere: "-1f" is one less, "+1f" one more. */
+export const minus = (saved: number) => `${saved < 0 ? '+' : '-'}${Math.abs(saved)}f`
 export const roomOf = (key: string): Fingerprint => {
   const at = key.lastIndexOf('|')
   return [key.slice(0, at), key.slice(at + 1)]

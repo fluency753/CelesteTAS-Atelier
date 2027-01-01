@@ -70,6 +70,10 @@ GET ${o}/api/next/<id>.json
     One place: "changes" are the lines to replace, "download" is the whole .tas, "with" is what it needs.
     A lead can have these too. Then they are what somebody tried: not done, checked by nobody, and it may stop on
     the way. With "plays_through" it gets to the end and takes as long as before, a -0f.
+    An entry with "frames" 0 and "by_room" is a -0f that the Atelier version has: earlier in some rooms, and waited away
+    again in later ones, so the time stays the same. "by_room" has the frames of each room, less than 0 where it waits,
+    and says what is new there or what it waits for. "short" has the same, a line for each room. A lead with "zero_by"
+    goes on from that entry: a few frames more, and it is faster.
     With "caught_up" it saved "was_frames" before the official version did some of it too; "frames" is what is left.
     With "made_on" somebody went on with the Atelier version: "frames" counts from that one.
     "merged" says whether the Atelier version has it: now, before (it plays another way there since), not_yet.
@@ -157,6 +161,8 @@ GET ${o}/api/next/<编号>.json
     一处的全部内容：changes 是换哪几行，download 是整份 .tas，with 是要和谁一起用。
     线索也可能带 changes 和 download：那是试到一半的按键，没做成，没核过，不一定放得到底。
     带 plays_through 的放得到底，总计时不变，就是官方说的 -0f。
+    frames 是 0、带 by_room 的是并进了收录版的 -0f：有的房间早了，后面又等了回去，整份计时没变。by_room 是每间省几帧，
+    小于 0 的是在那里等，say 写改了什么、等什么；short 是同样的话，一间一行。线索带 zero_by 的从那一条接着凑，再凑几帧就真快。
     带 caught_up 的，原来快 was_frames 帧，官方后来也做了其中几间，frames 只算剩下的。
     带 made_on 的是有人在这里的收录版上接着改的，frames 只算比那一份快几帧。
     merged 说收录版里有没有它：now 现在有，before 以前有、现在换成了别的走法，not_yet 还没并进去。

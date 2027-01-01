@@ -3,6 +3,7 @@ import { gunzipSync } from 'node:zlib'
 import type { Pool } from 'pg'
 import type { Spot } from '../next/api.js'
 import { BASELINES } from '../next/baselines.js'
+import { minus } from '../next/core.js'
 import {
   visitor,
   type Brief,
@@ -12,6 +13,7 @@ import {
   type Log,
   type Other,
   type OurVersion,
+  type RoomFrames,
 } from '../server/next-data.js'
 import { undraw } from '../server/next-drawn.js'
 import { checkOfficial, moment, saveOfficial, type Fetch, type Official } from '../server/next-official.js'
@@ -33,7 +35,7 @@ const plain = (o: unknown): string =>
 const brief = (e: Entry): Brief => {
   const { id, chapter, rooms, part, order, frames, status, how, by, base, before, after } = e
   const { taken, alone, with: others, gap, gap_size, done_by, on, plays_through } = e
-  const { short, short_en, short_by } = e
+  const { short, short_en, short_by, by_room, zero_by } = e
   const all = { id, chapter, rooms, part, order, frames, status, how, by, base, before, after, taken }
   return {
     ...all,
@@ -47,6 +49,8 @@ const brief = (e: Entry): Brief => {
     done_by,
     on,
     plays_through,
+    by_room,
+    zero_by,
     split: e.split,
   }
 }
@@ -87,6 +91,8 @@ const NAMES: Record<string, string> = {
   tried: '试过什么',
   sure: '怎么量的',
   done_by: '已做成，见哪一处',
+  by_room: '哪间早几帧、哪间等几帧',
+  zero_by: '并成了哪一处 -0f',
   on: '底稿',
   plays_through: '放不放得到底',
   ours: '收录版',
@@ -240,21 +246,25 @@ function remember(rows: Rows, have: Stored, entries: Plan['entries']) {
     const places = [...add, ...change, ...moved]
       .filter((e) => e.chapter === c.id && e.status !== 'lead')
       .map((e): OurVersion['places'][number] & { by: string[] } => {
-        const { id, rooms, part, flag, frames, by } = e
+        const { id, rooms, part, flag, frames, by, by_room } = e
         return {
           id,
           rooms,
           part,
           flag,
           frames,
+          ...bare(by_room),
           by,
           ...before(e),
           ...('label' in e && { label: true }),
         }
       })
-    // Whoever found what makes it faster. Where the time stayed the same, whoever put it here.
+    // Whoever found what makes it faster, or a -0f where nothing does. Else the time is the same as before, and it is
+    // whoever put it here.
     const faster = own.frames !== known?.at(-1)?.frames
-    const found = places.filter((e) => faster && e.frames > (e.was ?? 0)).flatMap((e) => e.by)
+    const better = places.filter((e) => faster && e.frames > (e.was ?? 0))
+    const level = places.filter((e) => e.by_room && e.was === undefined)
+    const found = (better.length ? better : level).flatMap((e) => e.by)
     const { sha, time, frames, base } = own
     c.versions = [
       ...(known ?? []),
@@ -361,12 +371,16 @@ const joined = (rows: Rows, have: Stored) =>
     return (file?.sent ?? []).filter((e) => !was.includes(e))
   })
 const keysOf = (e: Entry) => e.blocks?.map((b) => b.new) ?? []
+/** What is told about a -0f later: its frames, and not what was said about them. */
+const bare = (by_room?: RoomFrames[]) =>
+  by_room ? { by_room: by_room.map(({ room, frames }) => ({ room, frames })) } : {}
 /** What somebody wrote down about a lead. Where it is comes from the official file. */
 const told = (e: Entry) => {
   const { rooms, frames, how, by, gap, gap_size, tried, sure, done_by, base, after, plays_through } = e
   return plain([
     ...[rooms, frames, how, by, gap, gap_size, tried, sure, done_by, base.commit],
     ...(after ? [after, plays_through] : []),
+    ...(e.zero_by ? [e.zero_by] : []),
   ])
 }
 const nth = (chapter: string) => BASELINES.findIndex((b) => b.id === chapter)
@@ -378,9 +392,10 @@ export function log(p: Pick<Plan, 'entries'>, rows: Rows, have: Stored, remove =
     ids
       .map((id) => all.get(id)!)
       .sort((a, b) => nth(a.chapter) - nth(b.chapter) || a.order - b.order)
-      .map(({ id, chapter, rooms, part, flag, frames, status, by, base, sender }): Spot => {
+      .map(({ id, chapter, rooms, part, flag, frames, by_room, status, by, base, sender }): Spot => {
         const apart = status !== 'lead' && !sender && base.text !== files.get(chapter)?.ours?.[0]?.base.text
-        return { id, chapter, rooms, part, flag, frames, status, by, ...(apart && { apart }) }
+        const more = { ...bare(by_room), ...(apart && { apart }) }
+        return { id, chapter, rooms, part, flag, frames, status, by, ...more }
       })
   /** Not when the same keys are only written down in other lines, or a label was moved. Of a lead it is what is said
    *  about it that counts, and its keys where it has a file. */
@@ -392,6 +407,10 @@ export function log(p: Pick<Plan, 'entries'>, rows: Rows, have: Stored, remove =
   }
   /** Not one of several that somebody sent in at once. What was sent in is told as it came. */
   const own = (id: string) => !(entries.get(id) ?? have.entries.get(id))?.split
+  /** The chapters with a new -0f: these are told with their time, although that is the one they had. */
+  const level = new Set(
+    p.entries.add.flatMap((id) => (entries.get(id)!.by_room ? [entries.get(id)!.chapter] : [])),
+  )
   return {
     by: rows.uploader,
     add: spots([...p.entries.add.filter(own), ...joined(rows, have)], new Map([...have.sent, ...entries]), chapters), // prettier-ignore
@@ -402,7 +421,7 @@ export function log(p: Pick<Plan, 'entries'>, rows: Rows, have: Stored, remove =
     gone: spots(remove ? p.entries.gone.filter(own) : [], have.entries, have.chapters),
     files: rows.chapters.flatMap(({ id, ours: [file] }) => {
       const [old] = have.chapters.get(id)?.ours ?? []
-      if (!file || file.frames === old?.frames) return []
+      if (!file || (file.frames === old?.frames && !level.has(id))) return []
       const own = rows.entries.find((e) => e.chapter === id && e.base.text === file.base.text)
       const base = own?.base ?? have.official.get(id)!.now
       const time = ({ time, frames }: { time: string; frames: number }) => ({ time, frames })
@@ -418,7 +437,9 @@ export function describe(p: Plan, rows: Rows, have: Stored, remove = false) {
   const line = (e: Entry) => {
     const where = `${e.chapter} ${e.rooms.join('、')}${e.part ? '，' + e.part : ''}`
     const how = e.split ? `${e.split.of} 拆成的第 ${e.split.nth} 条，一共 ${e.split.all} 条` : e.how
-    return `${where}  ${e.status === 'lead' ? '可能省 ' : '-'}${e.frames}f  ${how}`
+    const each = e.by_room?.map((x) => `${x.room} ${minus(x.frames)}`)
+    const saves = `${e.status === 'lead' ? '可能省 ' : '-'}${e.frames}f${each ? `（${each.join('，')}）` : ''}`
+    return `${where}  ${saves}  ${how || e.short}`
   }
   const { add, change, gone } = p.entries
   const left = remove ? '删掉' : '清单里没有了'

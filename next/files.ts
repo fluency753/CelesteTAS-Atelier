@@ -36,6 +36,7 @@ import {
   type Html,
   fullName,
 } from './parts.js'
+import { minus } from './core.js'
 import { t, word } from './words.js'
 
 /** Those with a page. */
@@ -106,6 +107,7 @@ function news(s: OurStep, first: boolean) {
   }
   const all = (es: OurStep['places']) => es.map(at).join(t`，`)
   const faster = s.places.filter((e) => e.frames > (e.was ?? 0))
+  const level = s.places.filter((e) => e.by_room && e.was === undefined)
   const less = s.places.filter((e) => e.frames < (e.was ?? 0))
   const same = s.places.filter((e) => e.was === e.frames)
   const [labels, keys] = [true, undefined].map((is) => same.filter((e) => e.label === is))
@@ -113,7 +115,12 @@ function news(s: OurStep, first: boolean) {
   return [
     s.early ? t`网站上线以前做成的` : '',
     first ? t`第一版，和当时的官方版比` : '',
-    faster.map((e) => `${at(e)} -${e.frames}f${e.was ? t`（原来 -${e.was}f）` : ''}`).join(t`，`),
+    faster
+      .map((e) => `${at(e)} -${e.frames}f${e.was === undefined ? '' : t`（原来 -${e.was}f）`}`)
+      .join(t`，`),
+    level
+      .flatMap((e) => e.by_room!.map((x) => `${at({ ...e, rooms: [x.room] })} ${minus(x.frames)}`))
+      .join(t`，`),
     less.length
       ? `${t`官方追上了一部分：`}${less.map((e) => t`${at(e)} 现在 -${e.frames}f（原来 -${e.was}f）`).join(t`，`)}`
       : '',

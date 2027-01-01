@@ -14,9 +14,11 @@ import type {
   Archive,
   ArchivePart,
   Batch,
+  ChapterPage,
   FileList,
   FilePage,
   Index,
+  Page as PlacePage,
   Piece,
   Spot,
   Updates,
@@ -1395,6 +1397,99 @@ try {
     await env.db.pool.query('update atelier_next.state set rev=rev+1')
   }
   console.log('What was sent in for somebody without an account: OK')
+  for (const width of [1280, 390]) {
+    // A -0f: what it is earlier in one room is lost again in a later one. It stands among those that are done, and the
+    // lead that goes on from it leads there and back.
+    const p = await open('', width)
+    const ID = '2b-r-01'
+    const by_room = [
+      { room: 'r-01', frames: 1, say: '早 1 帧<起跳>', say_en: 'Jumps 1f earlier' },
+      { room: 'r-02', frames: -1, say: '等 r-03 的圆刺周期', say_en: 'Waits for the spinner cycle in r-03' },
+    ]
+    // There can be a longer explanation as well.
+    const wide = width > 900
+    const level = { frames: 0, by_room, short: 'x', short_en: 'x', ...(!wide && { how: '' }) }
+    const lines = ['-1f [r-01] 早 1 帧<起跳>', '+1f [r-02] 等 r-03 的圆刺周期']
+    const goesOn = { zero_by: ID, gap: '还差 2 帧凑满 3 帧', gap_en: '2 frames short of a full 3' }
+    const change = async (url: string | RegExp, edit: (json: any) => void) =>
+      p.route(url, async (route) => {
+        const response = await route.fetch()
+        const json = await response.json()
+        edit(json)
+        await route.fulfill({ response, json })
+      })
+    await change('**/api/next/index.json*', (json: Index) => {
+      Object.assign(
+        json.entries.find((e) => e.id === ID)!,
+        level,
+      )
+      Object.assign(
+        json.entries.find((e) => e.id === '2b-r-03-lead')!,
+        goesOn,
+      )
+    })
+    await change(`**/api/next/${ID}.json*`, (json: PlacePage) => {
+      json.download!.frames = json.base.frames
+      Object.assign(json, level)
+    })
+    await change('**/api/next/2b-r-03-lead.json*', (json: PlacePage) => {
+      Object.assign(json, goesOn)
+    })
+    await change('**/api/next/chapters/2b.json*', (json: ChapterPage) => {
+      json.versions.at(-1)!.places = [{ id: ID, rooms: ['r-01'], ...level }]
+    })
+    await change('**/api/next/updates.json*', (json: Updates) => {
+      const time = { time: '0:01.000', frames: 60 }
+      const spot = { id: ID, chapter: '2B', rooms: ['r-01'], status: 'verified' as const, by: ['Lin'] }
+      const files = [{ chapter: '2B', was: time, now: time }]
+      const add = [{ ...spot, ...level }]
+      json.batches = [{ at: '2040-01-09T00:00:00Z', by: 'Lin', add, change: [], gone: [], files }]
+    })
+    const text = async (e: Locator) => (await e.innerText()).replace(/\s+/g, ' ').trim()
+    await go(p, '/#c-2b')
+    const row = p.locator('.row').filter({ has: p.locator(`a[href="#${ID}"]`) })
+    const each = async (e: Locator) => (await e.locator('.each').allInnerTexts()).map((s) => s.trim())
+    eq([await text(row.locator('.fr')), await each(row)], ['-0f', lines])
+    eq(await row.getAttribute('data-s'), 'fast')
+    assert.match(await text(p.locator('.stairs.ours li').first()), /r-01 -1f，r-02 \+1f。/)
+    await fits(p, 'a -0f in the list')
+    await go(p, '/#' + ID)
+    assert.match((await h1(p)).replace(/\s+/g, ' '), /^2B r-01 ?-0f$/)
+    eq(await each(p.locator('.say')), lines)
+    eq(await p.locator('details.full').count(), +wide, 'the longer one, where there is one')
+    const card = p.locator('.use .ok')
+    assert.match(
+      await text(card),
+      /^已经并进收录版。单独套在官方版上就行。整章计时不变（-0f）。再凑几帧就能真快，见线索 2B r-03（还差 2 帧凑满 3 帧）。/,
+    )
+    await fits(p, 'a -0f')
+    await card.getByRole('link', { name: '2B r-03' }).click()
+    await p.locator('h1').filter({ hasText: 'r-03' }).waitFor()
+    assert.match(await text(card), /早的 1 帧已经以 -0f 并进收录版，见 2B r-01。/)
+    await fits(p, 'the lead that goes on from a -0f')
+    await card.getByRole('link', { name: '2B r-01' }).click()
+    await p.locator('h1').filter({ hasText: '-0f' }).waitFor()
+    await go(p, '/#updates')
+    const batch = p.locator('.batch').first()
+    eq(await text(batch.locator('.sum')), '总 -0f')
+    eq(await text(batch.locator('.came')), '-0f 2B 0:01.000(60) -1f [r-01] +1f [r-02]')
+    await fits(p, 'the batch of a -0f')
+    await go(p, '/?lang=en#' + ID)
+    assert.match(
+      await text(card),
+      /The whole chapter takes as long as before \(-0f\)\. With a few more frames it gets faster for real, see the lead 2B r-03 \(2 frames short of a full 3\)\./,
+    )
+    eq(
+      await each(p.locator('.say')),
+      by_room.map((x, n) => `${n ? '+' : '-'}1f [${x.room}] ${x.say_en}`),
+    )
+    await fits(p, 'a -0f in English')
+    await go(p, '/?lang=en#2b-r-03-lead')
+    assert.match(await text(card), /The 1 frame that it is early so far is in the Atelier version already, as a -0f: see 2B r-01\./) // prettier-ignore
+    await p.unrouteAll()
+    await p.context().close()
+  }
+  console.log('A change that saves nothing in the end: OK')
   for (const width of [1280, 390]) {
     // A lead with its keys: both ways to play the room, and that it is not done.
     const p = await open('', width)

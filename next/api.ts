@@ -23,6 +23,7 @@ export type Standing =
       /** What that update saved. */
       frames: number | null
     }
+export type RoomFrames = { room: string; frames: number }
 /** An entry as lists show it. */
 export type Head = {
   id: string
@@ -30,11 +31,15 @@ export type Head = {
   rooms: string[]
   part?: string
   frames: number
+  /** Of a -0f: "frames" is 0, because what it is earlier in one room is lost again in a later one. How many it saves in
+   *  each of these rooms, less than 0 where it waits. What is new there, or what it waits for. */
+  by_room?: (RoomFrames & { say: string; say_en: string })[]
   status: Status
   how: string
   /** English beside what is said in Chinese. Not there as long as nobody translated it. */
   how_en?: string
-  /** The gist of that in a sentence or two. Of our own, once somebody wrote it: always in both languages. */
+  /** The gist of that in a sentence or two. Of our own, once somebody wrote it: always in both languages. Of a -0f it
+   *  has a line for each room, "-1f [b-04] what is new" and "+1f [c-01] what it waits for". */
   short?: string
   short_en?: string
   /** Whose words are in it, when they are not all ours, and the message they are from. */
@@ -61,6 +66,8 @@ export type Head = {
   gap_size?: number
   /** For a lead that came true: the entry that did it. */
   done_by?: string
+  /** For a lead of which the frames it has so far are in our file already: the entry with these, a -0f. */
+  zero_by?: string
   /** For a lead with a file: that goes from start to finish and takes as long as the one it was made from. */
   plays_through?: boolean
   official: Standing
@@ -178,7 +185,13 @@ export type Page = Head & {
 /** `date` is when it was uploaded: to the official repository, or to this site. */
 type Run = Timing & { timing: Kind; date: Time; by: string }
 /** A chapter file of ours. */
-export type OurFile = Run & { file: string; needs: string[]; made_on: { commit: string; date: Time } }
+export type OurFile = Run & {
+  file: string
+  needs: string[]
+  made_on: { commit: string; date: Time }
+  /** All that is new in it is -0f: it never was faster than the official version that it was made on. */
+  level?: true
+}
 export type OfficialFile = Run & { commit: string; updated: Time; url: string; history: string }
 export type ChapterView = {
   state: 'faster_than_official' | 'changes_waiting' | 'leads_only' | 'nothing_yet'
@@ -239,6 +252,7 @@ export type OurStep = Timing & {
     part?: string
     flag?: string
     frames: number
+    by_room?: RoomFrames[]
     was?: number
     label?: true
     by?: string[]
@@ -365,6 +379,7 @@ export type TextPage = { path: string; lines: string[]; reads: Reads }
 /** An entry as it was when a batch came in. It may be called something else by now, or be gone. */
 export type Spot = Pick<Head, 'id' | 'chapter' | 'rooms' | 'part' | 'frames' | 'status' | 'by'> & {
   flag?: string
+  by_room?: RoomFrames[]
   /** Not in our file of the chapter, because the official version had it by then. */
   apart?: boolean
 }
@@ -381,7 +396,8 @@ export type Batch = {
   gone: Spot[]
   /** Our chapter files with another time, and for one that a visitor sent in what it did to ours, once it is in
    *  there. The difference is what it was on the day, against the fastest there was before: ours or the official
-   *  one. The two times are laid end to end over all batches, back from the time of today. */
+   *  one. The two times are laid end to end over all batches, back from the time of today. With a -0f in `add` a file
+   *  is here as well, with the same time twice. */
   files: { chapter: string; was: Timing; now: Timing }[]
 }
 /** GET people/<name>.json: what somebody brought here. Only for those with something in the list. */

@@ -299,8 +299,8 @@ test('the new site: sync, pages and the official repository', async (t) => {
       assert.rejects(rows(mine), (e) => e instanceof Refused && what.test(e.message))
     const more: [string, string[]] = [r3[3], ['1,D', ...shorter(r3[3], 1)]]
     await no(list(both(more)), /^2B：r-03 里有一处不同，清单里没有认领它的改动$/)
-    const third = { room: 'r-02', frames: 0 }
-    await no([{ ...list()[0], changes: [...list()[0].changes, third] }], /^2B r-02：r-02 里有几处改动叠在一起，每一处都要有单处文件$/) // prettier-ignore
+    const third: Mine['changes'][number] = { room: 'r-02、r-03', frames: 0, each: [['r-02', 1, '早', 'Early'], ['r-03', -1, '等', 'Waits']] } // prettier-ignore
+    await no([{ ...list()[0], changes: [...list()[0].changes, third] }], /^2B r-02、r-03：r-02 里有几处改动叠在一起，每一处都要有单处文件$/) // prettier-ignore
   })
   await t.test('a room that is visited twice has the visit in its name', async () => {
     const again = world()

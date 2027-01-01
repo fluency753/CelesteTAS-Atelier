@@ -154,7 +154,8 @@ export function ours(
   const theirs = Math.min(f.now.frames, own?.run?.official ?? f.now.frames)
   const faster_by = Math.max(0, own?.run ? theirs - own.run.frames : 0)
   // Some of these change a room of which this file plays only a part. So its keys are not the same.
-  const done = faster_by ? entries.filter((e) => own!.with.includes(e.id)) : []
+  // Where it is not faster, a -0f can still be in it.
+  const done = entries.filter((e) => own?.with.includes(e.id) && (faster_by || e.by_room))
   const stuck = entries.filter((e) => own?.not.includes(e.id))
   const open = (e: Brief) => !done.includes(e) && !stuck.includes(e) && !own?.gone?.includes(e.id)
   /** What is new in the file itself ran in there before it was put together with what is from the chapters. */

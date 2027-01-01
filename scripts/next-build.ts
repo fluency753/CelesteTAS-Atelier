@@ -12,6 +12,7 @@ import {
   fingerprints,
   flat,
   inFile,
+  minus,
   rooms,
   signature,
   split,
@@ -90,6 +91,9 @@ type Row = {
     /** Which file of ours 单处文件 was made from. Without this it is the official one. In the chapters only what visitors
      *  sent in has it. In a file of another kind ours can stand on top of theirs. */
     照收录版?: { 帧: number; sha256: string } | null
+    /** Of a change with 0 帧: in which room it is earlier, and in which one it waits for that again, with less than 0.
+     *  What is new there, or what it waits for, in Chinese and in English. */
+    分帧?: { 房间: string; 帧: number; 说?: string; 英?: string }[] | null
   }[]
   核对: { 实机: string }
   附属文件: string[]
@@ -209,6 +213,27 @@ export function sameAs(now: Spot[], before: (Spot & { id: string })[]) {
     })
   }
   return ids
+}
+/** What the list has to say about a change that saves nothing in the end: it leaves a room earlier, and something that
+ *  comes round every few frames takes that away again. `has`: whether the chapter has a room. */
+function level(where: string, c: Listing, named: string[], has: (room: string) => boolean) {
+  if (c.帧 !== 0) return undefined
+  const each = c.分帧 ?? []
+  must(each.length, `${where}：写的是 0 帧，没有写“分帧”，也就是哪一间早几帧、哪一间等几帧`)
+  const by_room = each.map(({ 房间: room, 帧: frames, 说, 英 }) => {
+    must(has(room), `${where}：“分帧”里的 ${room} 这一章没有`)
+    must(Number.isInteger(frames) && frames, `${where}：“分帧”里 ${room} 的帧数要是不等于 0 的整数`)
+    const [say, say_en] = [说, 英].map((s) => s?.trim().replace(/\s+/g, ' '))
+    must(say && say_en, `${where}：“分帧”里 ${room} 的“说”“英”要都写`)
+    return { room, frames, say: inOurWords(say), say_en }
+  })
+  const sum = by_room.reduce((n, x) => n + x.frames, 0)
+  must(!sum, `${where}：写的是 0 帧，“分帧”加起来却是 ${sum} 帧`)
+  const rooms = [...new Set(by_room.map((x) => x.room))].sort()
+  must(rooms.join() === named.join(), `${where}：“分帧”里写的是 ${rooms.join('、')}，和“房间”不一样`)
+  const lines = (said: 'say' | 'say_en') =>
+    by_room.map((x) => `${minus(x.frames)} [${x.room}] ${x[said]}`).join('\n')
+  return { by_room, short: lines('say'), short_en: lines('say_en') }
 }
 /** What the list says of a change that the official version has by now, before the commit. */
 const TAKEN = '官方已有'
@@ -463,12 +488,15 @@ export async function build(
       `${id}：在用的改动加起来是 ${saved} 帧，清单写的是 ${x.我们.比上游快几帧} 帧`,
     )
     const over = pastOf(x.改动, o.history)
+    // With nothing but -0f in it the official one is still the one that counts, and how that went is known.
+    const known = before.chapters?.get(id)
+    const went = live.length > 0 && !saved && known && 'tested' in known ? known.tested : undefined
     const chapter: Chapter = {
       id,
       ours: [],
       commands: [...new Set(commandsIn([f.lines, ...Object.values(f.reads)].flat()))].sort(),
       // When the file that ran is the official one, the result is about the official version.
-      tested: live.length ? { sig: '' } : { sig, note: extra.unclear[id] },
+      tested: !live.length ? { sig, note: extra.unclear[id] } : went?.sig === sig ? went : { sig: '' },
     }
     chapters.push(chapter)
     if (!live.length) {
@@ -489,6 +517,7 @@ export async function build(
     // Which lines each change replaces. Its own file says so when it has one.
     const now = new Set(o.history.v[n][5].map((k) => o.history.h[k].split('|')[0].split('#')[0]))
     const named = live.map((c) => names(c.房间, now))
+    const even = live.map((c, i) => level(`${id} ${c.房间}`, c, named[i], (room) => now.has(room)))
     const singles = live.map((c) => (c.单处文件 ? split(read(c.单处文件).toString()) : null))
     /** Those of ours that were put into a file of ours, and not into the official one. */
     const onOurs = new Map<Listing, ReturnType<typeof putInto>>()
@@ -496,7 +525,8 @@ export async function build(
       if (c.编号 || !c.照收录版) continue
       const file = singles[i]
       must(file, `${id} ${c.房间}：写着照收录版改的，要有单处文件`)
-      onOurs.set(c, putInto(`${id} ${c.房间} `, named[i], file, await under(id, versionUnder(id, c) ?? n, c)))
+      const from = await under(id, versionUnder(id, c) ?? n, c)
+      onOurs.set(c, putInto(`${id} ${c.房间} `, named[i], file, from, !!even[i]))
     }
     /** Its file has more than this one change that the official one does not have. */
     const more = (c: Listing) => !!c.编号 || onOurs.has(c)
@@ -510,6 +540,8 @@ export async function build(
         return named[i].includes(room) || (!more(c) && !others.has(room))
       })
       must(blocks.length || onOurs.has(c), `${id} ${c.房间}：单处文件和官方版没有不同`)
+      const same = times(singles[i])[base.timing]?.frames === base.frames
+      must(!even[i] || onOurs.has(c) || same, `${id} ${c.房间}：写的是 0 帧，单处文件的计时却和官方版不一样`)
       return blocks
     })
     // Two changes can meet on the same lines. Then neither is in our file the way it was found: the room was
@@ -588,7 +620,8 @@ export async function build(
       const twins = live.flatMap((d, j) => (d.帧 === c.帧 && named[j].join() === named[i].join() ? [j] : []))
       const line = singles[i] && !told ? about[Math.min(twins.indexOf(i), about.length - 1)] : undefined
       if (line) used.add(line)
-      const text = told ? { how: inOurWords(told[x.改动.indexOf(c)]), flag: undefined } : line
+      const words = told?.[x.改动.indexOf(c)]
+      const text = told && (words || !even[i]) ? { how: inOurWords(words!), flag: undefined } : line
       const sent = sentIn(id, c, named[i])
       const by = sent?.by ?? signed(c.谁找到的)
       return { c, blocks: top?.entry.blocks ?? own[i], s, text, single: singles[i], sent, by, top }
@@ -667,18 +700,21 @@ export async function build(
       const note = noted.with?.length && !needs!.length ? ({} as typeof noted) : { ...noted, with: needs }
       // Less of it is left than the last time: then there may be no sentence about the rest.
       const say = m.text ?? extra.texts[id2] ?? (caught && was)
-      must(say, `${id2}：没有说明。在说明汇总里补一行，或者写进 extra.json 的 texts`)
+      // Of a -0f the list has a sentence for each room, and that can be all there is to say.
+      const level = even[live.indexOf(m.c)]
+      must(say || level, `${id2}：没有说明。在说明汇总里补一行，或者写进 extra.json 的 texts`)
       const common = {
         id: id2,
         chapter: id,
         part: partOf(m.c.房间),
         frames: m.c.帧,
+        ...level,
         status: 'verified',
-        how: say.how,
+        how: say?.how ?? '',
         by: m.by,
-        detail: 'detail' in say ? say.detail : undefined,
+        detail: say && 'detail' in say ? say.detail : undefined,
         caught,
-        flag: 'flag' in say ? say.flag : undefined,
+        flag: say && 'flag' in say ? say.flag : undefined,
       } satisfies Partial<Entry>
       // Its file is the one that was played, and what it was put into has its own page.
       if (m.top) {
@@ -720,7 +756,9 @@ export async function build(
         with: note.with ?? [],
         alone_note:
           note.alone_note ??
-          (n2 > 1 ? `${'零一两三四五六七八九'[n2] ?? n2}间要一起套，整章快 ${m.c.帧} 帧` : undefined),
+          (n2 > 1 && m.c.帧
+            ? `${'零一两三四五六七八九'[n2] ?? n2}间要一起套，整章快 ${m.c.帧} 帧`
+            : undefined),
         checked_with: note.checked_with,
         blocks: m.blocks,
         places: m.s.places,
@@ -746,6 +784,7 @@ export async function build(
       reads: readsOf(lines),
       base: { commit: base.commit, date: base.date, text: base.text, sig },
       ...(sent.length > 0 && { sent }),
+      ...(!saved && { level: true }),
       game: true,
     } satisfies Ours)
     return saved
@@ -976,7 +1015,7 @@ export async function build(
       notes.push(`${what}，网站上从来没有过它，不放`)
     }
   /** The file of a lead, and which version it was made from. Its own keys say that: what `at` names can be older. */
-  const withFile = async ({ chapter, on, at }: Lead, name: string) => {
+  const withFile = async ({ chapter, rooms: named, on, at, zero_by }: Lead, name: string) => {
     const path = join(dirname(extra.leadsIn ?? ''), KEYS, name)
     must(extra.leadsIn && existsSync(path), `没有 ${KEYS} 文件夹里的 ${name}`)
     const body = readFileSync(path)
@@ -990,7 +1029,11 @@ export async function build(
     const was = before.chapters?.get(chapter)
     const all = [...collected(now), ...(was && 'ours' in was ? collected(was) : [])]
     must(on !== 'ours' || all.length, `on 写着 ours，可是 ${chapter} 没有收录版`)
-    const [from] = on === 'ours' ? all.sort((a, b) => apart(a) - apart(b)) : []
+    // Once its frames are in there as a -0f, ours has the same keys. Then it is still told against the one before.
+    const isNew = (c: { rooms: Fingerprint[] }) =>
+      c.rooms.some(([r, h]) => meant(r, (x) => named.includes(x)) && is.get(r) !== h)
+    const could = zero_by && all.some(isNew) ? all.filter(isNew) : all
+    const [from] = on === 'ours' ? could.sort((a, b) => apart(a) - apart(b)) : []
     // In a chapter of three rooms two others are too many to tell by. Then it is the one that the lead was found on.
     const n = versionAt(chapter, from?.commit ?? whichBase(mine, history)?.commit ?? at)
     const f = await openFiles(chapter, n)
@@ -1034,6 +1077,10 @@ export async function build(
     must(
       !lead.done_by || (did && did.status === 'verified'),
       `${lead.id}：写着已经做成，见 ${lead.done_by}，可是没有这一处，或者它还没过实机`,
+    )
+    must(
+      !lead.zero_by || entries.some((e) => e.id === lead.zero_by && e.by_room),
+      `${lead.id}：写着早的几帧已经以 -0f 并进去，见 ${lead.zero_by}，可是没有这一处，或者它不是 -0f`,
     )
     const base = baseOf(lead.chapter, n, f)
     const entry: Entry = {
@@ -1099,7 +1146,7 @@ export async function build(
   const twice = entries.map((e) => e.id).filter((id, i, a) => a.indexOf(id) !== i)
   must(!twice.length, `编号重了：${twice.join('、')}`)
   for (const e of entries) {
-    const text = JSON.stringify([e.how, e.detail, e.tried])
+    const text = JSON.stringify([e.how, e.detail, e.tried, e.by_room])
     for (const [theirs, ours] of WORDS)
       must(text.search(theirs) < 0, `${e.id}：说明里的“${text.match(theirs)?.[0]}”要写成“${ours}”`)
   }

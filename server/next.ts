@@ -75,6 +75,8 @@ const ABOUT =
   '带 made_on 的是在收录版上接着改的：frames 只数比那一份快几帧，made_on 是那一份的计时和下载网址，base 是它底下的官方版。' +
   '线索的 json 里也可能有 changes 和 download：那是没做成、没核过的按键，不一定放得到底，made_on 是它改自的收录版；' +
   '带 plays_through 的放得到底，总计时不变（-0f）。' +
+  'frames 是 0、带 by_room 的是已经并进收录版的 -0f：有的房间早了几帧，后面又等了回去，整份计时没变。by_room 写每间省几帧，小于 0 的是在那里等了几帧，say、say_en 是改了什么、等什么；short 是同样的话，一间一行。' +
+  '线索带 zero_by 的，早出来的那几帧已经这样并进去了，写的是那一条，再凑几帧才真快。' +
   '每条 json 的 compare 里，每个版本的原文在 text/<章>/<text>.json，这间房的逐帧路线在 routes/<route>.json；' +
   'id 是 prev 的是这一间的上一版：以前的收录版里，和现在的收录版、现在的官方版都不一样的最近一份，date 是它传到这里的时间。' +
   '每一批传了什么在 updates.json，里面的 official 是官方版那边同一段时间的更新，' +

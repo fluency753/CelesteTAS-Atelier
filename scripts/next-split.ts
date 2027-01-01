@@ -41,8 +41,9 @@ export function complete(whole: Pick<Entry, 'id' | 'rooms' | 'frames'>, all: Pie
   must(!more.length, `${list(more)} 不在交来的那一份里`)
 }
 
-/** What a file has that was made by putting a change into another one, and nothing else. `where`: what it is called. */
-export function put(where: string, named: string[], lines: string[], { f, base, on }: Under) {
+/** What a file has that was made by putting a change into another one, and nothing else. `where`: what it is called.
+ *  `level`: for a -0f, which takes as long as before. */
+export function put(where: string, named: string[], lines: string[], { f, base, on }: Under, level = false) {
   const against = on?.file ?? f
   const what = on ? `收录版（${on.frames} 帧）` : '官方版'
   const [was, is] = [keysIn(f, against.lines), keysIn(f, lines)]
@@ -53,7 +54,9 @@ export function put(where: string, named: string[], lines: string[], { f, base, 
   must(!other.length, `${where}的单处文件里，${list([...new Set(other)])} 也和${what}不一样`)
   must(changed.length, `${where}的单处文件和${what}一样`)
   const time = times(lines)[base.timing]
-  must(time && time.frames < (on ?? base).frames, `${where}的单处文件不比${what}快`)
+  const before = (on ?? base).frames
+  if (level) must(time?.frames === before, `${where}写的是 0 帧，单处文件的计时却和${what}不一样`)
+  must(time && (level || time.frames < before), `${where}的单处文件不比${what}快`)
 
   const blocks = diff(against, lines).filter((b) => named.includes(label(b.room)))
   const s = shape(against, blocks)

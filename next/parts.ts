@@ -2,6 +2,7 @@
 // places, and the list of everything on the site.
 import type { ChapterView, Head, Index, Standing, Status } from './api.js'
 import { baseline, type Baseline } from './baselines.js'
+import { minus } from './core.js'
 import { here as local, inEnglish, zone } from './time.js'
 import { EN, t, word } from './words.js'
 
@@ -163,7 +164,8 @@ export const stop = (zh: string, en?: string | null) =>
   EN && !en && CHINESE.test(zh) ? '<span lang="zh-CN">&#x3002;</span>' : t`。`
 export const how = (e: { how: string; how_en?: string }) => bare(e.how, e.how_en)
 /** What a list has room for: the short explanation where there is one. */
-export const gist = (e: Head) => (e.short ? bare(e.short, e.short_en) : how(e))
+export const gist = (e: Head) =>
+  e.by_room ? byRoom(e.by_room) : e.short ? bare(e.short, e.short_en) : how(e)
 /** A time and who it was, when that is known. */
 /** Keeps the name of a model on one line. */
 export const signed = (s: string) =>
@@ -210,8 +212,17 @@ export function saves(e: Head & { pending?: boolean }) {
   if (e.status === 'lead')
     return `<span class="fr lead">${isOpen(e) && e.frames ? t`<small>可能省</small> ${e.frames}f` : ''}</span>`
   const kind = past(e) ? ' out' : e.status === 'verified' ? '' : ' wait'
-  return `<span class="fr${kind}">-${e.frames}f</span>`
+  return `<span class="fr${kind}"${e.by_room ? t` title="整份计时不变"` : ''}>-${e.frames}f</span>`
 }
+/** A -0f room by room, a line for each: "-1f [b-04] what is new", "+1f [c-01] what it waits for". */
+const byRoom = (rooms: NonNullable<Head['by_room']>) =>
+  rooms
+    .map(
+      (x) => `<span class="each"><b>${minus(x.frames)}</b> [${room(x.room)}] ${bare(x.say, x.say_en)}</span>`,
+    )
+    .join('')
+/** The leads that go on from a -0f: with a few frames more these are no longer lost. */
+export const goesOn = (id: string) => every().filter((e) => e.zero_by === id && isOpen(e))
 /** How a time changed: "-3f" is green, "+3f" is slower than before, and red. */
 export const change = (frames: number) =>
   `<span class="fr${frames > 0 ? ' slow' : ''}">${frames > 0 ? '+' : '-'}${Math.abs(frames)}f</span>`

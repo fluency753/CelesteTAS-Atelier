@@ -274,6 +274,8 @@ export type Mine = {
     /** Which one it is, where that was several changes, and the file of ours that `text` was made from. */
     nth?: number
     under?: string
+    /** Of one that saves nothing in the end: how many frames it is earlier in each room, and what is said about that. */
+    each?: [room: string, frames: number, zh?: string, en?: string][]
   }[]
 }
 /** Writes the folder the way the maintainers of the list do. */
@@ -311,6 +313,7 @@ export async function folder(dir: string, repo: Repo, mine: Mine[], words: strin
         编号: c.sent,
         第几条: c.nth,
         照收录版: c.under && { 帧: clockOf(c.under)!.帧, sha256: hash(c.under) },
+        分帧: c.each?.map(([房间, 帧, 说, 英]) => ({ 房间, 帧, 说, 英 })),
       })),
       核对: { 实机: '通过 2030-01-04' },
       附属文件: id === '5A' ? ['5S.tas'] : [],

@@ -12,6 +12,7 @@ export type Base = Timing & {
   timing: Kind
   text: string
 }
+export type RoomFrames = { room: string; frames: number }
 /** What lists show. */
 export type Brief = {
   id: string
@@ -22,11 +23,15 @@ export type Brief = {
   /** How far into the chapter it is, to list places in the order they are played. */
   order: number
   frames: number
+  /** Of a -0f, which has 0 `frames`: where it is earlier, and where it waits for that again, with less than 0. What is
+   *  new in that room, or what it waits for, in both languages. */
+  by_room?: (RoomFrames & { say: string; say_en: string })[]
   status: Status
   how: string
   /** The same in English, by whoever sent it in. For ours it is in a list of its own: see next-words.ts. */
   how_en?: string
-  /** The gist of that in a sentence or two, in both languages. Only for our own, see scripts/next-short.ts. */
+  /** The gist of that in a sentence or two, in both languages. Only for our own, see scripts/next-short.ts. Of a -0f
+   *  it is `by_room`, a line for each: "-1f [b-04] what is new" and "+1f [c-01] what it waits for". */
   short?: string
   short_en?: string
   /** Whose words are in it, when they are not all ours, and where they are from. */
@@ -63,6 +68,8 @@ export type Brief = {
   gap_size?: number
   /** For a lead that came true: the change that did it. */
   done_by?: string
+  /** For a lead of which the frames it has so far are in our file already, as a -0f: that one. */
+  zero_by?: string
   /** For a lead with a file: that goes to the end and takes as long as the one it was made from. */
   plays_through?: boolean
 }
@@ -120,6 +127,8 @@ export type Ours = Timing & {
   base: Pick<Base, 'commit' | 'date' | 'text'> & { sig: string }
   /** What visitors sent in and is part of this file. It stays an entry of theirs. */
   sent?: string[]
+  /** All that is new in it is -0f: it takes as long as the official version that it was made on. */
+  level?: true
   /** Played from start to finish in the real game. */
   game: boolean
   failed?: boolean
@@ -149,6 +158,7 @@ export type OurVersion = Timing & {
   /** What it plays another way than the one before. `was`: the frames this saved there. The same number: only its keys
    *  are others, and with `label` not even those. */
   places: (Pick<Brief, 'id' | 'rooms' | 'part' | 'frames'> & {
+    by_room?: RoomFrames[]
     flag?: string
     was?: number
     label?: true

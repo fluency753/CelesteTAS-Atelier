@@ -565,6 +565,10 @@ footer p {
 .how b {
   font-weight: 600;
 }
+/* A -0f is told room by room. */
+.each {
+  display: block;
+}
 /* What it saves in its own file, where a list says what it saves in another one. */
 .how small {
   display: block;
