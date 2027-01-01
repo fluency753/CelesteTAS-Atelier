@@ -1,16 +1,17 @@
-// What is written by hand about the game: both languages, in order, and only files that there are.
+// What is written by hand about the game and this site: both languages, in order, and only files that there are.
 import test from 'node:test'
 import { deepStrictEqual as eq, ok } from 'node:assert'
 import { baseline } from '../next/baselines.js'
 import { NOTICES } from '../server/next-notices.js'
 
-test('notices about the game', () => {
+test('notices written by hand', () => {
   const times = NOTICES.map((n) => n.at)
   eq(times, [...times].sort().reverse(), 'the newest first')
   for (const n of NOTICES) {
     ok(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(n.at), n.at)
     eq(n.say.length, n.say_en.length, 'a line in English for each')
     eq(!!n.rooms, n.kind === 'breaks')
+    eq(!n.version, n.kind === 'words')
     for (const r of n.rooms ?? [])
       for (const id of [r.chapter, ...r.files]) ok(baseline(id.toLowerCase()) ?? baseline(id), id)
     const zh = [...n.say, ...(n.rooms ?? []).map((r) => r.say)]

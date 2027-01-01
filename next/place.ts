@@ -361,7 +361,7 @@ export function placeOf(e: Place, crumb: string, view: View = {}, top?: string):
   const say = e.sent_with
     ? t`和另外 ${e.sent_with.of - 1} 条<a href="#${esc(e.sent_with.whole)}">一起交的</a>，说明在总的那一页。`
     : whole(how(e), e.how, e.how_en) + open(e.how, e.how_en)
-  const by = e.short_by && ` <small>${ext(e.short_by.url, t`${esc(e.short_by.name)} 写的`)}</small>`
+  const by = e.short_by && ` <small>${ext(e.short_by.url, t`用了 ${esc(e.short_by.name)} 的原话`)}</small>`
   return {
     title: name(e),
     head: `${crumb}

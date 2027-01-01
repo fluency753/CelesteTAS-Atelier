@@ -449,7 +449,7 @@ export default {
   几: 'other changes',
   另一: 'another change',
   详细说明: 'Full explanation',
-  '{} 写的': 'by {1}',
+  '用了 {} 的原话': "Includes {1}'s words",
   '和另外 {} 条<a href="#{}">一起交的</a>，说明在总的那一页。':
     '<a href="#{2}">Sent in together</a> with {1|other}. The explanation is on the page of the whole file.',
   试过什么: 'What was tried',

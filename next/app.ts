@@ -457,9 +457,10 @@ function official(b: Updates['official'][number]) {
   const sum = own.length === 1 ? total(lost(own[0])) : ''
   return box(b.at, `${sum}<p>${ext(b.url, t`官方更新`)}${by}</p>`, rows.join(''))
 }
-/** The game itself: grey, nothing got faster by it. */
-function ofGame(n: Updates['notices'][number]) {
+/** The game itself: grey, nothing got faster by it. What is only about this site is just a line. */
+function byHand(n: Updates['notices'][number]) {
   const lines = n.say.map((s, i) => `<li>${bare(s, n.say_en[i])}</li>`).join('')
+  if (n.kind === 'words') return box(n.at, '', `<ul>${lines}</ul>`)
   const rooms = (n.rooms ?? []).map((r) => {
     const files = r.files.map((id) => page(id, short(id))).join(', ')
     const whose = r.ours ? t`只影响收录版的 ${files}` : t`影响 ${files}`
@@ -470,7 +471,7 @@ function ofGame(n: Updates['notices'][number]) {
   return box(
     n.at,
     `<p>${n.url ? ext(n.url, kind) : kind}</p>`,
-    came('out', esc(n.version), lines) + rooms.join(''),
+    came('out', esc(n.version!), lines) + rooms.join(''),
   )
 }
 async function news(): Promise<Html> {
@@ -479,7 +480,7 @@ async function news(): Promise<Html> {
   const all = [
     ...batches.map((b) => [b.at, batch(b)]),
     ...theirs.map((b) => [b.at, official(b)]),
-    ...notices.map((n) => [n.at, ofGame(n)]),
+    ...notices.map((n) => [n.at, byHand(n)]),
   ]
   return {
     title: t`更新记录`,

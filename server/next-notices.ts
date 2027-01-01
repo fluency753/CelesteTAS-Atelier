@@ -1,9 +1,16 @@
-// What happened to the game itself. The batches and the official repository say nothing of it, so it is written
-// down here by hand, in both languages, the newest first. No Chinese commas: the page has none.
+// What happened to the game itself, and a line now and then about this site. The batches and the official repository
+// say nothing of it, so it is written down here by hand, in both languages, the newest first. No Chinese commas: the
+// page has none.
 import type { Notice } from '../next/api.js'
 
 const BETA = 'v1.5.0.0 beta'
 export const NOTICES: Notice[] = [
+  {
+    at: '2027-01-01T10:17:00Z',
+    kind: 'words',
+    say: ['修改了 103 条优化的说明'],
+    say_en: ['Rewrote the explanations of 103 optimizations'],
+  },
   {
     at: '2026-12-31T01:28:00Z',
     kind: 'breaks',

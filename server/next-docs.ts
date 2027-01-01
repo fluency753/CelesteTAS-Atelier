@@ -90,7 +90,7 @@ GET ${o}/api/next/updates.json        what was uploaded when, and official updat
                                       "now" of a file are laid end to end in that order, back from its time today. They
                                       are not what the file had when it was let in. What was saved is the same.
                                       "notices" is about the game itself: a new version of it, and rooms that
-                                      play differently there
+                                      play differently there. Of kind "words" it is a line about this site
 GET ${o}/api/next/people/<name>.json  what somebody brought here: frames, changes, leads. "people" of index.json has
                                       the names behind the credits, and "person" of an entry who sent it in. An entry with
                                       "proxy" was sent in for somebody else by the account of this site for that, and
@@ -171,7 +171,8 @@ GET ${o}/api/next/official/any.json   其中一份。带 zip 的，是换上我�
 GET ${o}/api/next/updates.json        什么时候传了什么，这段时间官方更新了什么。别人交来的按他交的时间排，不按通过的
                                       时间，等久了才通过的会插到早一点的位置：找新东西要比编号，别只看最上面几条。
                                       files 里的 was、now 照这个先后从现在的计时往回接，不是并进去那一刻文件里的计时，
-                                      省几帧不受影响。notices 说的是游戏本身：出了新版本，和在新版本里走法失效的房间
+                                      省几帧不受影响。notices 说的是游戏本身：出了新版本，和在新版本里走法失效的房间。
+                                      kind 是 words 的只有一句话，说本站自己改了什么
 GET ${o}/api/next/people/<名字>.json  一个人省了几帧、做成几项、几条线索。署名对应谁在 index.json 的 people 里，
                                       别人交来的看那一条的 person。带 proxy 的是本站的代交账号替别人交的，
                                       person 是找到的那个人，有没有账号都算他的
@@ -375,7 +376,7 @@ export function openapi(origin: string, cloud = false) {
   add(
     'get',
     '/updates.json',
-    'What was uploaded, batch by batch, the newest first, and the official updates since the first. What a visitor sent in stands at the time it was sent, so one that was let in late is not among the first. "was" and "now" of a file are laid end to end in that order, back from its time today: they are not what the file had when it was let in. "notices" is about the game itself: a new version of it, and rooms that play differently there.',
+    'What was uploaded, batch by batch, the newest first, and the official updates since the first. What a visitor sent in stands at the time it was sent, so one that was let in late is not among the first. "was" and "now" of a file are laid end to end in that order, back from its time today: they are not what the file had when it was let in. "notices" is about the game itself: a new version of it, and rooms that play differently there. Of kind "words" it is a line about this site.',
   )
   add(
     'get',

@@ -371,7 +371,7 @@ try {
       await set({ ...short, short_by: by })
       await go(p, '/#2b-r-01')
       eq(await p.locator('.hero .say a').getAttribute('href'), by.url)
-      assert.match(await p.locator('.hero .say').innerText(), /^落地就跳，不多等 1 帧。 socks 写的/)
+      assert.match(await p.locator('.hero .say').innerText(), /^落地就跳，不多等 1 帧。 用了 socks 的原话/)
       await fits(p, 'the words of somebody else')
       await p.context().close()
     }
@@ -654,8 +654,11 @@ try {
     assert.match(await theirs.last().innerText(), /-11f 1A 0:0[^]*->[^]*\[r-02\]/)
     const green = theirs.last().locator('.came section')
     eq(await green.evaluate((e) => getComputedStyle(e).backgroundColor), 'rgb(207, 238, 216)')
-    // Three batches, and what is written by hand about the game
+    // Three batches, and what is written by hand about the game and this site
     eq(await p.locator('.batch').count(), 3 + NOTICES.length)
+    const line = p.locator('.batch').filter({ hasText: '修改了 103 条优化的说明' })
+    eq(await line.count(), 1)
+    eq(await line.locator('a, .fr, section').count(), 0, 'just a line')
     eq(await p.locator('.batch summary').allInnerTexts(), ['线索新增 3 条'])
     await fits(p, 'the updates')
     // What a batch saved is told for every kind of file, and all of it. Nothing to tell: nothing went into ours.

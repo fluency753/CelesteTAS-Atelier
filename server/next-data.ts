@@ -29,7 +29,7 @@ export type Brief = {
   /** The gist of that in a sentence or two, in both languages. Only for our own, see scripts/next-short.ts. */
   short?: string
   short_en?: string
-  /** Whose words these are, when they are not ours, and where they are from. */
+  /** Whose words are in it, when they are not all ours, and where they are from. */
   short_by?: { name: string; url: string }
   by: string[]
   /** The account that sent it in, for one that is not from our own list. */

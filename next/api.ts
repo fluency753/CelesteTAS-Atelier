@@ -37,7 +37,7 @@ export type Head = {
   /** The gist of that in a sentence or two. Of our own, once somebody wrote it: always in both languages. */
   short?: string
   short_en?: string
-  /** Whose words these are, when they are not ours, and the message they are from. */
+  /** Whose words are in it, when they are not all ours, and the message they are from. */
   short_by?: { name: string; url: string }
   by: string[]
   /** The account that sent it in, when it came from a visitor and not from the list of our own. */
@@ -422,12 +422,13 @@ export type OfficialBatch = {
     rooms: string[]
   }[]
 }
-/** Something about the game itself, written by hand: a new version of it, or what that does to the TASes. */
+/** Something about the game itself, written by hand: a new version of it, or what that does to the TASes. `words` is
+ *  only a line about this site, such as how many explanations were rewritten. */
 export type Notice = {
   at: Time
-  kind: 'game' | 'breaks'
-  /** The version of the game that it is about. */
-  version: string
+  kind: 'game' | 'breaks' | 'words'
+  /** The version of the game that it is about. None for `words`. */
+  version?: string
   url?: string
   /** A line each, and the same ones in English. */
   say: string[]
