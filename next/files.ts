@@ -32,6 +32,7 @@ import {
   placeList,
   signed,
   tile,
+  titled,
   zoned,
   type Html,
   fullName,
@@ -274,11 +275,21 @@ export async function file(
     const ours = all.filter(own).sort((x, y) => onPage(own(x)!, own(y)!))
     return [...ours, ...all.filter((x) => !own(x))]
   }
-  const [some, idle] = [true, false].map((is) => inOrder((shares ?? []).filter((x) => !!x.frames === is)))
+  const within = (x: Share) => byId(x.within ?? '')?.id
+  const some = inOrder((shares ?? []).filter((x) => x.frames))
+  const none = inOrder((shares ?? []).filter((x) => !x.frames))
+  const idle = none.filter((x) => !within(x))
+  /** Those that count with another one, under what that one saves here. */
+  const counted = [...new Set(none.flatMap((x) => within(x) ?? []))].map((id) => {
+    const its = none.filter((x) => within(x) === id)
+    const frames = some.find((x) => x.id === id)?.frames ?? 0
+    return `<h2>${t`用上了，已经算在 ${titled(id)} 那 ${frames} 帧里的 ${its.length} 处`}</h2>${parts(its, b.short)}`
+  })
   const made = !shares
     ? found(t`做成`, t`处`, [done])
     : [
         some.length && `<h2>${t`做成`} ${some.length} ${t`处`}</h2>${parts(some, b.short)}`,
+        ...counted,
         idle.length && `<h2>${t`用上了，在这份里不省帧的 ${idle.length} 处`}</h2>${parts(idle, b.short)}`,
       ]
         .filter(Boolean)

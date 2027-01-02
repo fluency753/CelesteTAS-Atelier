@@ -340,6 +340,9 @@ export type Share = {
   say?: string
   say_en?: string
   through?: string[]
+  /** It does save some, and they are among those of this other one on the same page. `frames` is 0 here, so that no
+   *  frame counts twice. */
+  within?: string
 }
 export type FileList = { about: string; rev: number; files: FileHead[] }
 export type FilePage = FileHead & {

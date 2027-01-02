@@ -10,7 +10,9 @@ import { flat, rooms, split } from '../next/core.js'
 import { packs, zip } from '../scripts/next-pack.js'
 import { Refused } from '../scripts/next-build.js'
 import { wholeRuns } from '../scripts/next-whole.js'
-import type { Entry, Pack } from '../server/next-data.js'
+import type { FileHead, Share } from '../next/api.js'
+import type { Brief, Entry, Pack } from '../server/next-data.js'
+import { sharesOf } from '../server/next-files.js'
 import { ROOMS, at, change, timed } from './next-world.js'
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
@@ -374,4 +376,49 @@ test('what was played can be put over the official repository', () => {
   put({ 我们的稿: 'gone' })
   assert.throws(() => packs(file, went('2030-01-05T12:00:00Z'), none), /没有 .*gone 这个文件夹/)
   eq(unpacked(zip([{ path: 'a.tas', body: Buffer.alloc(0) }])), new Map([['a.tas', '']]))
+})
+
+test('one whose frames are counted with another one', () => {
+  type Keys = Record<string, [before: string, after: string]>
+  const brief = (id: string, frames: number, keys: Keys, more: Partial<Brief> = {}) => {
+    const side = (i: 0 | 1) => Object.entries(keys).map(([room, both]) => [room, both[i]])
+    return { id, frames, rooms: Object.keys(keys), before: side(0), after: side(1), ...more } as Brief
+  }
+  // All of `big` is what the first two did, one after the other, and one room more.
+  const big: Keys = { 'a-03': ['a', 'A'], 'b-06': ['b', 'B2'], 'j-03': ['j', 'J'] }
+  const known = [
+    brief('big', 9, big),
+    brief('early', 3, { 'a-03': ['a', 'A'], 'b-06': ['b', 'B1'] }),
+    brief('late', 3, { 'b-06': ['b', 'B2'] }),
+    brief('zero', 0, { 'b-06': ['b', 'B2'] }),
+    brief('other way', 1, { 'b-06': ['b', 'B3'] }),
+    brief('larger', 10, { 'b-06': ['b', 'B2'] }),
+    brief('a room more', 3, { 'b-06': ['b', 'B2'], 'c-01': ['c', 'C'] }),
+    brief('no file', 3, { 'b-06': ['b', 'B2'] }, { after: undefined }),
+    brief('big too', 9, big),
+  ]
+  const of = (shares: Share[], done: string[] = []) => {
+    const faster_by = shares.reduce((n, x) => n + x.frames, 0)
+    const found = { run: { frames: 100 }, faster_by, done } as unknown as FileHead['ours']
+    return sharesOf(known, { shares, run: { frames: 100, at: '' } }, found)!.map((x) => x.within)
+  }
+  const row = (id: string, rooms: string[], frames = 0, through?: string[]): Share =>
+    ({ id, rooms, frames, ...(through && { through }) }) // prettier-ignore
+  const [both, one] = [['a-03', 'b-06'], ['b-06']]
+  const all = (through?: string[]) => row('big', both, 9, through)
+  eq(of([row('early', both), row('late', one), all()]), ['big', 'big', undefined])
+  eq(of([all()], ['late']), [undefined, 'big'], 'in there, and not written down at all')
+  // A -0f has none. Other keys are another way. More than that one saves cannot be in it.
+  for (const id of ['zero', 'other way', 'larger', 'no file'])
+    eq(of([row(id, one), all()]), [undefined, undefined], id)
+  eq(of([row('a room more', one), all()]), [undefined, undefined], 'only a part of it is in there')
+  eq(of([row('early', both), row('big', one, 9)]), [undefined, undefined], 'not all of its rooms')
+  eq(
+    of([row('late', one), all(), row('big too', both, 9)]),
+    [undefined, undefined, undefined],
+    'which of them',
+  )
+  // Rooms of that name are in other chapters too.
+  eq(of([row('late', one, 0, ['9S']), all(['9S', '9G'])]), ['big', undefined])
+  eq(of([row('late', one, 0, ['9S']), all(['9G'])]), [undefined, undefined])
 })

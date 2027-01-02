@@ -276,6 +276,7 @@ export default {
   '下面每一处都能点进去看。': 'Each one below has its own page.',
   '下面写的是每一处在这份里省几帧，加起来就是 {} 帧。':
     'Below is how much each place saves in this file, {1|frame} in all.',
+  '用上了，已经算在 {} 那 {} 帧里的 {} 处': '{3|place} in it already counted in the {2|frame} of {1}',
   '用上了，在这份里不省帧的 {} 处': '{1|place} in it that {1:saves|save} nothing here',
   '在 {} 里 -{}f': '-{2}f in {1}',
   '{} 都用上了': 'used in {1}',

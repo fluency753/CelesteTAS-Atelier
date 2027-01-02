@@ -589,6 +589,16 @@ try {
       // prettier-ignore
       assert.ok(english.includes(words), words + ' | ' + english.slice(0, 900))
     await fits(p, 'the same in English')
+    // It does save some, but they are counted with another one: that is said, and not that it saves nothing.
+    shares[1].within = '2b-r-01'
+    await p.reload()
+    const titles = p.locator('main h2')
+    await titles.filter({ hasText: '1 place in it already counted in the 3 frames of 2B r-01' }).waitFor()
+    eq(await titles.filter({ hasText: 'nothing here' }).count(), 0)
+    await go(p, '/?lang=zh#c-2bg')
+    eq(await titles.nth(1).innerText(), '用上了，已经算在 2B r-01 那 3 帧里的 1 处')
+    eq(await p.locator('main h2:nth-of-type(2) + div a.rm').getAttribute('href'), '#2b-r-02')
+    await fits(p, 'one that counts with another')
     await p.unrouteAll()
     await go(p, '/?lang=zh#c-2bg')
     await go(p, '/#c-2bg')

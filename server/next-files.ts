@@ -2,7 +2,7 @@
 // that last changed, and what a whole run is put together from. Also which of the changes found here each of
 // them has: next.ts knows those.
 import type { Pool } from 'pg'
-import type { FileHead, FilePage, FileStep, OfficialBatch } from '../next/api.js'
+import type { FileHead, FilePage, FileStep, OfficialBatch, Share } from '../next/api.js'
 import { BASELINES, baseline, type Baseline } from '../next/baselines.js'
 import { clock, roomOf, type Fingerprint } from '../next/core.js'
 import type { Brief, Other, Ours, Pack } from './next-data.js'
@@ -180,6 +180,22 @@ export function ours(
   }
 }
 
+/** Frames that two have in common are written down for one of them. Then the other one stands there with none, and this
+ *  tells with which one they are. That one has all of its rooms, and in one of them the same keys became the same keys.
+ *  Of one that is not in there with every room nothing is said: a part of it can save nothing. */
+function countedWith(x: Share, all: Share[], known: Map<string, Brief>) {
+  const e = known.get(x.id ?? '')
+  if (x.frames || !e?.frames || !e.rooms.every((r) => x.rooms.includes(r))) return undefined
+  const was = new Map(e.before)
+  const found = all.filter((y) => {
+    const other = known.get(y.id ?? '')
+    if (!other || y.frames < e.frames || !x.rooms.every((r) => y.rooms.includes(r))) return false
+    if (!(x.through ?? []).every((f) => y.through?.includes(f))) return false
+    const [from, to] = [new Map(other.before), new Map(other.after)]
+    return e.after?.some(([r, h]) => h !== was.get(r) && to.get(r) === h && from.get(r) === was.get(r))
+  })
+  return found.length === 1 ? found[0].id : undefined
+}
 /** Where the frames of a file come from, as long as they add up to what its page says at the top: the official one can
  *  have become faster since it was played. What was in it and has no frames of its own there saved none. */
 export function sharesOf(
@@ -195,7 +211,10 @@ export function sharesOf(
     // One that the list has no more stays as a place, for the sum.
     ...all.map(({ id, ...x }) => ({ ...(id && known.has(id) && { id }), ...x })),
     ...rest.map((id) => ({ id, rooms: known.get(id)!.rooms, frames: 0 })),
-  ]
+  ].map((x: Share) => {
+    const within = countedWith(x, all, known)
+    return within ? { ...x, within } : x
+  })
 }
 
 export function fileHead(
