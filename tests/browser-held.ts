@@ -260,6 +260,45 @@ export async function held({ origin, open, person, go, fits }: Site) {
   await p.context().close()
   console.log('What a file is held against: OK')
   await opening({ open, go, fits })
+  await elsewhere({ open, go, fits })
+}
+
+/** Keys that go into a file which its own file reads: which one it is, and what else would change with it. */
+async function elsewhere({ open, go, fits }: Pick<Site, 'open' | 'go' | 'fits'>) {
+  type Change = NonNullable<EntryPage['changes']>[number]
+  const gone = { new: [] as string[] }
+  const cases: [what: string, on: boolean, changes: Partial<Change>[], zh: RegExp, en: RegExp, care?: true][] = [
+    ['in ours', true, [{}], /先下载那份收录版，把里面第 \d+ 行（1 行）换成/, /then replace line \d+ \(1 line\)/],
+    ['in one it reads', true, [{ file: '2C.tas' }], /先下载那份收录版，打开它读的官方版 2C\.tas，把第 \d+ 行（1 行）换成/, /then open the official 2C\.tas, which it reads, and replace line \d+/, true],
+    ['only taken out there', true, [{ file: '2C.tas', ...gone }], /或者自己改：先下载那份收录版，打开它读的官方版 2C\.tas，删掉第 \d+ 行/, /2C\.tas, which it reads, and delete line \d+/, true],
+    ['twice there', true, [{ file: '2C.tas' }, { file: '2C.tas', from: 1, to: 1 }], /先下载那份收录版，它读的官方版 2C\.tas 里要换 2 段：/, /replace 2 sections in the official 2C\.tas, which it reads/, true],
+    ['in both', true, [{}, { file: '2C.tas', from: 1, to: 1 }], /先下载那份收录版，连它读的文件一共要换 2 段：/, /replace 2 sections in it and in what it reads/, true],
+    ['made on the official one', false, [{ file: '2C.tas' }], /打开官方版 2C\.tas，把第 \d+ 行/, /Open the official 2C\.tas, then replace line \d+/, true],
+  ] // prettier-ignore
+  for (const [width, lang] of [
+    [1280, 'zh'],
+    [390, 'en'],
+  ] as const)
+    for (const [what, on, changes, zh, en, care] of cases) {
+      const p = await open('', width)
+      await p.addInitScript(() => location.host && localStorage.setItem('atelier-ai-note', 'yes'))
+      await p.route('**/api/next/2b-r-01.json*', async (route) => {
+        const response = await route.fetch()
+        const page = (await response.json()) as EntryPage
+        const { time, frames, url } = page.download!
+        page.made_on = on ? { time, frames, file: url } : undefined
+        page.changes = changes.map((c) => ({ ...page.changes![0], ...c }))
+        await route.fulfill({ response, json: page })
+      })
+      await go(p, `/?lang=${lang}#2b-r-01`)
+      const words = (await p.locator('.use').innerText()).replace(/\s+/g, ' ')
+      assert.match(words, lang === 'zh' ? zh : en, what)
+      const said = lang === 'zh' ? /2C\.tas 不只这一份在用，.*下载改好的 2B\.tas 就行。/ : /Other files use 2C\.tas as well, .*download the finished 2B\.tas\./ // prettier-ignore
+      eq(said.test(words), !!care, what)
+      await fits(p, 'keys ' + what)
+      await p.context().close()
+    }
+  console.log('Keys for a file that is read: OK')
 }
 
 /** A change that reaches into what stands before the first label. */

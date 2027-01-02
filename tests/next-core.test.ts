@@ -432,7 +432,9 @@ test('the lines a change replaces', () => {
     ],
   )
   eq(shared(torn, half.name), ['part.tas'])
-  eq(shared(inside, files.name), [])
+  // Also where all of it is in the file that is read, and not where it is in its own.
+  eq(shared(inside, files.name), ['part.tas'])
+  eq(shared([b], files.name), [])
   const keysOf = (f: typeof half) => fingerprints(rooms(flat(f.lines, f.reads, f.name)))
   eq(keysOf(apply(half, torn) as typeof half), fingerprints(rooms(flat(alone))))
   // The file to download has it all, also when the official one stands in a folder of its own.

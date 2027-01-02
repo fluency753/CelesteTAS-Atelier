@@ -128,14 +128,10 @@ export function hash(runs: [string, number][]) {
   }
   return (a.toString(16).padStart(8, '0') + b.toString(16).padStart(8, '0')).slice(0, 12)
 }
-/** Files besides its own that a change touches in a room running on from one file into another, with the new keys in
- *  one of them and lines only taken out of the other. Done by hand there, it would spoil whatever else reads them. */
-export function shared(changes: { room: string; file: string; new: string[] }[], own: string) {
-  const torn = changes.filter((c) =>
-    changes.some((x) => x.room === c.room && x.file !== c.file && !x.new.length !== !c.new.length),
-  )
-  return [...new Set(torn.map((c) => c.file))].filter((file) => file !== own)
-}
+/** Files besides its own that a change touches: those its own file reads. They are played on their own as well, and by
+ *  others, so whoever puts the keys in there by hand changes all of that too. */
+export const shared = (changes: { file: string }[], own: string) =>
+  [...new Set(changes.map((c) => c.file))].filter((file) => file !== own)
 /** What stands before the first label is a room too, and its name is ''. Whoever writes down rooms calls it 开头. */
 export const HEAD = '开头'
 /** And where only plain letters will do: in an address, in the name of a file, and in English. */

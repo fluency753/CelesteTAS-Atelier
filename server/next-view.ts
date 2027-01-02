@@ -283,6 +283,11 @@ const APPLY =
 const APPLY_ON =
   '这一条是在收录版上接着改的：先下载 made_on 里的 file，在那一份里把 from 到 to 这几行换成 new。' +
   '几处一起套，从后往前换，行号才不会错位。改好的整份在 download。'
+/** The same where lines of a file it reads are among them. */
+const APPLY_ON_READ =
+  '这一条是在收录版上接着改的：先下载 made_on 里的 file。改的是哪个文件看每一处的 file，是它自己，' +
+  '或者是它读的官方版文件，在那里把 from 到 to 这几行换成 new。' +
+  '几处一起套，从后往前换，行号才不会错位。改好的整份在 download。'
 const APPLY_SHARED = (files: string[]) =>
   `${files.join('、')} 不只这一份在用，在里面直接改会连别的一起变。只要这一份的话，用 download 的整份。`
 /** Everything about one entry. */
@@ -333,7 +338,7 @@ export function page(
     }
   })
   /** The new keys, line by line and as a whole file. */
-  const keys = (file: NonNullable<Detail['download']>, blocks: Block[]) => ({
+  const keys = (file: NonNullable<Detail['download']>, blocks: Block[], read = shared(blocks, now.path)) => ({
     changes: blocks.map((b) => {
       // Those of a change that was made on our file are lines of that one.
       const by = e.on ? null : moved(b)
@@ -341,8 +346,8 @@ export function page(
     }),
     apply:
       (e.status === 'lead' ? NOT_DONE : '') +
-      (e.on ? APPLY_ON : APPLY) +
-      (shared(blocks, now.path).length ? APPLY_SHARED(shared(blocks, now.path)) : ''),
+      (!e.on ? APPLY : read.length ? APPLY_ON_READ : APPLY_ON) +
+      (read.length ? APPLY_SHARED(read) : ''),
     download: {
       url: fileUrl(origin, file),
       name: file.name,

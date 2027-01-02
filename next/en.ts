@@ -350,6 +350,8 @@ export default {
   '先<a href="{}" download>下载那份收录版</a>，':
     'First <a href="{1}" download>download that Atelier version</a>, then ',
   '{}{}里面要换 {} 段': '{1}{2}replace {3|section} in it',
+  '{}{}它读的官方版 {} 里要换 {} 段': '{1}{2}replace {4|section} in the official {3}, which it reads',
+  '{}{}连它读的文件一共要换 {} 段': '{1}{2}replace {3|section} in it and in what it reads',
   '{}官方版{}里要换 {} 段': '{1}Replace {3|section} in the official version{2}',
   '，换成 {} 行': ', replaced by {1|line}',
   '，删掉（{}）': ', deleted ({1})',
@@ -363,6 +365,7 @@ export default {
   '复制新按键（{} 行）': 'Copy the new inputs ({1|line})',
   '{}{}把{}{}（{} 行）换成复制的这些。': '{1}{2}replace {4} ({5|line}) with what you copied.',
   '打开官方版 {}，': 'Open the official {1}, then ',
+  '打开它读的官方版 {}，': 'open the official {1}, which it reads, and ',
   里面: '',
   '或者自己改：{}{}删掉{}{}（{}）。': 'Or by hand: {1}{2}delete {4} ({5}).',
   '<b>不用再套，官方已有。</b>想看这种走法，可以在旧版上换。':

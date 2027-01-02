@@ -1187,6 +1187,50 @@ test('one that was made on a file that was ours before', async (t) => {
   const list = await get<ChapterPage>('chapters/2b.json')
   assert.doesNotMatch(JSON.stringify(list), /2B_early/)
 })
+test('one that was made on ours, in a file that ours reads', async (t) => {
+  await clean()
+  const reads = { '5S.tas': split(official('5S')) }
+  const mine = fiver()
+  const total = +/FileTime: .*\((\d+)\)/.exec(mine)![1]
+  const [body, sha] = [Buffer.from(mine), hash(mine)]
+  const was = (await db.query("select d from atelier_next.chapters where id='5A'")).rows[0].d as Chapter
+  const { commit } = (await get<HistoryPage>('history/5a.json')).now
+  const older = {
+    ...{
+      sha,
+      name: '5A_early.tas',
+      time: clock(total),
+      frames: total,
+      timing: '文件计时',
+      reads: ['5S.tas'],
+    },
+    ...{ base: { commit, sig: '' }, at: '2030-01-02T00:00:00Z' },
+    keys: fingerprints(rooms(flat(split(mine), reads))),
+  }
+  const put = async (d: object) => {
+    await db.query("update atelier_next.chapters set d=$1 where id='5A'", [JSON.stringify(d)])
+    await db.query('update atelier_next.state set rev=rev+1')
+  }
+  await db.query('insert into atelier_next.files(sha,chapter,name,body) values($1,$2,$3,$4)', [sha, '5A', older.name, body]) // prettier-ignore
+  t.after(async () => {
+    await put(was)
+    await db.query('delete from atelier_next.files where sha=$1', [sha])
+  })
+  await put({ ...was, older: [{ ...older, rooms: older.keys.filter(([id]) => id === 'a-01') }] })
+  const inPart = split(official('5S'))[2].trim()
+  const text = change(mine.replace(READS + '\n', official('5S')), [[inPart, [shorter(inPart)]]], 1)
+  const one = await listed(Kai, file(text))
+  const p = await get<Page>(one.id + '.json')
+  eq([p.rooms, p.frames, p.made_on!.frames], [['s-01'], 1, total])
+  eq(
+    p.changes!.map((c) => [c.file, c.from, c.old, c.new]),
+    [['5S.tas', 3, [inPart], [shorter(inPart)]]],
+  )
+  // Its lines are not in the file it was made on.
+  assert.match(p.apply!, /made_on .*是它自己，或者是它读的官方版文件/)
+  assert.doesNotMatch(p.apply!, /在那一份里/)
+  assert.match(p.apply!, /5S\.tas 不只这一份在用，.*用 download 的整份。$/)
+})
 test('a chapter with nothing but a change that waits has a colour of its own', async () => {
   await clean()
   const state = async () => (await index()).chapters['5C'].state
@@ -1700,6 +1744,9 @@ test('files that are taken', async () => {
     const shown = await get<TextPage>(`text/${chapter.toLowerCase()}/${hash(body).slice(0, 12)}.json`)
     const reads = /^Read/m.test(text) ? ['5S.tas'] : []
     eq([shown.lines, Object.keys(shown.reads), p.download!.needs], [split(text), reads, reads], what)
+    // Whoever puts the keys into a file that others play as well is told so.
+    const care = /。5S\.tas 不只这一份在用，/.test(p.apply!)
+    eq(care, what === 'a change in the file it reads', what)
   }
   await clean()
   const older = await sent(Kai, (await give(Kai, file(faster('1A', 0, 1, OLD)))).id)

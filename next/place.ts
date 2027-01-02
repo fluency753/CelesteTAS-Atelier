@@ -117,11 +117,19 @@ function keysOf(e: Place, main: boolean): [buttons: string, steps: string] {
   const [one] = changes
   const take = on ? t`先<a href="${esc(here(on.file))}" download>下载那份收录版</a>，` : ''
   const gone = (c: Change) => `<code>${esc(c.old.join(' / '))}</code>`
+  const others = shared(changes, baseline(e.chapter)!.path)
+  const care = others.length
+    ? `<p>${t`${others.map(esc).join(t`、`)} 不只这一份在用，照这样改会连别的一起变。只要这一份的话，下载${e.status === 'lead' ? t`这份` : t`改好的`} ${fileOf(e)} 就行。`}</p>`
+    : ''
   if (changes.length > 1) {
     const there = several('file') ? '' : ` ${one.file} `
-    const say = on
-      ? t`${old}${take}里面要换 ${changes.length} 段`
-      : t`${old}官方版${there}里要换 ${changes.length} 段`
+    const say = !on
+      ? t`${old}官方版${there}里要换 ${changes.length} 段`
+      : several('file')
+        ? t`${old}${take}连它读的文件一共要换 ${changes.length} 段`
+        : others.length
+          ? t`${old}${take}它读的官方版 ${one.file} 里要换 ${changes.length} 段`
+          : t`${old}${take}里面要换 ${changes.length} 段`
     const all = changes.map(
       (c) =>
         `<li><span>${at(c)}${c.new.length ? t`，换成 ${c.new.length} 行` : t`，删掉（${gone(c)}）`}</span>${
@@ -133,27 +141,26 @@ function keysOf(e: Place, main: boolean): [buttons: string, steps: string] {
     const ol = `<ol>${all.join('')}</ol>`
     // Dozens of them are folded away: whoever wants all that takes the file.
     const many = all.length > 12
-    const others = shared(changes, baseline(e.chapter)!.path)
-      .map(esc)
-      .join(t`、`)
-    const care = others
-      ? `<p>${t`${others} 不只这一份在用，照这样改会连别的一起变。只要这一份的话，下载${e.status === 'lead' ? '' : t`改好的`} ${fileOf(e)} 就行。`}</p>`
-      : ''
     return [
-      download(!!on || many || !!others),
+      download(!!on || many || !!care),
       many
         ? `<p>${t`自己换的话，${say}。`}</p><details><summary>${t`看是哪 ${all.length} 段`}</summary>${ol}</details>${care}`
         : `<p>${t`${say}：`}</p>${ol}${care}`,
     ]
   }
+  /** Made on our file the lines are in there, or else in an official one that it reads. */
+  const where = on && !others.length ? t`里面` : ''
+  const into = !on
+    ? t`打开官方版 ${one.file}，`
+    : take + (others.length ? t`打开它读的官方版 ${one.file}，` : '')
   if (one.new.length)
     return [
       `${on ? download(true) : ''}<button${fits && !on && main ? ' class="main"' : ''} ${keys(one)}>${t`复制新按键（${one.new.length} 行）`}</button>${on ? '' : download(false)}`,
-      `<p>${t`${old}${take || t`打开官方版 ${one.file}，`}把${on ? t`里面` : ''}${span(one)}（${one.old.length} 行）换成复制的这些。`}</p>`,
+      `<p>${t`${old}${into}把${where}${span(one)}（${one.old.length} 行）换成复制的这些。`}</p>${care}`,
     ]
   return [
     download(true),
-    `<p>${t`或者自己改：${old}${take || t`打开官方版 ${one.file}，`}删掉${on ? t`里面` : ''}${span(one)}（${gone(one)}）。`}</p>`,
+    `<p>${t`或者自己改：${old}${into}删掉${where}${span(one)}（${gone(one)}）。`}</p>${care}`,
   ]
 }
 /** The rooms with other keys than in the file it was made from. */
