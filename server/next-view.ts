@@ -7,6 +7,7 @@ import {
   gameCheck,
   mark,
   roomOf,
+  shared,
   type Fingerprint,
   type GameCheck,
   type History,
@@ -282,6 +283,8 @@ const APPLY =
 const APPLY_ON =
   '这一条是在收录版上接着改的：先下载 made_on 里的 file，在那一份里把 from 到 to 这几行换成 new。' +
   '几处一起套，从后往前换，行号才不会错位。改好的整份在 download。'
+const APPLY_SHARED = (files: string[]) =>
+  `${files.join('、')} 不只这一份在用，在里面直接改会连别的一起变。只要这一份的话，用 download 的整份。`
 /** Everything about one entry. */
 export function page(
   origin: string,
@@ -336,7 +339,10 @@ export function page(
       const by = e.on ? null : moved(b)
       return { ...b, from: b.from + (by ?? 0), to: b.to + (by ?? 0), fits_official_now: by !== null }
     }),
-    apply: (e.status === 'lead' ? NOT_DONE : '') + (e.on ? APPLY_ON : APPLY),
+    apply:
+      (e.status === 'lead' ? NOT_DONE : '') +
+      (e.on ? APPLY_ON : APPLY) +
+      (shared(blocks, now.path).length ? APPLY_SHARED(shared(blocks, now.path)) : ''),
     download: {
       url: fileUrl(origin, file),
       name: file.name,

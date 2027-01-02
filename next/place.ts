@@ -2,6 +2,7 @@
 import { get, type Page } from './api.js'
 import { baseline } from './baselines.js'
 import { mount, type Compared, type Options, firstOf } from './compare.js'
+import { shared } from './core.js'
 import { link as fileLink } from './files.js'
 import { pad } from './keys.js'
 import {
@@ -132,11 +133,17 @@ function keysOf(e: Place, main: boolean): [buttons: string, steps: string] {
     const ol = `<ol>${all.join('')}</ol>`
     // Dozens of them are folded away: whoever wants all that takes the file.
     const many = all.length > 12
+    const others = shared(changes, baseline(e.chapter)!.path)
+      .map(esc)
+      .join(t`、`)
+    const care = others
+      ? `<p>${t`${others} 不只这一份在用，照这样改会连别的一起变。只要这一份的话，下载${e.status === 'lead' ? '' : t`改好的`} ${fileOf(e)} 就行。`}</p>`
+      : ''
     return [
-      download(!!on || many),
+      download(!!on || many || !!others),
       many
-        ? `<p>${t`自己换的话，${say}。`}</p><details><summary>${t`看是哪 ${all.length} 段`}</summary>${ol}</details>`
-        : `<p>${t`${say}：`}</p>${ol}`,
+        ? `<p>${t`自己换的话，${say}。`}</p><details><summary>${t`看是哪 ${all.length} 段`}</summary>${ol}</details>${care}`
+        : `<p>${t`${say}：`}</p>${ol}${care}`,
     ]
   }
   if (one.new.length)

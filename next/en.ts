@@ -356,6 +356,8 @@ export default {
   复制新按键: 'Copy the new inputs',
   '复制新按键，{}': 'Copy the new inputs, {1}',
   '自己换的话，{}。': 'To do it by hand: {1}.',
+  '{} 不只这一份在用，照这样改会连别的一起变。只要这一份的话，下载{} {} 就行。':
+    'Other files use {1} as well, and this would change them too. For this one alone, download {2} {3}.',
   '看是哪 {} 段': 'Show the {1|section}',
   '{}：': '{1}: ',
   '复制新按键（{} 行）': 'Copy the new inputs ({1|line})',

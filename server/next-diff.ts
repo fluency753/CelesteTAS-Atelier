@@ -103,11 +103,21 @@ export function diff(official: Files, ours: string[]): Block[] {
     } else near.push([a0, a1, b0, b1])
   }
   const skip = (s: string) => !s.trim() || TIME.test(s)
+  /** What a Read begins or ends at. Where a room loses lines this one stays, or that Read would not find it. */
+  const marks = [official.lines, ...Object.values(official.reads)].flatMap((list) =>
+    list.flatMap((l) => (readOf(l) ?? []).slice(1).flatMap((m) => (m ? [m.trim().toLowerCase()] : []))),
+  )
+  const isMark = (s: string) => {
+    const name = /^\s*#\s*(.*?)\s*$/.exec(s)?.[1].toLowerCase()
+    return name !== undefined && marks.some((m) => name.startsWith(m))
+  }
   const out: Block[] = []
   for (let [a0, a1, b0, b1] of near) {
     while (a1 > a0 && !does(a[a1 - 1]) && !isLabel(a[a1 - 1])) a1--
     while (b1 > b0 && !does(b[b1 - 1]) && !isLabel(b[b1 - 1])) b1--
-    // A block can run from one file into the next where a Read ends: cut it at the label there.
+    // A block can run from one file into the next, where a Read begins or ends: cut it at the label there. In the
+    // middle of a room there is none. Then what is new stands where the block begins, and what the room had from the
+    // other file goes.
     const cuts = [a0]
     for (let i = a0 + 1; i < a1; i++) if (lines[i][1] !== lines[i - 1][1]) cuts.push(i)
     const pieces: [number, number, number, number][] = []
@@ -118,11 +128,12 @@ export function diff(official: Files, ours: string[]): Block[] {
       let next = b1
       if (cuts[n + 1] !== undefined) {
         const label = a.slice(end, a1).find(isLabel)
-        check(label, 'NO_LABEL_WHERE_THE_FILE_CHANGES')
-        const hits = b.flatMap((l, j) => (j >= b0 && j < b1 && l.trim() === label.trim() ? [j] : []))
-        check(hits.length, 'NO_LABEL_WHERE_THE_FILE_CHANGES')
-        stop = hits[0]
-        next = hits[hits.length - 1]
+        if (label) {
+          const hits = b.flatMap((l, j) => (j >= b0 && j < b1 && l.trim() === label.trim() ? [j] : []))
+          check(hits.length, 'NO_LABEL_WHERE_THE_FILE_CHANGES')
+          stop = hits[0]
+          next = hits[hits.length - 1]
+        }
       }
       pieces.push([start, end, from, stop])
       from = next
@@ -133,6 +144,11 @@ export function diff(official: Files, ours: string[]): Block[] {
       let q = j0
       const parts: [number, number, number, number][] = []
       for (let i = i0; i < i1; i++) {
+        if (j0 === j1 && isMark(a[i])) {
+          parts.push([p, i, q, q])
+          p = i + 1
+          continue
+        }
         if (!isLabel(a[i])) continue
         let j = q
         while (j < j1 && b[j].trim() !== a[i].trim()) j++
@@ -300,10 +316,12 @@ export function leadKeys(f: Files, blocks: Block[], named: (room: string) => boo
 export function whole(official: Files, blocks: Block[], before: number, after: number) {
   const done = apply(official, blocks)
   const inside = new Set(blocks.map((b) => b.file).filter((f) => f !== official.name))
-  const out = done.lines.flatMap((l) => {
-    const m = readOf(l)
-    return m && inside.has(m[0] + '.tas') ? flat([l], done.reads, done.name).map((x) => x[0]) : [l]
-  })
+  // Asked of the official files: there may be nothing left of it now.
+  const touched = (l: string) =>
+    readOf(l) && flat([l], official.reads, official.name).some(([, file]) => inside.has(file))
+  const out = done.lines.flatMap((l) =>
+    touched(l) ? flat([l], done.reads, done.name).map((x) => x[0]) : [l],
+  )
   let timed = 0
   const text = out.map((l) => {
     if (+(TIME.exec(l)?.[4] ?? -1) !== before) return l

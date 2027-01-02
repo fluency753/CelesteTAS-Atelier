@@ -128,13 +128,21 @@ export function hash(runs: [string, number][]) {
   }
   return (a.toString(16).padStart(8, '0') + b.toString(16).padStart(8, '0')).slice(0, 12)
 }
-/** Rooms in the order of their #lvl_ labels. A label seen again gets #2, #3 and so on. */
+/** Files besides its own that a change touches in a room running on from one file into another, with the new keys in
+ *  one of them and lines only taken out of the other. Done by hand there, it would spoil whatever else reads them. */
+export function shared(changes: { room: string; file: string; new: string[] }[], own: string) {
+  const torn = changes.filter((c) =>
+    changes.some((x) => x.room === c.room && x.file !== c.file && !x.new.length !== !c.new.length),
+  )
+  return [...new Set(torn.map((c) => c.file))].filter((file) => file !== own)
+}
 /** What stands before the first label is a room too, and its name is ''. Whoever writes down rooms calls it 开头. */
 export const HEAD = '开头'
 /** And where only plain letters will do: in an address, in the name of a file, and in English. */
 export const OPENING = 'opening'
 export const readRoom = (s: string) => (s.trim() === HEAD ? '' : s.trim())
 export const writeRooms = (list: string[]) => list.map((r) => r || HEAD).join('、')
+/** Rooms in the order of their #lvl_ labels. A label seen again gets #2, #3 and so on. */
 export function rooms(lines: Line[]): Room[] {
   const room = (id: string, file = '', line = 0): Room => ({
     id,

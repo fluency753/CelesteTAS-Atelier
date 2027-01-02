@@ -11,6 +11,7 @@ import {
   isWhole,
   mark,
   rooms,
+  shared,
   split,
   strange,
   times,
@@ -413,6 +414,37 @@ test('the lines a change replaces', () => {
     [['p', 'part.tas', 4, ['5,R'], ['3,R', '2']]],
   )
   assert.throws(() => apply(files, [{ ...b, from: 4, to: 4 }]), /BLOCK_DOES_NOT_FIT/)
+
+  // A room can begin in one file and go on in the middle of another, where no label of a room stands. All its new keys
+  // go where it begins and its lines in the other file go, all but the one the Read looks for.
+  const half = {
+    name: 'gold/x.tas',
+    lines: split('#lvl_a\n1,R\n2,L\nRead,../part,Here,lvl_z\n#lvl_z\n7,R\nChapterTime: 0:00.357(21)'),
+    reads: { 'part.tas': split('#lvl_a\n1,R\n5,J\n#Here\n4,D\n5,R\n#lvl_q\n2,U\n#lvl_z\n9,U') },
+  }
+  const alone = split('#lvl_a\n1,R\n1,L\n3,D\n5,R,J\n#lvl_q\n2,U\n#lvl_z\n7,R\nChapterTime: 0:00.340(20)')
+  const torn = diff(half, alone)
+  eq(
+    torn.map((x) => [x.room, x.file, x.from, x.to, x.new]),
+    [
+      ['a', 'gold/x.tas', 3, 3, ['1,L', '3,D', '5,R,J']],
+      ['a', 'part.tas', 5, 6, []],
+    ],
+  )
+  eq(shared(torn, half.name), ['part.tas'])
+  eq(shared(inside, files.name), [])
+  const keysOf = (f: typeof half) => fingerprints(rooms(flat(f.lines, f.reads, f.name)))
+  eq(keysOf(apply(half, torn) as typeof half), fingerprints(rooms(flat(alone))))
+  // The file to download has it all, also when the official one stands in a folder of its own.
+  eq(fingerprints(rooms(flat(whole(half, torn, 21, 20)))), fingerprints(rooms(flat(alone))))
+  // The same when it begins in the file that is read and goes on in this one.
+  const back = {
+    ...half,
+    lines: split('Read,../part,lvl_a,Here\n4,L\n3,U\n#lvl_z\n7,R\nChapterTime: 0:00.357(21)'),
+  }
+  const mine = split('#lvl_a\n1,R\n4,J\n3,L\n2,U\n#lvl_z\n7,R\nChapterTime: 0:00.340(20)')
+  eq(keysOf(apply(back, diff(back, mine)) as typeof half), fingerprints(rooms(flat(mine))))
+  eq(fingerprints(rooms(flat(whole(back, diff(back, mine), 21, 20)))), fingerprints(rooms(flat(mine))))
 
   // Lines that are only added come with the line before them, or the one after them right behind a label.
   const add = (from: string, to: string) =>
