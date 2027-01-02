@@ -698,6 +698,26 @@ try {
     eq(sums.slice(0, kinds.length), kinds.map(([sum]) => sum)) // prettier-ignore
     await fits(p, 'updates of other kinds')
     await p.unroute(news)
+    // The database does not answer for a while. The page asks two more times by itself before it says so.
+    const list = '**/api/next/index.json*'
+    const before = errors.length
+    let asked = 0
+    let silent = 2
+    await p.route(list, (route) =>
+      ++asked > silent
+        ? route.continue()
+        : route.fulfill({ status: 503, json: { error: 'TEMPORARILY_UNAVAILABLE' } }),
+    )
+    await p.reload()
+    await p.locator('.batch').first().waitFor()
+    silent = asked + 3
+    await p.reload()
+    await p.getByRole('heading', { name: '列表没取到' }).waitFor()
+    eq(asked, silent)
+    await p.getByRole('button', { name: '重试' }).click()
+    await p.locator('.batch').first().waitFor()
+    await p.unroute(list)
+    assert.ok(errors.splice(before).every((x) => /Failed to load resource.*503/.test(x)))
     await go(p, '/#c-1SH1')
     assert.match(await h1(p), /没有这一页/)
     await go(p, '/#c-1sh1')

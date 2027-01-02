@@ -1,6 +1,7 @@
 // The way to the database when it has no place left, and when the host puts the site to sleep. Everything is made up.
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
+import net from 'node:net'
 import { setTimeout as sleep } from 'node:timers/promises'
 import pg from 'pg'
 import { local } from '../scripts/local.js'
@@ -124,6 +125,76 @@ test('one that breaks in the middle of something ends only that', async () => {
     }),
   )
   assert.ok(await pid(pool))
+})
+/** A way to the database that can stand still, as its machine does: whoever calls is put through, whoever is connected
+ *  stays, and nobody hears a word until it goes on where it was. */
+async function halting() {
+  const at = new URL(url)
+  const port = +at.port
+  const ways: [net.Socket, net.Socket][] = []
+  let still = false
+  const door = net.createServer((here) => {
+    const there = net.connect(port, at.hostname)
+    const way: [net.Socket, net.Socket] = [here, there]
+    ways.push(way)
+    for (const [i, one] of way.entries()) {
+      one.on('data', (said) => void way[1 - i].write(said))
+      one.on('error', () => {})
+      one.on('close', () => way[1 - i].destroy())
+      if (still) one.pause()
+    }
+  })
+  await new Promise<void>((done) => door.listen(0, '127.0.0.1', done))
+  at.port = String((door.address() as net.AddressInfo).port)
+  const all = (what: 'pause' | 'resume') => ways.flat().forEach((one) => one[what]())
+  return {
+    url: at.href,
+    halt: () => ((still = true), all('pause')),
+    go: () => ((still = false), all('resume')),
+    close: () => (ways.flat().forEach((one) => one.destroy()), door.close()),
+  }
+}
+test('the machine of the database stands still: whoever comes waits, and hears it once it goes on', async (t) => {
+  const way = await halting()
+  t.after(way.close)
+  const pool = sitePool(way.url)
+  open.push(pool)
+  const app = makeApp(new DB(pool), ORIGIN)
+  const ask = async (page: string) => {
+    const began = Date.now()
+    const res = await app.request(`${ORIGIN}/api/next/${page}`)
+    return { status: res.status, kept: res.headers.get('cache-control'), took: Date.now() - began }
+  }
+  // One question is on its way for all that time, and the only connection with it. The others wait for that.
+  const held = pool.query('select pg_sleep(9.5), 1 as one')
+  await sleep(250)
+  way.halt()
+  const waiting = [ask('index.json?quick=1'), ask('updates.json')]
+  await sleep(9000)
+  way.go()
+  eq((await held).rows[0].one, 1)
+  const answers = await Promise.all(waiting)
+  eq(
+    answers.map((a) => a.status),
+    [200, 200],
+  )
+  assert.ok(answers.every((a) => a.took > 8900 && a.took < 11000))
+  // The host may show the last of these for a day while there is no other.
+  assert.match(answers[0].kept!, /^public, .*stale-if-error=86400$/)
+
+  // For longer than anybody waits. Who came first gives up, and that is not the end for who came after that.
+  await pool.rest()
+  eq(pool.totalCount, 0)
+  way.halt()
+  const first = ask('index.json?quick=1')
+  await sleep(6000)
+  const second = ask('index.json?quick=1')
+  const { status, kept, took } = await first
+  eq([status, kept], [503, 'private, no-store'])
+  assert.ok(took > 19500 && took < 22500, String(took))
+  await sleep(1000)
+  way.go()
+  eq((await second).status, 200)
 })
 test('the host keeps it awake until its place is free again', async () => {
   while (await taken()) await sleep(50)

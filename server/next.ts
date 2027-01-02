@@ -58,7 +58,7 @@ import {
   type Track,
 } from './next-view.js'
 import { englishOf, inEnglish, type English } from './next-words.js'
-import type { DB } from './store.js'
+import { LAST, type DB } from './store.js'
 
 const DAY = 86400e3
 const ABOUT =
@@ -420,14 +420,14 @@ export function nextRoutes(
    *  once visitors can send things in: what one of them takes back should be gone everywhere. */
   function keep(c: Context, { rev, mode }: { rev: number; mode: Mode }) {
     const asked = c.req.query('rev')
-    const fresh = asked ? 'no-store' : 'public, max-age=0, s-maxage=30'
-    const known = `public, max-age=300, s-maxage=${mode === 'off' ? 86400 : 600}`
+    const fresh = asked ? 'no-store' : `public, max-age=0, s-maxage=30, ${LAST}`
+    const known = `public, max-age=300, s-maxage=${mode === 'off' ? 86400 : 600}, ${LAST}`
     c.header('Cache-Control', asked === String(rev) ? known : fresh)
   }
   /** For addresses that hold a hash or a commit: what they lead to never changes. */
   const forever = (c: Context) =>
     c.header('Cache-Control', 'public, max-age=31536000, s-maxage=31536000, immutable')
-  const shortly = (c: Context) => c.header('Cache-Control', 'public, max-age=0, s-maxage=60')
+  const shortly = (c: Context) => c.header('Cache-Control', `public, max-age=0, s-maxage=60, ${LAST}`)
   const chapterId = (s: string, all = CHAPTERS) => {
     const id = s.replace(/\.json$/, '').toUpperCase()
     check(all.includes(id), 'NOT_FOUND', 404)

@@ -350,7 +350,7 @@ test('the new site: sync, pages and the official repository', async (t) => {
     eq(
       ['cache-control', 'x-robots-tag', 'link', 'access-control-allow-origin'].map((h) => res.headers.get(h)),
       [
-        'public, max-age=0, s-maxage=30',
+        'public, max-age=0, s-maxage=30, stale-if-error=86400',
         'noindex',
         `<${origin}/join.txt>; rel="help", <${origin}/openapi.json>; rel="service-desc"`,
         '*',
@@ -761,7 +761,7 @@ test('the new site: sync, pages and the official repository', async (t) => {
   await t.test('answers with the right revision may be kept, others may not', async () => {
     const { rev } = await get<Index>('index.json?quick=1')
     const kept = async (path: string) => (await call(path)).headers.get('cache-control')
-    eq(await kept('2b-r-01.json?rev=' + rev), 'public, max-age=300, s-maxage=86400')
+    eq(await kept('2b-r-01.json?rev=' + rev), 'public, max-age=300, s-maxage=86400, stale-if-error=86400')
     eq(await kept('2b-r-01.json?rev=' + (rev - 1)), 'no-store')
   })
 

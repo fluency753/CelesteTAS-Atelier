@@ -4,7 +4,7 @@ import { gunzipSync } from 'node:zlib'
 import type { Hono } from 'hono'
 import type { Archive } from '../next/api.js'
 import { check } from './core.js'
-import type { DB } from './store.js'
+import { LAST, type DB } from './store.js'
 
 export function archiveRoutes(app: Hono, db: DB, origin: string) {
   const rows = async <T>(sql: string, values: unknown[] = []) => {
@@ -31,7 +31,7 @@ export function archiveRoutes(app: Hono, db: DB, origin: string) {
     const index = JSON.parse(text(found)) as Archive
     // An address holds what is inside, so whatever it leads to can be kept for good.
     const url = (name: string) => `${origin}/api/next/archive/${files.get(name)!.sha}/${name}`
-    c.header('Cache-Control', 'public, max-age=0, s-maxage=300')
+    c.header('Cache-Control', `public, max-age=0, s-maxage=300, ${LAST}`)
     return c.json({
       ...index,
       ids: url(index.ids),

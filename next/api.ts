@@ -604,6 +604,17 @@ export type Archive = Counts & {
   })[]
 }
 
+/** The machine of the database stands still now and then, for some seconds or for a minute. Whoever waits a little and
+ *  asks again mostly gets an answer. */
+async function patiently(url: string, how?: RequestInit) {
+  let r = await fetch(url, how)
+  for (const wait of [1000, 3000]) {
+    if (r.status !== 503) break
+    await new Promise((done) => setTimeout(done, wait))
+    r = await fetch(url, how)
+  }
+  return r
+}
 const seen = new Map<string, Promise<unknown>>()
 /** Each address is asked for once. A failed answer is forgotten, so a retry asks again. So is what is told of updates:
  *  a line written by hand comes with the code, and the number of the site stays as it is. */
@@ -611,7 +622,7 @@ export function get<T>(path: string): Promise<T> {
   let answer = seen.get(path) as Promise<T> | undefined
   if (!answer) {
     const updates = path.split('?', 1)[0] === 'updates.json'
-    answer = fetch('/api/next/' + path, updates ? { cache: 'no-cache' } : undefined).then((r) => {
+    answer = patiently('/api/next/' + path, updates ? { cache: 'no-cache' } : undefined).then((r) => {
       if (!r.ok) throw Error(String(r.status))
       return r.json() as Promise<T>
     })

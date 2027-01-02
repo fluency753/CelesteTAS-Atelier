@@ -329,7 +329,10 @@ test('let in, its rooms are drawn, and gone with it', async () => {
     new Map(),
   )
   eq(piece, JSON.parse(JSON.stringify(whole.visits[1].body)))
-  eq([seen.status, seen.headers.get('Cache-Control')], [200, 'public, max-age=0, s-maxage=60'])
+  eq(
+    [seen.status, seen.headers.get('Cache-Control')],
+    [200, 'public, max-age=0, s-maxage=60, stale-if-error=86400'],
+  )
   eq((await app.request(`/api/next/routes/${at!.replace('/0', '/1')}.json`)).status, 404)
   // Once is enough, and only for whoever sent it.
   eq([await draw(id), sky.drawn.length], [true, 1])

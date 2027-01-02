@@ -25,18 +25,30 @@ const WAIT = {
   cut: 5000,
   /** The same in the middle of a transaction. */
   lost: 60000,
-  /** For a place, when all of them are taken. */
+  /** For a place, when all of them are taken, and for any answer at all, when its machine stands still: now and then
+   *  nothing there goes on for some seconds, or for a minute. */
   place: 20000,
 }
 const full = (e: unknown) => (e as { code?: unknown }).code === '53300'
+/** The time of one try was over. The client has no code for that. */
+const slow = (e: unknown) =>
+  /^(Connection terminated due to connection timeout|timeout exceeded when trying to connect|timeout expired)$/.test(
+    (e as Error).message,
+  )
+/** Said of a public page: for a day its last answer does, as long as there is none because of the database. The host
+ *  shows that one then, and asks again the next time. Nothing that is only for somebody who is signed in has this. */
+export const LAST = 'stale-if-error=86400'
 type Taken = (e: Error | undefined, sql: PoolClient | undefined, done: (e?: Error | boolean) => void) => void
-/** Connections to one database. When it has no place left, whoever asks waits for one. */
+/** Connections to one database. When it has no place left, or does not answer, whoever asks waits. */
 export class Pool extends pg.Pool {
+  /** The most one try may take. */
+  private each: number
   private opening?: Promise<void>
   private open = new Set<PoolClient>()
   private rested = new WeakMap<PoolClient, number>()
   constructor(config: PoolConfig) {
     super(config)
+    this.each = config.connectionTimeoutMillis || WAIT.place
     this.on('connect', (sql) => {
       this.open.add(sql)
       // It can break while it is lent out. Whoever has it is told by the next question.
@@ -46,29 +58,35 @@ export class Pool extends pg.Pool {
     this.on('remove', (sql) => void this.open.delete(sql))
     this.on('release', (_, sql) => void this.rested.set(sql, Date.now()))
   }
-  private async look() {
-    const until = Date.now() + WAIT.place
+  /** One try, for no longer than there is time. */
+  private dial(until: number) {
+    this.options.connectionTimeoutMillis = Math.max(1, Math.min(this.each, until - Date.now()))
+    return super.connect()
+  }
+  private async look(until: number) {
     for (let wait = 100; ; wait = Math.min(wait * 2, 1500))
       try {
-        return void (await super.connect()).release()
+        return void (await this.dial(until)).release()
       } catch (e) {
-        if (!full(e) || Date.now() + wait > until) throw e
+        if (!(full(e) || slow(e)) || Date.now() + wait > until) throw e
         await sleep(wait * (0.5 + Math.random()))
       }
   }
   /** Only one of those who wait looks for a place: each try is work for the database. */
-  private found = () => (this.opening ??= this.look().finally(() => (this.opening = undefined)))
+  private found = (until: number) =>
+    (this.opening ??= this.look(until).finally(() => (this.opening = undefined)))
   private async take(): Promise<PoolClient> {
     const until = Date.now() + WAIT.place
     const idle = this.options.idleTimeoutMillis
-    for (;;) {
-      if (this.opening || !this.totalCount) await this.found()
+    for (let again = false; ;) {
       let sql: PoolClient
       try {
-        sql = await super.connect()
+        if (again || this.opening || !this.totalCount) await this.found(until)
+        sql = await this.dial(until)
       } catch (e) {
-        if (!full(e) || Date.now() > until) throw e
-        await this.found()
+        // Whoever looked for all of them may have come earlier, and given up. The others still have time.
+        if (!(full(e) || slow(e)) || Date.now() + 100 > until) throw e
+        again = true
         continue
       }
       // Who was put to sleep in between still has the connection that the database gave up. Its clock knows.
@@ -99,7 +117,7 @@ export function pool(url: string, more: PoolConfig = {}) {
     ...reach(url),
     max: process.env.VERCEL ? 1 : 8,
     idleTimeoutMillis: 10000,
-    connectionTimeoutMillis: 8000,
+    connectionTimeoutMillis: WAIT.place,
     allowExitOnIdle: true,
     ...more,
   })
